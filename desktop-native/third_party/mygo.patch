@@ -39016,7 +39016,29 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	add(wvAddDocumentTitleChanged, func(_, _ uintptr) {
  		var p uintptr
  		comCall(w.webview, wvGetDocumentTitle, uintptr(unsafe.Pointer(&p)))
-@@ -259,6 +275,7 @@
+@@ -250,15 +266,28 @@
+ 		if failed(comCall(args, msgTryGetWebMessageAsString, uintptr(unsafe.Pointer(&p)))) {
+ 			return // not a string
+ 		}
++		msg := takeWstr(p)
++		// Only the top-level WebView2 event, never a frame's event. Keep
++		// application strings separate from MyGo's private bridge and files.
++		if strings.HasPrefix(msg, "web:") {
++			if h, ok := w.h.(interface{ WebMessage(string, string) }); ok && len(msg) <= 4096 {
++				var src uintptr
++				if comCall(args, msgGetSource, uintptr(unsafe.Pointer(&src))) == sOK && src != 0 {
++					h.WebMessage(takeWstr(src), msg[4:])
++				}
++			}
++			return
++		}
+ 		if paths := postedFiles(args); len(paths) > 0 {
+ 			w.dropped = paths
+ 		}
+-		w.h.Message(takeWstr(p))
++		w.h.Message(msg)
+ 	})
+ 	add(wvAddNewWindowRequested, w.newWindowRequested)
  	add(wvAddPermissionRequested, w.permissionRequested)
  	w.addAuthHandlers()
  	w.addContextMenuHandler()
@@ -39024,7 +39046,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	if wv4 := queryInterface(w.webview, &iidICoreWebView2_4); wv4 != 0 {
  		withHandler(w.downloadStarting, func(h uintptr) uintptr { return comCall(wv4, wv4AddDownloadStarting, h, uintptr(unsafe.Pointer(&tok))) })
  		release(wv4)
-@@ -286,6 +303,11 @@
+@@ -286,6 +315,11 @@
  			w.h.RenderProcessGone("crashed")
  		case 2:
  			w.h.RenderProcessGone("unresponsive")
@@ -39036,7 +39058,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  		}
  	})
  	add(wvAddWebResourceRequested, w.resourceRequested)
-@@ -547,6 +569,11 @@
+@@ -547,6 +581,11 @@
  	var user int32
  	comCall(args, newWinGetIsUserInitiated, uintptr(unsafe.Pointer(&user)))
  	req := platform.NewWindowRequest{URL: w.appURL(raw), UserInitiated: user != 0}
@@ -39048,7 +39070,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	var features uintptr
  	if comCall(args, newWinGetWindowFeatures, uintptr(unsafe.Pointer(&features))) == sOK && features != 0 {
  		var hasSize, hasPos int32
-@@ -1253,7 +1280,7 @@
+@@ -1253,7 +1292,7 @@
  	}
  	stream := memStream(body)
  	var resp uintptr
@@ -39057,7 +39079,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  		uintptr(unsafe.Pointer(u16(http.StatusText(status)))), uintptr(unsafe.Pointer(u16(raw.String()))), uintptr(unsafe.Pointer(&resp)))
  	release(stream)
  	if !failed(hr) && resp != 0 {
-@@ -1355,3 +1382,10 @@
+@@ -1355,3 +1394,10 @@
  	};
  })();`
  }
@@ -39080,7 +39102,15 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview2.go
  	wvAddPermissionRequested                 = 23
  	wvAddNavigationCompleted                 = 15
  	wvAddProcessFailed                       = 25
-@@ -126,6 +128,7 @@
+@@ -94,6 +96,7 @@
+ 	navStarting3GetNavigationKind = 12
+ 	navCompletedGetIsSuccess      = 3
+ 	navCompletedGetWebErrorStatus = 4
++	msgGetSource                  = 3
+ 	msgTryGetWebMessageAsString   = 5
+ 	msg2GetAdditionalObjects      = 6
+ 	objectsGetCount               = 3
+@@ -126,6 +129,7 @@
  	iterMoveNext                  = 5
  	deferralComplete              = 3
  	procFailedGetKind             = 3
@@ -39088,16 +39118,16 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview2.go
  	wv4AddDownloadStarting        = 75  // ICoreWebView2_4
  	wv13GetProfile                = 105 // ICoreWebView2_13
  	profile2ClearBrowsingDataAll  = 12  // ICoreWebView2Profile2
-@@ -200,6 +203,9 @@
+@@ -199,6 +203,9 @@
+ 	}
  	if autoplay {
  		args = append(args, autoplayArguments)
- 	}
++	}
 +	if p := proxyArguments(); p != "" {
 +		args = append(args, p) // Session.SetProxy (proxy.go)
-+	}
+ 	}
  	return strings.Join(args, " ")
  }
- 
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed.go third_party/mygo/internal/windows/webview_embed.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed.go	2026-12-07 22:18:47
 +++ third_party/mygo/internal/windows/webview_embed.go	2026-12-16 22:33:08
@@ -50384,7 +50414,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
  	// Transparent: its BackgroundColor fills its content, inside the
  	// corners. Windows 11 rounds a
  	// frameless window given one with the corners of its own windows,
-@@ -287,6 +288,9 @@
+@@ -287,12 +288,18 @@
  	// preloadAllFrames.
  	preload          string
  	preloadAllFrames bool
@@ -50394,15 +50424,29 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
  
  	// native is only accessed on the main thread; nil once destroyed.
  	native    platform.Window
-@@ -363,6 +367,7 @@
+ 	destroyed atomic.Bool
+-	shown     bool
+-	readyShow bool
++	// skipTaskbar is WindowOptions.SkipTaskbar, or what SetSkipTaskbar set
++	// last.
++	skipTaskbar atomic.Bool
++	shown       bool
++	readyShow   bool
+ 	// background is the BackgroundColor, if any. Main thread only.
+ 	background *background
+ 	// hiddenTitleBar is a TitleBarStyle that hides the title bar: the pages
+@@ -362,7 +369,10 @@
+ 	onLeaveFullScreen  listeners[func()]
  	onPageTitleUpdated listeners[func(*TitleEvent)]
  	onWillNavigate     listeners[func(*NavigateEvent)]
++	onNavigationStart  listeners[func(string)]
++	onWebMessage       listeners[func(string, string)]
  	onDidNavigate      listeners[func(string)]
 +	onNavigateInPage   listeners[func(string)]
  	onDOMReady         listeners[func()]
  	onDidFinishLoad    listeners[func()]
  	onDidFailLoad      listeners[func(*LoadError)]
-@@ -422,6 +427,10 @@
+@@ -422,6 +432,10 @@
  	// window.open(). It is false for a window a script opened on its own,
  	// as a pop-up from a timer or at load, which a handler may refuse.
  	UserInitiated bool
@@ -50413,10 +50457,36 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
  }
  
  var windows struct {
-@@ -1038,6 +1047,22 @@
- 	w.do(func(n platform.Window) { n.SetMinimumSize(platform.Size{Width: width, Height: height}) })
- }
+@@ -540,7 +554,11 @@
+ 	if w.stateKey != "" {
+ 		restoreWindowState(w.stateKey, popts)
+ 	}
++	if flyout == nil && !opts.FitContent {
++		fitNewWindow(popts)
++	}
+ 	w.title = popts.Title
++	w.skipTaskbar.Store(popts.SkipTaskbar)
+ 	if s := opts.Page.Session; s != nil && opts.Content == nil {
+ 		store, err := s.attach()
+ 		if err != nil {
+@@ -838,6 +856,11 @@
+ // WindowOptions.Panel.
+ func (w *Window) IsPanel() bool { return w.panel }
  
++// SkipsTaskbar reports whether the window stays out of the taskbar
++// (WindowOptions.SkipTaskbar, SetSkipTaskbar): an overlay, a flyout, a
++// floating panel, not a window people open and close.
++func (w *Window) SkipsTaskbar() bool { return w.skipTaskbar.Load() }
++
+ // IsVisible reports whether the window is shown.
+ func (w *Window) IsVisible() bool { return get(w, platform.Window.IsVisible) }
+ 
+@@ -1036,6 +1059,22 @@
+ // limit.
+ func (w *Window) SetMinimumSize(width, height int) {
+ 	w.do(func(n platform.Window) { n.SetMinimumSize(platform.Size{Width: width, Height: height}) })
++}
++
 +// SetAspectRatio keeps the window's content at width/height ratio while
 +// the user resizes it, live, as Electron's BrowserWindow.setAspectRatio:
 +// the content less extraWidth×extraHeight DIPs (bars around the part that
@@ -50431,12 +50501,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
 +			a.SetAspectRatio(ratio, platform.Size{Width: extraWidth, Height: extraHeight})
 +		}
 +	})
-+}
-+
+ }
+ 
  // SetMaximumSize limits how large the window can be resized; 0 means no
- // limit.
- func (w *Window) SetMaximumSize(width, height int) {
-@@ -1140,6 +1165,38 @@
+@@ -1140,6 +1179,81 @@
  	w.do(func(n platform.Window) { n.SetWindowButtonsTheme(string(s)) })
  }
  
@@ -50449,6 +50517,49 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
 +// HideWindowButtons has no buttons to show again.
 +func (w *Window) SetWindowButtonsHidden(hidden bool) {
 +	w.do(func(n platform.Window) { n.SetWindowButtonsHidden(hidden) })
++}
++
++// SetSquareCorners gives the window square corners, or its own back. The
++// system rounds a window's corners whatever its content draws (macOS,
++// Windows 11): a theme whose windows are square, as a retro one, asks it
++// not to, as Electron's roundedCorners: false. On macOS the window goes
++// borderless meanwhile, its traffic lights gone. Linux leaves the corners
++// to the window manager.
++func (w *Window) SetSquareCorners(on bool) {
++	w.do(func(n platform.Window) { n.SetSquareCorners(on) })
++}
++
++// SetCornerRadius rounds a window created with a CornerRadius to radius
++// instead, as a setting that changes how round the app's windows are.
++// Elsewhere than macOS, or for a window created without one, it does
++// nothing.
++func (w *Window) SetCornerRadius(radius int) {
++	w.do(func(n platform.Window) { n.SetCornerRadius(radius) })
++}
++
++// TrafficLightFrame is a window control's frame in fractional DIPs from the
++// content's top-left corner.
++type TrafficLightFrame struct{ X, Y, Width, Height float64 }
++
++// SetTrafficLightFrames moves the macOS traffic lights of a window with
++// TrafficLightPosition onto three frames (close, minimize, zoom) and makes
++// them nearly transparent, for a window that draws its own lights there:
++// AppKit's buttons, invisible on top, keep the clicks, the zoom button's
++// tiling menu and the accessibility. Nil puts them back. Elsewhere it
++// does nothing.
++func (w *Window) SetTrafficLightFrames(frames []TrafficLightFrame) {
++	pf := make([]platform.Frame, len(frames))
++	for i, f := range frames {
++		pf[i] = platform.Frame(f)
++	}
++	if len(frames) == 0 {
++		pf = nil
++	}
++	w.do(func(n platform.Window) {
++		if t, ok := n.(interface{ SetTrafficLightFrames([]platform.Frame) }); ok {
++			t.SetTrafficLightFrames(pf)
++		}
++	})
 +}
 +
 +// OrderAbove puts the window right above other in the stacking order,
@@ -50475,10 +50586,20 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
  // SetContentProtection keeps the window content out of screenshots and
  // screen recordings.
  func (w *Window) SetContentProtection(v bool) {
-@@ -1219,6 +1276,17 @@
- 	w.do(func(n platform.Window) { n.SetVisibleOnAllWorkspaces(v) })
+@@ -1207,6 +1321,7 @@
+ // SetSkipTaskbar hides the window from the taskbar, or shows it there again
+ // (Linux, Windows). See WindowOptions.SkipTaskbar.
+ func (w *Window) SetSkipTaskbar(v bool) {
++	w.skipTaskbar.Store(v)
+ 	w.do(func(n platform.Window) { n.SetSkipTaskbar(v) })
  }
  
+@@ -1217,6 +1332,17 @@
+ // shows no windows of regular apps there.
+ func (w *Window) SetVisibleOnAllWorkspaces(v bool) {
+ 	w.do(func(n platform.Window) { n.SetVisibleOnAllWorkspaces(v) })
++}
++
 +// SetHiddenInMissionControl keeps the window out of Mission Control and
 +// the Window menu (macOS), as Electron's hiddenInMissionControl and
 +// excludedFromShownWindowsMenu do. It does nothing elsewhere.
@@ -50488,37 +50609,67 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/window.go third_party/mygo/w
 +			h.SetHiddenInMissionControl(v)
 +		}
 +	})
-+}
-+
- // SetIcon sets the icon of the window, shown in its title bar and taskbar
- // button (Linux, Windows), from a PNG image; nil restores the application
- // icon. macOS windows show no icon of their own.
-@@ -1745,6 +1813,13 @@
- 	return p.w.onDidNavigate.add(fn, false)
  }
  
+ // SetIcon sets the icon of the window, shown in its title bar and taskbar
+@@ -1739,10 +1865,30 @@
+ 	return p.w.onWillNavigate.add(fn, false)
+ }
+ 
++// OnNavigationStart runs for accepted top-level loads, including reloads
++// and programmatic navigation on Windows, before the new document commits.
++func (p *Page) OnNavigationStart(fn func(string)) (off func()) {
++	return p.w.onNavigationStart.add(fn, false)
++}
++
++// OnWebMessage receives WebView2 top-level "web:" strings (4 KiB including
++// prefix). The first argument is the runtime's source URI, not Page.URL().
++// Callers must check it and correlate replies with the current document.
++func (p *Page) OnWebMessage(fn func(source, body string)) (off func()) {
++	return p.w.onWebMessage.add(fn, false)
++}
++
+ // OnDidNavigate is called when a navigation committed and a new page
+ // started.
+ func (p *Page) OnDidNavigate(fn func(url string)) (off func()) {
+ 	return p.w.onDidNavigate.add(fn, false)
++}
++
 +// OnDidNavigateInPage is called when the page navigated within its
 +// document: history.pushState or replaceState, or a #fragment. The page
 +// and its scripts stay; URL, CanGoBack and CanGoForward changed.
 +func (p *Page) OnDidNavigateInPage(fn func(url string)) (off func()) {
 +	return p.w.onNavigateInPage.add(fn, false)
-+}
-+
- // OnDOMReady is called when the page's DOM is ready (DOMContentLoaded).
- func (p *Page) OnDOMReady(fn func()) (off func()) { return p.w.onDOMReady.add(fn, false) }
- 
-@@ -1931,6 +2006,10 @@
- 	h.w.contextTarget = nil
- 	h.w.themeColorPending = true
- 	fire1(&h.w.onDidNavigate, url)
-+}
-+
-+func (h *windowHandler) SameDocumentNavigated(url string) {
-+	fire1(&h.w.onNavigateInPage, url)
  }
  
+ // OnDOMReady is called when the page's DOM is ready (DOMContentLoaded).
+@@ -1894,7 +2040,13 @@
+ 	return !e.prevented
+ }
+ 
+-func (h *windowHandler) NavigationStarted(string) {}
++func (h *windowHandler) NavigationStarted(url string) { fire1(&h.w.onNavigationStart, url) }
++
++func (h *windowHandler) WebMessage(source, body string) {
++	for _, fn := range h.w.onWebMessage.snapshot() {
++		fn(source, body)
++	}
++}
+ 
+ // pageOrigin returns the origin of a page at rawURL, as scheme://host,
+ // that of the page that made it for a blob: URL.
+@@ -1933,6 +2085,10 @@
+ 	fire1(&h.w.onDidNavigate, url)
+ }
+ 
++func (h *windowHandler) SameDocumentNavigated(url string) {
++	fire1(&h.w.onNavigateInPage, url)
++}
++
  func (h *windowHandler) LoadFinished() {
-@@ -1961,7 +2040,7 @@
+ 	h.w.themeColorSettled()
+ 	fire(&h.w.onDidFinishLoad)
+@@ -1961,7 +2117,7 @@
  	h.w.mu.Lock()
  	handler := h.w.openHandler
  	h.w.mu.Unlock()
