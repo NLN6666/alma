@@ -237,9 +237,12 @@ func (s *collabState) attach(v *mygo.WebView) {
 			return
 		}
 		s.reset("正在验证协作页面…")
-		if s.oauth || !collabRoute.MatchString(s.route(p.URL())) {
+		// History traversal bypasses OnWillNavigate. Returning to a real
+		// workbench document ends OAuth even without a callback.
+		if !collabRoute.MatchString(s.route(p.URL())) {
 			s.status = "登录期间已暂停协作通信。"
 		} else {
+			s.oauth = false
 			s.send("hello", "appearance,canLeave,navigate")
 		}
 		win.Invalidate()
@@ -252,6 +255,7 @@ func (s *collabState) attach(v *mygo.WebView) {
 	})
 	fail := func(reason string) {
 		if s.view == v {
+			s.oauth = false
 			s.reset(reason)
 			win.Invalidate()
 		}

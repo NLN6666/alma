@@ -27,6 +27,7 @@ func TestCollabOffline(t *testing.T) {
 		s.panel, s.shown = "https://localhost:5445/", true
 		collabApp.collabConnect()
 		if s.view != nil {
+			s.oauth = true // load failed while the login redirect was in progress
 			s.view.Page().OnDidFailLoad(func(*mygo.LoadError) { failed <- struct{}{} })
 		}
 	})
@@ -39,7 +40,7 @@ func TestCollabOffline(t *testing.T) {
 	showCollab(t, true)
 	checked := make(chan struct{})
 	collabWin.Update(func() {
-		if s.ready || s.pending.ID != "" || s.status == "" {
+		if s.ready || s.oauth || s.pending.ID != "" || s.status == "" {
 			t.Error("offline page retained capabilities or lost its failure reason")
 		}
 		s.close()
@@ -176,7 +177,17 @@ connectAlma(window, send, () => { send("draft"); return false }, () => { send("w
 		if s.ready || s.generation == gen {
 			t.Error("cross-origin navigation retained handshake")
 		}
+		s.gitea = foreign
+		if !s.allow(foreign + "login/oauth/authorize?redirect_uri=https%3A%2F%2Fpanel.invalid%2Fauth%2Fgitea%2Fcallback") {
+			t.Error("configured authorization was blocked")
+		}
 	})
+	// Like a history return, LoadHTML omits OnWillNavigate and the OAuth callback.
 	p.LoadHTML(html, base)
 	expect(base + "light")
+	run(func() {
+		if s.oauth || !s.allow(base+"workspace") {
+			t.Error("return to the workbench left navigation locked")
+		}
+	})
 }
