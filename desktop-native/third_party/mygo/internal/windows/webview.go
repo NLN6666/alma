@@ -266,10 +266,22 @@ func (w *window) setUp(controller uintptr) {
 		if failed(comCall(args, msgTryGetWebMessageAsString, uintptr(unsafe.Pointer(&p)))) {
 			return // not a string
 		}
+		msg := takeWstr(p)
+		// Only the top-level WebView2 event, never a frame's event. Keep
+		// application strings separate from MyGo's private bridge and files.
+		if strings.HasPrefix(msg, "web:") {
+			if h, ok := w.h.(interface{ WebMessage(string, string) }); ok && len(msg) <= 4096 {
+				var src uintptr
+				if comCall(args, msgGetSource, uintptr(unsafe.Pointer(&src))) == sOK && src != 0 {
+					h.WebMessage(takeWstr(src), msg[4:])
+				}
+			}
+			return
+		}
 		if paths := postedFiles(args); len(paths) > 0 {
 			w.dropped = paths
 		}
-		w.h.Message(takeWstr(p))
+		w.h.Message(msg)
 	})
 	add(wvAddNewWindowRequested, w.newWindowRequested)
 	add(wvAddPermissionRequested, w.permissionRequested)

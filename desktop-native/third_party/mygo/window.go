@@ -369,6 +369,8 @@ type Window struct {
 	onLeaveFullScreen  listeners[func()]
 	onPageTitleUpdated listeners[func(*TitleEvent)]
 	onWillNavigate     listeners[func(*NavigateEvent)]
+	onNavigationStart  listeners[func(string)]
+	onWebMessage       listeners[func(string, string)]
 	onDidNavigate      listeners[func(string)]
 	onNavigateInPage   listeners[func(string)]
 	onDOMReady         listeners[func()]
@@ -1863,6 +1865,19 @@ func (p *Page) OnWillNavigate(fn func(e *NavigateEvent)) (off func()) {
 	return p.w.onWillNavigate.add(fn, false)
 }
 
+// OnNavigationStart runs for accepted top-level loads, including reloads
+// and programmatic navigation on Windows, before the new document commits.
+func (p *Page) OnNavigationStart(fn func(string)) (off func()) {
+	return p.w.onNavigationStart.add(fn, false)
+}
+
+// OnWebMessage receives WebView2 top-level "web:" strings (4 KiB including
+// prefix). The first argument is the runtime's source URI, not Page.URL().
+// Callers must check it and correlate replies with the current document.
+func (p *Page) OnWebMessage(fn func(source, body string)) (off func()) {
+	return p.w.onWebMessage.add(fn, false)
+}
+
 // OnDidNavigate is called when a navigation committed and a new page
 // started.
 func (p *Page) OnDidNavigate(fn func(url string)) (off func()) {
@@ -2025,7 +2040,13 @@ func (h *windowHandler) WillNavigate(nav platform.Navigation) bool {
 	return !e.prevented
 }
 
-func (h *windowHandler) NavigationStarted(string) {}
+func (h *windowHandler) NavigationStarted(url string) { fire1(&h.w.onNavigationStart, url) }
+
+func (h *windowHandler) WebMessage(source, body string) {
+	for _, fn := range h.w.onWebMessage.snapshot() {
+		fn(source, body)
+	}
+}
 
 // pageOrigin returns the origin of a page at rawURL, as scheme://host,
 // that of the page that made it for a blob: URL.

@@ -94,6 +94,7 @@ type App struct {
 	rc         rcState                     // the Alma side on another computer (rc_host.go)
 	nw         nwState                     // another window, on a chat of its own (nw_window.go)
 	plp        plpState                    // plugin panels (plp_panel.go)
+	collab     collabState                 // window-local experimental workspace
 	rcb        rcBrowseState               // its folder browser (rc_browse.go)
 	n3a        n3aState                    // replies, reactions, herdr chat cards (n3a_state.go)
 	y2         y2State                     // typing indicator: compaction result, analysis stages (y2_origin.go)
@@ -774,6 +775,7 @@ func (a *App) evictStates() {
 // openThread enters a thread: a new entry fence, then a fetch requested
 // after it (rule 8: no cached object is ever submit-capable history).
 func (a *App) openThread(id string) {
+	a.collab.shown = false
 	if id != "" {
 		a.rcRoot().updRestoreUserNav()
 	}
