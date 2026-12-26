@@ -1,0 +1,11 @@
+# 已完成事项
+
+2026-12-26 17:45 · AD-DOC 完成 [Agent-Colb-REQ.md](Agent-Colb-REQ.md)。核对 18 条需求、14 组跨仓库操作、7 个阶段的 23 项任务、11 个验收场景、表格及链接。仅交付文档，未运行业务联调。
+
+2026-12-26 18:49 · AD0–AD1 完成本地实现与隔离联调（`EXECUTION_DISABLED`，`modelCalls=0`，未合并/未发布/未推送）。完成 ADR-009、双仓逐字节一致的 8 用例 v1 共享契约（SHA-256 `2D741D21B856C075A3347FF2677E0ADA3C89D6BA00B291F87B67B0A0B8251F99`）、CollabPanel C01 策略/影响预览/模板预设/授权绑定撤权与任务抽屉 UI、Alma MyGo ADE 本机分身预授权与数据接收方预览、以及真实 PostgreSQL 18.6 + `gitea-collab:dev-1cfcd00880`（`29.0.0+dev-528-g1cfcd00880`）+ CollabPanel HTTPS + Alma Go 端到端验证。AD2–AD6 待实施。
+
+2026-12-26 · AD2–AD4（MVP）完成本地实现与隔离三系统联调（CollabPanel `a967be5`、Alma `dcd31e812`，本地功能分支，未合并/未发版/未推送）。三系统 MVP E2E 退出码 0（`8.91s`，`CI webhook executions: 1 [{"sha":"b736dae9","result":"success"}]`，`modelCalls=1` 回环零费用，`prs=1`），覆盖丢回执恢复、V07、AD4-03 红转绿锁存与 `head_changed_during_review`、关闭与人工接管。
+
+2026-12-26 · AD5–AD6 完成本地实现与全量隔离多系统验收（仅本地功能分支 `feat/automated-delivery-ad0-ad1` 与 `agent_colb_req`，未合并 `main`、未改版本号、未打 tag、未推送，零付费模型调用）。16 用例共享契约 `ad6-v1`（SHA-256 `7B11A96C409EFD4994F00203372633D0310E412E3A0B244B210928DE3DC26E8A`），CollabPanel 全部构建/架构/契约/M0.5/前端/PG 18.6 门禁及 Alma `TestCollab*`（`3.193s`）/WASM/server/Vitest（11/11）全部通过，`TestCollabAvatarLiveAd5Ad6EndToEnd` 通过（`15.59s`，`modelCalls=2`），覆盖 `V04`–`V11`、`R17`、`AD6-04`。生产未配置 `Deployment:ApiUrl`/`Deployment:Projects` 时 `Deployed` 保持默认关闭（`409 POLICY_CONFLICT`）。
+
+2026-12-26 22:01 · PR1-2：修复合成隔离和过滤后限额；项目上下文唤醒、授权任务资料、撤权取消与操作落盘门禁。Go 定向、MyGo 交互、Vitest 89 项和 WASM 构建通过；未运行真实远端交付。

@@ -1,0 +1,21 @@
+# 重要发现
+
+2026-12-26 17:45 · AD-DOC 对照 Alma `61c7c7f56` 与 CollabPanel `6fff4ce`，确认正式 PR 同步依赖当前提交，现有审核摘要未覆盖 head 与 CI，MCP 每次写入另生成命令键。[契约草案](Agent-Colb-REQ.md#contract)提出送审前绑定、冻结证据和稳定操作 ID，均待实现。
+
+2026-12-26 18:49 · AD0–AD1 实测发现：
+- Gitea `29.0.0+dev-528-g1cfcd00880` 的 `/branch_protections/{branch}` 仅允许管理员令牌访问（管理员 200 / 协作者 403），CollabPanel 已按 `Unverified` 降级并在 `Merged` 策略下强制指定处理人且暂停自动操作。
+- CollabPanel `ContractCases.cs:71` 要求所有 `Commands.All` 命令（`IPlatformRoleCommand` 除外）均使用 `AuditPolicy.BusinessWrite`；`DeliveryPolicyView` 与 `OperationResultView` 在 MCP 出口必须改用 `WireJson.Options` 才能保留 64 位整数十进制字符串。
+- 真实 PostgreSQL 验证中修复了三处实现问题：`PgAutomatedDelivery.cs` 可空参数误用 `AddWithValue(Param(...))` 导致 `InvalidCastException`、`ProjectService.cs` 未将 `BindExecutionGrant`/`RevokeExecutionGrant` 列入 `ProjectView` 前置分支、`ProjectEndpoints.cs` 的 `OperationResult` 路由已兼容 `type` 与 `operationType` 查询参数。
+- 授权校验 `actions_exceed_grant` 正确阻断了未覆盖策略全部 `allowedActions` 的分身授权绑定。
+
+2026-12-26 · AD2–AD6 实测发现与修复：
+- AD2–AD4：`ClaimTaskExecutionWrite` 原 SQL 误引不存在的 `collab.task_cycle_gates`/`from_node_id`，已改为 `collab.task_execution_cycles`/`predecessor_id` 并重置会签；`ReadDeliveryEvidenceAsync` 需在响应前显式调用 `CommitDeliveryEvidenceAsync` 提交写回；`collab_avatar_runner.go` 在提交后重试（如丢失 PR 创建回执）应校验 `HEAD == CommitSHA` 且工作树干净。
+- AD5–AD6（CollabPanel）：
+  - `collab.task_submission_files` 无 `position` 列，附件查询须按 `r.created_at, r.id` 排序；`TaskActivityView` 时间字段为 `At`；`WireJson.Options` 将 `long`（含 `RevisionAttachmentView.Size`）序列化为十进制字符串（Go 端使用 `json.Number`）。
+  - 真实联调捕获两处后端缺陷并已修复：`ProjectAutomatedDelivery.cs` `ValidatePolicyInput` 原先在已绑定 Gitea 仓库的项目内对非代码任务（`Files`/`Link`/`Text`）误传 `binding?.Id`/`RepositoryId` 导致 `non_code_task_forbids_repository_fields`；`ProjectAutomatedExecution.cs` `CompareFrozenWithProbe` 原先漏传 `live.Merged`/`MergeResultSha`/`MergedAt`/`Url`、`policy.EnvironmentId` 与 `probedDeployments`，导致 `Merged`/`Deployed` 任务在 `review.approve` 时被误判失效返回 `409`（`ProjectService.cs` 现于 `ApproveReview` 锁外预探测部署）。
+- AD5–AD6（Alma）：
+  - `ReconcileAndStep` 需在 `resume_execution` 之前检测正式驳回（否则 `Paused -> Preparing` 会触发 `EXECUTION_STATE_CONFLICT`）；对 `REVISION_LIMIT`/`non_code_failure:*` 应持久锁存暂停且优先展示服务端 `BlockedReasons[0]`；未合并同 PR 修订须保留 `PullNumber`/`PullBindingID`、维护 `BoundHeadSHA` 并以 `BaseSHA = HeadSHA` 发起快进重绑定。
+  - `McpRoutes` 按令牌限流（`CallsPerMinute=60`、`WritesPerMinute=20`），多阶段 E2E 须分阶段分配独立非管理令牌；`GiteaRepositoryPolicy` 要求 `Gitea:Url` 为 HTTPS 而回环 HTTP 走 `Gitea:ApiUrl`；`compose.dev.yml` 清理时需提供插值环境变量以避免网络泄漏（`all predefined address pools have been fully subnetted`）。
+  - 生产未配置外部 CD 来源（`Deployment:ApiUrl`/`Deployment:TokenFile`/`Deployment:Projects`）时，`Deployed` 策略严格默认关闭并返回 `409 POLICY_CONFLICT`。
+
+2026-12-26 22:01 · PR1-2：合成记忆丢失限制字段、固定倍数候选集漏召回；分身仅手动单步且运行时无法及时撤权，部分外部操作未检查意图落盘结果。

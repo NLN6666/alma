@@ -310,6 +310,8 @@ func (a *App) learn(f *linkFlow, q learningRequest) {
 					return
 				}
 				a.collab.dropFlow()
+				a.collab.stopAvatar()
+				a.collab.wasShown = false
 				a.collab.shown = false
 				a.sendTurn(f.current, "请解释本次授权的通用方法及其适用限制。", model, true, m.context())
 				return

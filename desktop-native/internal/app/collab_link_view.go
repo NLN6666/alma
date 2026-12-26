@@ -61,6 +61,10 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		a.swarmView(c, p, f)
 		return
 	}
+	if f.avatar != nil {
+		a.avatarView(c, p, f)
+		return
+	}
 	if f.design != nil {
 		a.designView(c, p, f)
 		return
@@ -199,6 +203,10 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			text("已关联 · " + i.Project)
+			if !webBuild && avatarEnabled() && button("avatar", "项目分身与预授权 (ADE)") {
+				f.avatar = &avatarDesk{}
+				return
+			}
 			if i.URL != "" && button("browse", "浏览关联仓库") {
 				f.code = &codeBrowser{url: i.URL}
 				a.codeGo(f, codeLocation{kind: "identity"}, false)
