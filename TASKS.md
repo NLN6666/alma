@@ -377,3 +377,12 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 - 真实 GitHub：Windows、gh 2.95.0 已保存登录，`cli/cli#15446` 的 head `ee06de38d233f28514301887117b9f04cf6233b4`，变更文件 2 个，差异 5878 字符，检查首屏 20 条且有下一页，不据此判定全部通过。仅用只读适配器访问，未操作远端。
 - 隔离测试：MyGo/WebView2 使用本地 `alma.ts` 和合成任务桥，隔离 alma-server 0.4.3052 启动器加载新构建。真实 gh 2.95.0、gt 2.3.0 连接环回 HTTPS 协议夹具，两边均为 `org/sample` ID 11、PR #4；GitHub 通过、Gitea 失败，差异与账号各自独立。逐端撤权、登录失效及重连，另一端仍可读；181 次夹具 GET 均匹配对应凭据，外来 Origin 未到达夹具。服务、临时凭据和二进制均已清理。非真实 GitHub Enterprise 或私库撤权演练。
 - 门禁：GitHub、Gitea 与看板四文件 Vitest 70 项通过，收紧端口后补测 GitHub 9 项通过。适配器严格类型检查、服务端构建、定向 Go 及 Web/WASM 构建通过。全仓 `tsc --noEmit` 仍报 382 条诊断，与 P3 已知数量一致，本轮未逐条比对。未跑完整 V1、三仓 V6 和跨阶段发布回归。
+
+2026-12-26 18:43 · P6 验收（候选 `b1a4e22a8c`，Windows，启动器 0.4.3052）。三个核心流程在下列范围通过，跨阶段有保留，不签发全绿发布结论。脱敏证据：本机 `%TEMP%\alma-p6-evidence-xi9e910v`，隔离服务、测试数据及临时凭据已清理。
+
+- P6-01：真实 CollabPanel 登录、任务关联、MyGo 编辑、clangd 22.1.8 诊断 1→0、隔离 VS Code 改盘、返回保留草稿及显式保存通过。另测真实 PTY 目录、旧保存拒绝、HEAD 对比和暂存区不变。焦点由测试器驱动；移除测试窗口的重复编辑器渲染后通过。
+- P6-02：无 Git 学生两次从真实任务进入 Design，撤销、恢复版本、保存源稿并用读取器重开。教师退回 PNG，学生从任务取回图片并重提 PDF，教师端两次交付、零条评论。另用隔离 PostgreSQL 和 HTTPS 夹具验证丢回执、过期、核实及独立评论。保存路径由测试指定，未测外部 Vetta 工程互开。
+- P6-03：真实 Gitea `1cfcd00880` 私库和 GitHub 协议夹具使用同仓名、同 ID、同号 PR，分别撤权、重连，拒绝页不留差异，CI 相反且不串用；选中差异行后只有 Gitea 可引用给 AI。真实 GitHub 只读 `cli/cli#15446`，未在真实 GitHub 撤权。CI 为合成状态，未运行 Actions。
+- 关闭 P6：独立 Edge 工作台 68 项、桌面 13 项、关联与写入预览取消、GitHub 禁用零上游请求且 Gitea 可读。P4 采用合成预览，不含真实推理和推送。V2 Vitest 116 项、服务端和 Web 构建、V3、V4 Release 及 MCP、任务文件、Gitea 三项 PG 门禁通过。
+- V1 全量一次：顶层 2776 通过、89 跳过、1 失败（`TestPaletteCheckForUpdatesChecks` 得到 `unsupported`），其中协作 26 项通过。仅补测失败项通过，未确定根因。全仓类型检查失败；与 `444edefd8` 均为 382 条诊断，忽略行列位置后完整输出一致。
+- 出站边界未验收：本地模型端口停服，对话、Embedding、摘要、整理（两条合成记忆）没有命中备用推理计数器，正控有效。整理状态为完成但第三层模型调用失败，输入/输出各 0 Token，未配置预算。未验证项目级禁云强制策略。初次隔离启动自动访问了未另获授权的 `models.dev/api.json` 元数据目录；停止实例后使用离线目录，不能据计数器宣称全程零出站。
