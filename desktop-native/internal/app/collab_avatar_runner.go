@@ -30,37 +30,60 @@ type avatarPendingOp struct {
 	CreatedAt      string `json:"createdAt"`
 }
 
+type avatarSlotRun struct {
+	SlotID               string `json:"slotId"`
+	WorktreePath         string `json:"worktreePath,omitempty"`
+	BranchName           string `json:"branchName,omitempty"`
+	BaseSHA              string `json:"baseSha,omitempty"`
+	CommitSHA            string `json:"commitSha,omitempty"`
+	HeadSHA              string `json:"headSha,omitempty"`
+	PullBindingID        string `json:"pullBindingId,omitempty"`
+	PullNumber           string `json:"pullNumber,omitempty"`
+	TestPassed           bool   `json:"testPassed"`
+	TestedSnapshotDigest string `json:"testedSnapshotDigest,omitempty"`
+	RepairsSubmissionID  string `json:"repairsSubmissionId,omitempty"`
+}
+
 type avatarRunRecord struct {
-	Panel                string           `json:"panel"`
-	User                 string           `json:"user"`
-	Project              string           `json:"project"`
-	Task                 string           `json:"task"`
-	DeviceID             string           `json:"deviceId"`
-	LocalState           string           `json:"localState"` // WaitingAuthorization | Claimed | Preparing | Developing | Testing | Publishing | WaitingCI | Submitting | WaitingReview | Completed | Paused | ForeignOwned
-	ExecutionID          string           `json:"executionId,omitempty"`
-	ExecutionCycle       int64            `json:"executionCycle"`
-	ExecutionVersion     int64            `json:"executionVersion"`
-	LeaseGeneration      int64            `json:"leaseGeneration"`
-	LeaseExpiresAt       string           `json:"leaseExpiresAt,omitempty"`
-	RevisionRound        int              `json:"revisionRound"`
-	WorktreePath         string           `json:"worktreePath,omitempty"`
-	BranchName           string           `json:"branchName,omitempty"`
-	BaseSHA              string           `json:"baseSha,omitempty"`
-	CommitSHA            string           `json:"commitSha,omitempty"`
-	HeadSHA              string           `json:"headSha,omitempty"`
-	TestedSnapshotDigest string           `json:"testedSnapshotDigest,omitempty"`
-	TestPassed           bool             `json:"testPassed"`
-	TestOutput           string           `json:"testOutput,omitempty"`
-	PullBindingID        string           `json:"pullBindingId,omitempty"`
-	PullNumber           string           `json:"pullNumber,omitempty"`
-	SubmissionID         string           `json:"submissionId,omitempty"`
-	UsedModelRequests    int              `json:"usedModelRequests"`
-	UsedTotalTokens      int64            `json:"usedTotalTokens"`
-	UsedCostUSDMicros    int64            `json:"usedCostUsdMicros"`
-	BlockedReason        string           `json:"blockedReason,omitempty"`
-	LastAction           string           `json:"lastAction,omitempty"`
-	PendingOp            *avatarPendingOp `json:"pendingOp,omitempty"`
-	UpdatedAt            string           `json:"updatedAt"`
+	Panel                string                   `json:"panel"`
+	User                 string                   `json:"user"`
+	Project              string                   `json:"project"`
+	Task                 string                   `json:"task"`
+	DeviceID             string                   `json:"deviceId"`
+	LocalState           string                   `json:"localState"` // WaitingAuthorization | Claimed | Preparing | Developing | Testing | Publishing | WaitingCI | WaitingMerge | WaitingDeployment | Revising | Submitting | WaitingReview | Completed | Paused | ForeignOwned
+	ExecutionID          string                   `json:"executionId,omitempty"`
+	ExecutionCycle       int64                    `json:"executionCycle"`
+	ExecutionVersion     int64                    `json:"executionVersion"`
+	LeaseGeneration      int64                    `json:"leaseGeneration"`
+	LeaseExpiresAt       string                   `json:"leaseExpiresAt,omitempty"`
+	RevisionRound        int                      `json:"revisionRound"`
+	WorktreePath         string                   `json:"worktreePath,omitempty"`
+	BranchName           string                   `json:"branchName,omitempty"`
+	BaseSHA              string                   `json:"baseSha,omitempty"`
+	CommitSHA            string                   `json:"commitSha,omitempty"`
+	HeadSHA              string                   `json:"headSha,omitempty"`
+	TestedSnapshotDigest string                   `json:"testedSnapshotDigest,omitempty"`
+	TestPassed           bool                     `json:"testPassed"`
+	TestOutput           string                   `json:"testOutput,omitempty"`
+	PullBindingID        string                   `json:"pullBindingId,omitempty"`
+	PullNumber           string                   `json:"pullNumber,omitempty"`
+	BoundHeadSHA         string                   `json:"boundHeadSha,omitempty"`
+	SubmissionID         string                   `json:"submissionId,omitempty"`
+	Slots                map[string]avatarSlotRun `json:"slots,omitempty"`
+	StagedFiles          []avatarStagedFile       `json:"stagedFiles,omitempty"`
+	CandidateLink        string                   `json:"candidateLink,omitempty"`
+	CandidateNote        string                   `json:"candidateNote,omitempty"`
+	FailureCategory      string                   `json:"failureCategory,omitempty"`
+	LastRevisionReason   string                   `json:"lastRevisionReason,omitempty"`
+	RepairsSubmissionID  string                   `json:"repairsSubmissionId,omitempty"`
+	NeedsRepairBranch    bool                     `json:"needsRepairBranch,omitempty"`
+	UsedModelRequests    int                      `json:"usedModelRequests"`
+	UsedTotalTokens      int64                    `json:"usedTotalTokens"`
+	UsedCostUSDMicros    int64                    `json:"usedCostUsdMicros"`
+	BlockedReason        string                   `json:"blockedReason,omitempty"`
+	LastAction           string                   `json:"lastAction,omitempty"`
+	PendingOp            *avatarPendingOp         `json:"pendingOp,omitempty"`
+	UpdatedAt            string                   `json:"updatedAt"`
 }
 
 type avatarRunSummary struct {
@@ -88,6 +111,7 @@ type avatarRunner struct {
 	// Optional deterministic code edit fallback ONLY when provider returns no JSON patch.
 	PrimaryRepoDir string
 	RemoteName     string
+	AllowedCIHost  string
 }
 
 func (r *avatarRunner) now() time.Time {
@@ -391,7 +415,34 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		save("Paused", "human_takeover", "human_takeover")
 		return avatarRunSummary{State: rec.LocalState, Blocked: "human_takeover", Stopped: true, Run: rec}, nil
 	}
+	if execDetail.Execution.State == "Paused" && (slices.Contains(execDetail.Execution.BlockedReasons, "REVISION_LIMIT") ||
+		hasPrefixAny(execDetail.Execution.BlockedReasons, "non_code_failure:") ||
+		rec.BlockedReason == "REVISION_LIMIT" || strings.HasPrefix(rec.BlockedReason, "non_code_failure:")) {
+		r.adoptExecution(&rec, execDetail.Execution)
+		blocked := ""
+		if len(execDetail.Execution.BlockedReasons) > 0 {
+			blocked = execDetail.Execution.BlockedReasons[0]
+		} else {
+			blocked = rec.BlockedReason
+		}
+		lastAction := ptrStr(execDetail.Execution.LastAction)
+		save("Paused", lastAction, blocked)
+		return avatarRunSummary{State: "Paused", Action: lastAction, Blocked: blocked, Stopped: true, Run: rec}, nil
+	}
 	r.adoptExecution(&rec, execDetail.Execution)
+
+	// Detect formal review rejection BEFORE resume_execution (which would transition Paused -> Preparing).
+	if execDetail.TaskState == "InProgress" && rec.SubmissionID != "" &&
+		(rec.LocalState == "WaitingReview" || rec.LocalState == "Paused" ||
+			execDetail.Execution.State == "WaitingReview" || execDetail.Execution.State == "Paused") {
+		started, err := r.tryBeginFormalRejectionRevision(ctx, call, i, g, &policy, &execDetail, &rec, runPath, trusted)
+		if err != nil {
+			return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, Stopped: true, Run: rec}, err
+		}
+		if started {
+			return avatarRunSummary{State: rec.LocalState, Action: rec.LastAction, Run: rec}, nil
+		}
+	}
 
 	// Resume if paused or lease expired.
 	leaseExp, _ := time.Parse(time.RFC3339, execDetail.Execution.LeaseExpiresAt)
@@ -438,11 +489,28 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		rec.PullBindingID = execDetail.Pulls[0].PullBindingID
 		rec.PullNumber = execDetail.Pulls[0].Number.String()
 		rec.HeadSHA = execDetail.Pulls[0].HeadSHA
+		rec.BoundHeadSHA = execDetail.Pulls[0].HeadSHA
 		rec.BranchName = execDetail.Pulls[0].SourceBranch
 	}
 
 	modelCalls := 0
 	// Advance deterministic state machine.
+	if isValidNonCodeDeliverable(policy.Deliverable) {
+		submitted, err := r.stepNonCodeDeliverable(ctx, call, i, g, &policy, &execDetail, &rec, runPath, trusted)
+		if err != nil {
+			if rec.PendingOp != nil {
+				save(rec.LocalState, "noncode_pending_reconcile", err.Error())
+			} else {
+				save("Paused", "noncode_failed", err.Error())
+			}
+			return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, Run: rec}, err
+		}
+		if submitted {
+			return avatarRunSummary{State: rec.LocalState, Action: "submitted", Stopped: true, Run: rec}, nil
+		}
+		return avatarRunSummary{State: rec.LocalState, Action: "noncode_waiting", Blocked: rec.BlockedReason, Run: rec}, nil
+	}
+
 	switch rec.LocalState {
 	case "WaitingAuthorization", "Claimed", "Preparing":
 		if err := r.stepPrepare(ctx, call, i, g, &policy, &rec, runPath); err != nil {
@@ -451,6 +519,21 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		}
 		save("Developing", "worktree_ready", "")
 		_ = r.reportProgress(ctx, call, i, &rec, "Developing", "worktree_ready", nil, 0, 0, 0)
+	case "Revising":
+		if rec.NeedsRepairBranch {
+			if err := r.stepPrepareRepairBranch(ctx, i, g, &policy, &rec, runPath); err != nil {
+				save("Paused", "repair_prepare_failed", err.Error())
+				return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, Stopped: true, Run: rec}, err
+			}
+			rec.NeedsRepairBranch = false
+		}
+		calls, err := r.stepDevelop(ctx, call, i, grantPath, &g, &policy, &rec, runPath, trusted)
+		modelCalls += calls
+		if err != nil {
+			save("Paused", "revision_develop_failed", err.Error())
+			return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, ModelCalls: modelCalls, Stopped: true, Run: rec}, err
+		}
+		save("Testing", "revision_edits_applied", "")
 	case "Developing":
 		calls, err := r.stepDevelop(ctx, call, i, grantPath, &g, &policy, &rec, runPath, trusted)
 		modelCalls += calls
@@ -477,7 +560,7 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 			return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, Run: rec}, err
 		}
 		save("WaitingCI", "pull_bound", "")
-	case "WaitingCI", "Submitting":
+	case "WaitingCI", "WaitingMerge", "WaitingDeployment", "Submitting":
 		submitted, err := r.stepWaitCIAndSubmit(ctx, call, i, g, &policy, &execDetail, &rec, runPath, trusted)
 		if err != nil {
 			return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, Run: rec}, err
@@ -486,7 +569,9 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 			save("WaitingReview", "submitted", "")
 			return avatarRunSummary{State: rec.LocalState, Action: "submitted", Stopped: true, Run: rec}, nil
 		}
-		save("WaitingCI", "waiting_ci", rec.BlockedReason)
+		if rec.LocalState != "Revising" && rec.LocalState != "Paused" && rec.LocalState != "WaitingMerge" && rec.LocalState != "WaitingDeployment" {
+			save("WaitingCI", "waiting_ci", rec.BlockedReason)
+		}
 	}
 	return avatarRunSummary{State: rec.LocalState, Action: rec.LastAction, Blocked: rec.BlockedReason, ModelCalls: modelCalls, Run: rec}, nil
 }
@@ -664,6 +749,7 @@ func (r *avatarRunner) reconcilePendingOp(ctx context.Context, call avatarCallFn
 		if len(execDetail.Pulls) > 0 && strings.EqualFold(execDetail.Pulls[0].HeadSHA, pop.TargetHeadSHA) {
 			rec.PullBindingID = execDetail.Pulls[0].PullBindingID
 			rec.PullNumber = execDetail.Pulls[0].Number.String()
+			rec.BoundHeadSHA = pop.TargetHeadSHA
 			rec.PendingOp = nil
 			rec.LocalState = "WaitingCI"
 			_ = saveAvatarRun(runPath, *rec)
@@ -693,6 +779,42 @@ func (r *avatarRunner) reconcilePendingOp(ctx context.Context, call avatarCallFn
 			_ = saveAvatarRun(runPath, *rec)
 			return true, nil
 		}
+		rec.PendingOp = nil
+		_ = saveAvatarRun(runPath, *rec)
+		return false, nil
+
+	case "task.execution.revision.begin":
+		var opRes operationResultPayload
+		if call(ctx, "get_operation_result", map[string]any{
+			"projectId": i.Project, "operationId": pop.OperationID, "operationType": "task.execution.revision.begin",
+		}, &opRes) == nil && opRes.Status == "Succeeded" {
+			var ack startedExecutionRevisionPayload
+			if json.Unmarshal([]byte(opRes.ResultJSON), &ack) == nil {
+				r.adoptExecution(rec, &ack.Execution)
+				if ack.Execution.State == "Paused" {
+					rec.LocalState = "Paused"
+					rec.BlockedReason = strings.Join(ack.Execution.BlockedReasons, ",")
+				} else {
+					rec.LocalState = "Revising"
+				}
+			}
+			rec.PendingOp = nil
+			_ = saveAvatarRun(runPath, *rec)
+			return false, nil
+		}
+		if execDetail.Execution != nil && execDetail.Execution.State == "Revising" {
+			r.adoptExecution(rec, execDetail.Execution)
+			rec.PendingOp = nil
+			rec.LocalState = "Revising"
+			_ = saveAvatarRun(runPath, *rec)
+			return false, nil
+		}
+		rec.PendingOp = nil
+		_ = saveAvatarRun(runPath, *rec)
+		return false, nil
+
+	case "post_file.submission":
+		// Keep durable UploadID in rec.StagedFiles so next call retries post_file idempotently.
 		rec.PendingOp = nil
 		_ = saveAvatarRun(runPath, *rec)
 		return false, nil
@@ -1053,8 +1175,8 @@ func (r *avatarRunner) stepPublish(ctx context.Context, call avatarCallFn, i lin
 		_ = saveAvatarRun(runPath, *rec)
 	}
 
-	// 4. Bind working PR to CollabPanel (C08).
-	if rec.PullBindingID == "" {
+	// 4. Bind or re-bind working PR to CollabPanel (C08).
+	if rec.PullBindingID == "" || !strings.EqualFold(rec.BoundHeadSHA, rec.HeadSHA) {
 		opID := qwPaUUID()
 		rec.PendingOp = &avatarPendingOp{
 			OperationID:   opID,
@@ -1064,8 +1186,11 @@ func (r *avatarRunner) stepPublish(ctx context.Context, call avatarCallFn, i lin
 			CreatedAt:     r.now().Format(time.RFC3339),
 		}
 		_ = saveAvatarRun(runPath, *rec)
-		var bound boundExecutionPullPayload
-		if err := call(ctx, "bind_execution_pull", map[string]any{
+		slotID := "main"
+		if policy.Policy != nil && len(policy.Policy.RequiredPullSlots) > 0 && policy.Policy.RequiredPullSlots[0]["slotId"] != "" {
+			slotID = policy.Policy.RequiredPullSlots[0]["slotId"]
+		}
+		bindArgs := map[string]any{
 			"projectId":                 i.Project,
 			"taskId":                    i.Task,
 			"operationId":               opID,
@@ -1076,17 +1201,23 @@ func (r *avatarRunner) stepPublish(ctx context.Context, call avatarCallFn, i lin
 			"executionCycle":            rec.ExecutionCycle,
 			"leaseGeneration":           rec.LeaseGeneration,
 			"deviceId":                  r.DeviceID,
-			"slotId":                    "main",
+			"slotId":                    slotID,
 			"repositoryId":              repoID,
 			"number":                    rec.PullNumber,
 			"sourceBranch":              rec.BranchName,
 			"targetBranch":              targetBranch,
 			"headSha":                   rec.HeadSHA,
 			"source":                    "gitea",
-		}, &bound); err != nil {
+		}
+		if rec.RepairsSubmissionID != "" {
+			bindArgs["repairsSubmissionId"] = rec.RepairsSubmissionID
+		}
+		var bound boundExecutionPullPayload
+		if err := call(ctx, "bind_execution_pull", bindArgs, &bound); err != nil {
 			return err
 		}
 		rec.PullBindingID = bound.Pull.PullBindingID
+		rec.BoundHeadSHA = rec.HeadSHA
 		rec.ExecutionVersion = mustInt64(bound.ExecutionVersion)
 		rec.PendingOp = nil
 		_ = saveAvatarRun(runPath, *rec)
@@ -1104,9 +1235,22 @@ func (r *avatarRunner) stepWaitCIAndSubmit(ctx context.Context, call avatarCallF
 	}, &evResp); err != nil {
 		return false, err
 	}
-	if evResp.Current == nil || !evResp.Current.Complete {
+		if evResp.Current == nil || !evResp.Current.Complete {
 		if evResp.Current != nil {
-			rec.BlockedReason = strings.Join(evResp.Current.BlockedReasons, ",")
+			reasons := evResp.Current.BlockedReasons
+			rec.BlockedReason = strings.Join(reasons, ",")
+			// Check for deterministic CI failure diagnosis before staying in WaitingCI.
+			if hasPrefixAny(reasons, "check_failed:") {
+				_, diagErr := r.tryDiagnoseCiFailure(ctx, call, i, g, policy, execDetail, rec, runPath, trusted, evResp.Current)
+				return false, diagErr
+			}
+			if hasPrefixAny(reasons, "missing_deployment:", "deployment_pending:", "wrong_deployment_environment:") {
+				rec.LocalState = "WaitingDeployment"
+				_ = r.reportProgress(ctx, call, i, rec, "WaitingDeployment", "waiting_deployment", reasons, 0, 0, 0)
+			} else if hasPrefixAny(reasons, "pull_not_merged:") {
+				rec.LocalState = "WaitingMerge"
+				_ = r.reportProgress(ctx, call, i, rec, "WaitingMerge", "waiting_merge", reasons, 0, 0, 0)
+			}
 		} else {
 			rec.BlockedReason = "evidence_unavailable"
 		}
@@ -1130,6 +1274,14 @@ func (r *avatarRunner) stepWaitCIAndSubmit(ctx context.Context, call avatarCallF
 	}
 	_ = saveAvatarRun(runPath, *rec)
 
+	pullBindingIDs := make([]string, 0, len(evResp.Current.Pulls))
+	for _, p := range evResp.Current.Pulls {
+		pullBindingIDs = append(pullBindingIDs, p.PullBindingID)
+	}
+	if len(pullBindingIDs) == 0 && rec.PullBindingID != "" {
+		pullBindingIDs = []string{rec.PullBindingID}
+	}
+
 	var submitted submittedTaskExecutionPayload
 	err := call(ctx, "submit_execution", map[string]any{
 		"projectId":                 i.Project,
@@ -1145,7 +1297,7 @@ func (r *avatarRunner) stepWaitCIAndSubmit(ctx context.Context, call avatarCallF
 		"revisionRound":             rec.RevisionRound,
 		"evidenceVersion":           mustInt64(evResp.Current.EvidenceVersion),
 		"expectedEvidenceDigest":    evResp.Current.Digest,
-		"pullBindingIds":            []string{rec.PullBindingID},
+		"pullBindingIds":            pullBindingIDs,
 		"note":                      fmt.Sprintf("Automated delivery (exec %s, commit %s).", rec.ExecutionID, rec.CommitSHA),
 		"tests": []map[string]any{
 			{

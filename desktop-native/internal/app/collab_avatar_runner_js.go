@@ -11,12 +11,21 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
+type avatarStagedFile struct {
+	RelPath  string
+	Name     string
+	UploadID string
+	FileID   string
+	Size     int64
+}
+
 type avatarRunRecord struct {
 	LocalState           string
 	ExecutionID          string
 	ExecutionCycle       int64
 	ExecutionVersion     int64
 	LeaseGeneration      int64
+	RevisionRound        int
 	WorktreePath         string
 	BranchName           string
 	CommitSHA            string
@@ -25,7 +34,12 @@ type avatarRunRecord struct {
 	TestedSnapshotDigest string
 	PullNumber           string
 	PullBindingID        string
+	BoundHeadSHA         string
 	SubmissionID         string
+	StagedFiles          []avatarStagedFile
+	FailureCategory      string
+	LastRevisionReason   string
+	RepairsSubmissionID  string
 	UsedModelRequests    int
 	UsedTotalTokens      int64
 	UsedCostUSDMicros    int64

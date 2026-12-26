@@ -33,9 +33,9 @@ const fixturePath = resolve(import.meta.dirname, '__fixtures__/collabAutomatedDe
 const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as { schemaVersion: number; cases: FixtureCase[] }
 
 describe('collabAutomatedDelivery v1 shared contract fixture', () => {
-  it('validates all 11 shared cases without 64-bit truncation', () => {
+  it('validates all 16 shared cases without 64-bit truncation', () => {
     expect(fixture.schemaVersion).toBe(1)
-    expect(fixture.cases).toHaveLength(11)
+    expect(fixture.cases).toHaveLength(16)
 
     const byId = new Map(fixture.cases.map(item => [item.id, item]))
 
@@ -112,6 +112,46 @@ describe('collabAutomatedDelivery v1 shared contract fixture', () => {
     expect(isDecimalInt64String(evidenceCase.incompleteEvidence.current.checks[0].runId)).toBe(true)
     expect(evidenceCase.submitResponse.state).toBe('WaitingReview')
     expect(evidenceCase.latchedDiff.invalidated).toBe(true)
+
+    const revCase = byId.get('ad5_begin_revision_dedup_and_limit_exhausted')! as FixtureCase & {
+      response: { revisionRound: number; deduplicated: boolean }
+      replayResponse: { revisionRound: number; deduplicated: boolean }
+      limitError: { code: string }
+    }
+    expect(revCase.response.revisionRound).toBe(1)
+    expect(revCase.replayResponse.deduplicated).toBe(true)
+    expect(revCase.limitError.code).toBe('REVISION_LIMIT')
+
+    const multiCase = byId.get('ad6_multi_pull_slots_and_merged_sha_evidence')! as FixtureCase & {
+      response: { current: { pulls: Array<{ repositoryId: string; headSha: string }>; merges: Array<{ mergeResultSha: string }> } }
+    }
+    expect(multiCase.response.current.pulls).toHaveLength(2)
+    expect(multiCase.response.current.merges).toHaveLength(2)
+    expect(isDecimalInt64String(multiCase.response.current.pulls[0].repositoryId)).toBe(true)
+    expect(multiCase.response.current.merges[0].mergeResultSha).not.toBe(multiCase.response.current.pulls[0].headSha)
+
+    const deployCase = byId.get('ad6_deployed_lineage_and_repair_pull')! as FixtureCase & {
+      deployment: { environmentId: string; sourceShas: string[] }
+      repairPull: { repairsSubmissionId: string }
+      blockedError: { blockedReasons: string[] }
+    }
+    expect(deployCase.deployment.environmentId).toBe('staging')
+    expect(deployCase.deployment.sourceShas).toHaveLength(1)
+    expect(deployCase.repairPull.repairsSubmissionId).toBeTruthy()
+    expect(deployCase.blockedError.blockedReasons).toContain('deployment_missing_merge_sha:main')
+
+    const nonCodeCase = byId.get('ad6_non_code_deliverable_ready_files_link_text')! as FixtureCase & {
+      cases: Record<string, { timing: string; requiresPull: boolean }>
+    }
+    expect(Object.keys(nonCodeCase.cases)).toEqual(['Files', 'Link', 'Text'])
+    expect(Object.values(nonCodeCase.cases).every(c => c.timing === 'DeliverableReady' && !c.requiresPull)).toBe(true)
+
+    const auditCase = byId.get('ad6_post_approval_observation_and_redacted_mermaid')! as FixtureCase & {
+      response: { postApprovalWarnings: string[]; mermaidFlow: string; redactedDeviceId: string }
+    }
+    expect(auditCase.response.postApprovalWarnings[0]).toContain('post_approval_deployment_failed')
+    expect(auditCase.response.mermaidFlow).toContain('flowchart LR')
+    expect(auditCase.response.redactedDeviceId).toBe('redacted')
   })
 
   it('canonicalizes payloads deterministically and rejects mismatched keys', () => {

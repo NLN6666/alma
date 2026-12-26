@@ -290,13 +290,23 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					rp.PolicyVersion.String(), rp.Mode, rp.Timing, d.remotePolicy.ExecutionEnabled, rp.ExternalRuleStatus))
 			}
 			if d.hasRun {
-				text(fmt.Sprintf("本地执行记录：%s · 周期 %d · 租约代次 v%d · 执行版本 v%d",
-					d.run.LocalState, d.run.ExecutionCycle, d.run.LeaseGeneration, d.run.ExecutionVersion))
+				text(fmt.Sprintf("本地执行记录：%s · 周期 %d · 修订 %d/%d · 租约代次 v%d · 执行版本 v%d",
+					d.run.LocalState, d.run.ExecutionCycle, d.run.RevisionRound, g.RevisionLimit, d.run.LeaseGeneration, d.run.ExecutionVersion))
+				if d.run.FailureCategory != "" {
+					muted("最近失败分类：" + d.run.FailureCategory + " · " + d.run.LastRevisionReason)
+				}
 				if d.run.WorktreePath != "" {
 					muted("隔离工作树：" + d.run.WorktreePath + " · 分支 " + d.run.BranchName)
 				}
 				if d.run.PullNumber != "" {
-					muted("工作中 PR #" + d.run.PullNumber + " · HEAD " + d.run.HeadSHA)
+					repair := ""
+					if d.run.RepairsSubmissionID != "" {
+						repair = " · 修复提交 " + d.run.RepairsSubmissionID
+					}
+					muted("工作中 PR #" + d.run.PullNumber + " · HEAD " + d.run.HeadSHA + repair)
+				}
+				if len(d.run.StagedFiles) > 0 {
+					muted(fmt.Sprintf("已暂存提交附件：%d 个（独立于公开评论）", len(d.run.StagedFiles)))
 				}
 				if d.run.TestPassed {
 					muted("本地测试通过（快照 " + d.run.TestedSnapshotDigest + "）")
@@ -304,7 +314,7 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				muted(fmt.Sprintf("累计用量：请求 %d · Token %d · 费用 %d 微美元",
 					d.run.UsedModelRequests, d.run.UsedTotalTokens, d.run.UsedCostUSDMicros))
 				if d.run.BlockedReason != "" {
-					muted("阻塞原因：" + d.run.BlockedReason)
+					muted("阻塞原因：" + d.run.BlockedReason + "（可在 CollabPanel 抽屉暂停或人工接管）")
 				}
 			}
 			if f.target.Task != "" && button("avatar-run-step", "执行单步 / 轮询核对") {

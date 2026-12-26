@@ -214,21 +214,42 @@ type testRunEvidencePayload struct {
 	URL         *string `json:"url,omitempty"`
 }
 
+type mergeEvidencePayload struct {
+	PullBindingID  string `json:"pullBindingId"`
+	TargetBranch   string `json:"targetBranch"`
+	MergedAt       string `json:"mergedAt"`
+	MergeResultSHA string `json:"mergeResultSha"`
+	URL            string `json:"url"`
+}
+
+type deploymentEvidencePayload struct {
+	Provider      string   `json:"provider"`
+	DeploymentID  string   `json:"deploymentId"`
+	EnvironmentID string   `json:"environmentId"`
+	Result        string   `json:"result"`
+	ArtifactID    string   `json:"artifactId"`
+	SourceShas    []string `json:"sourceShas"`
+	URL           string   `json:"url"`
+	ObservedAt    string   `json:"observedAt"`
+}
+
 type deliveryEvidencePayload struct {
-	EvidenceID      string                   `json:"evidenceId"`
-	EvidenceVersion json.Number              `json:"evidenceVersion"`
-	Digest          string                   `json:"digest"`
-	PolicyVersion   json.Number              `json:"policyVersion"`
-	ExecutionID     string                   `json:"executionId"`
-	ExecutionCycle  json.Number              `json:"executionCycle"`
-	RevisionRound   int                      `json:"revisionRound"`
-	Pulls           []executionPullPayload   `json:"pulls"`
-	Checks          []checkRunPayload        `json:"checks"`
-	Tests           []testRunEvidencePayload `json:"tests"`
-	DeliverableRefs []string                 `json:"deliverableRefs"`
-	VerifiedAt      string                   `json:"verifiedAt"`
-	Complete        bool                     `json:"complete"`
-	BlockedReasons  []string                 `json:"blockedReasons"`
+	EvidenceID      string                      `json:"evidenceId"`
+	EvidenceVersion json.Number                 `json:"evidenceVersion"`
+	Digest          string                      `json:"digest"`
+	PolicyVersion   json.Number                 `json:"policyVersion"`
+	ExecutionID     string                      `json:"executionId"`
+	ExecutionCycle  json.Number                 `json:"executionCycle"`
+	RevisionRound   int                         `json:"revisionRound"`
+	Pulls           []executionPullPayload      `json:"pulls"`
+	Checks          []checkRunPayload           `json:"checks"`
+	Merges          []mergeEvidencePayload      `json:"merges"`
+	Deployments     []deploymentEvidencePayload `json:"deployments"`
+	Tests           []testRunEvidencePayload    `json:"tests"`
+	DeliverableRefs []string                    `json:"deliverableRefs"`
+	VerifiedAt      string                      `json:"verifiedAt"`
+	Complete        bool                        `json:"complete"`
+	BlockedReasons  []string                    `json:"blockedReasons"`
 }
 
 type frozenEvidenceDiffItemPayload struct {
@@ -248,11 +269,88 @@ type frozenEvidenceDiffPayload struct {
 }
 
 type deliveryEvidenceResponsePayload struct {
-	SchemaVersion int                        `json:"schemaVersion"`
-	Current       *deliveryEvidencePayload   `json:"current"`
-	Frozen        *deliveryEvidencePayload   `json:"frozen"`
-	Diff          *frozenEvidenceDiffPayload `json:"diff"`
-	ServerTime    string                     `json:"serverTime"`
+	SchemaVersion        int                        `json:"schemaVersion"`
+	Current              *deliveryEvidencePayload   `json:"current"`
+	Frozen               *deliveryEvidencePayload   `json:"frozen"`
+	Diff                 *frozenEvidenceDiffPayload `json:"diff"`
+	ServerTime           string                     `json:"serverTime"`
+	PostApprovalWarnings []string                   `json:"postApprovalWarnings"`
+}
+
+type revisionAttachmentPayload struct {
+	FileID string      `json:"fileId"`
+	Name   string      `json:"name"`
+	Size   json.Number `json:"size"`
+}
+
+type revisionChecklistItemPayload struct {
+	ItemID   string `json:"itemId"`
+	Source   string `json:"source"`
+	Summary  string `json:"summary"`
+	Required bool   `json:"required"`
+}
+
+type revisionAttemptPayload struct {
+	Round           int          `json:"round"`
+	TriggerType     string       `json:"triggerType"`
+	TriggerKey      string       `json:"triggerKey"`
+	SubmissionID    *string      `json:"submissionId"`
+	PullBindingID   *string      `json:"pullBindingId"`
+	HeadSHA         *string      `json:"headSha"`
+	RunID           *json.Number `json:"runId"`
+	Attempt         *int         `json:"attempt"`
+	FailureCategory string       `json:"failureCategory"`
+	Reason          string       `json:"reason"`
+	CreatedAt       string       `json:"createdAt"`
+}
+
+type revisionRequestPayload struct {
+	SchemaVersion         int                            `json:"schemaVersion"`
+	ExecutionID           string                         `json:"executionId"`
+	SubmissionID          string                         `json:"submissionId"`
+	ExecutionCycle        json.Number                    `json:"executionCycle"`
+	TriggerType           string                         `json:"triggerType"`
+	Reason                string                         `json:"reason"`
+	RevisionRoundBefore   int                            `json:"revisionRoundBefore"`
+	RevisionRoundAfter    int                            `json:"revisionRoundAfter"`
+	RevisionLimit         int                            `json:"revisionLimit"`
+	Verdict               string                         `json:"verdict"`
+	ReviewAttachments     []revisionAttachmentPayload    `json:"reviewAttachments"`
+	SubmissionAttachments []revisionAttachmentPayload    `json:"submissionAttachments"`
+	Pulls                 []executionPullPayload         `json:"pulls"`
+	Diff                  *frozenEvidenceDiffPayload     `json:"diff"`
+	Checklist             []revisionChecklistItemPayload `json:"checklist"`
+	AnyPullAlreadyMerged  bool                           `json:"anyPullAlreadyMerged"`
+}
+
+type startedExecutionRevisionPayload struct {
+	OperationID   string               `json:"operationId"`
+	Execution     executionViewPayload `json:"execution"`
+	RevisionRound int                  `json:"revisionRound"`
+	Deduplicated  bool                 `json:"deduplicated"`
+	ServerTime    string               `json:"serverTime"`
+}
+
+type executionAuditEntryPayload struct {
+	Seq           json.Number `json:"seq"`
+	EventType     string      `json:"eventType"`
+	ActorKind     string      `json:"actorKind"`
+	Summary       *string     `json:"summary"`
+	RevisionRound *int        `json:"revisionRound"`
+	OccurredAt    string      `json:"occurredAt"`
+}
+
+type executionProcessAuditPayload struct {
+	SchemaVersion        int                          `json:"schemaVersion"`
+	ProjectID            string                       `json:"projectId"`
+	TaskID               string                       `json:"taskId"`
+	Execution            *executionViewPayload        `json:"execution"`
+	Revisions            []revisionAttemptPayload     `json:"revisions"`
+	FrozenSnapshots      []deliveryEvidencePayload    `json:"frozenSnapshots"`
+	AuditEntries         []executionAuditEntryPayload `json:"auditEntries"`
+	PostApprovalWarnings []string                     `json:"postApprovalWarnings"`
+	MermaidFlow          string                       `json:"mermaidFlow"`
+	ServerTime           string                       `json:"serverTime"`
 }
 
 type submissionReceiptPayload struct {

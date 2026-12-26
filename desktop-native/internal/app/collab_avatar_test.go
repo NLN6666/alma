@@ -41,7 +41,7 @@ func TestCollabAvatarSharedFixtureContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("unmarshal shared fixture: %v", err)
 	}
-	if doc.SchemaVersion != 1 || len(doc.Cases) != 11 {
+	if doc.SchemaVersion != 1 || len(doc.Cases) != 16 {
 		t.Fatalf("unexpected fixture header: v=%d len=%d", doc.SchemaVersion, len(doc.Cases))
 	}
 	for _, tc := range doc.Cases {

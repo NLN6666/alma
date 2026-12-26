@@ -174,6 +174,25 @@ export interface CollabTestRunEvidence {
   url?: string | null
 }
 
+export interface CollabMergeEvidence {
+  pullBindingId: string
+  targetBranch: string
+  mergedAt: string
+  mergeResultSha: string
+  url: string
+}
+
+export interface CollabDeploymentEvidence {
+  provider: string
+  deploymentId: string
+  environmentId: string
+  result: string
+  artifactId: string
+  sourceShas: string[]
+  url: string
+  observedAt: string
+}
+
 export interface CollabDeliveryEvidence {
   evidenceId: string
   evidenceVersion: string
@@ -184,8 +203,8 @@ export interface CollabDeliveryEvidence {
   revisionRound: number
   pulls: CollabExecutionPull[]
   checks: CollabCheckRun[]
-  merges: unknown[]
-  deployments: unknown[]
+  merges: CollabMergeEvidence[]
+  deployments: CollabDeploymentEvidence[]
   tests: CollabTestRunEvidence[]
   deliverableRefs: string[]
   verifiedAt: string
@@ -215,6 +234,7 @@ export interface CollabDeliveryEvidenceResponse {
   frozen: CollabDeliveryEvidence | null
   diff: CollabFrozenEvidenceDiffView | null
   serverTime: string
+  postApprovalWarnings?: string[]
 }
 
 export interface CollabSubmissionReceipt {
@@ -226,4 +246,81 @@ export interface CollabSubmissionReceipt {
   evidenceId: string
   digest: string
   submittedAt: string
+}
+
+export interface CollabRevisionAttachment {
+  fileId: string
+  name: string
+  size: number
+}
+
+export interface CollabRevisionChecklistItem {
+  itemId: string
+  source: string
+  summary: string
+  required: boolean
+}
+
+export interface CollabRevisionAttempt {
+  round: number
+  triggerType: string
+  triggerKey: string
+  submissionId: string | null
+  pullBindingId: string | null
+  headSha: string | null
+  runId: string | null
+  attempt: number | null
+  failureCategory: string
+  reason: string
+  createdAt: string
+}
+
+export interface CollabRevisionRequest {
+  schemaVersion: number
+  executionId: string
+  submissionId: string
+  executionCycle: string
+  triggerType: string
+  reason: string
+  revisionRoundBefore: number
+  revisionRoundAfter: number
+  revisionLimit?: number
+  verdict?: string
+  reviewAttachments?: CollabRevisionAttachment[] | null
+  submissionAttachments?: CollabRevisionAttachment[] | null
+  pulls?: CollabExecutionPull[] | null
+  diff?: CollabFrozenEvidenceDiffView | null
+  checklist?: CollabRevisionChecklistItem[] | null
+  anyPullAlreadyMerged?: boolean
+}
+
+export interface CollabStartedExecutionRevision {
+  operationId: string
+  execution: CollabExecutionView
+  revisionRound: number
+  deduplicated: boolean
+  serverTime: string
+}
+
+export interface CollabExecutionAuditEntry {
+  seq: string
+  eventType: string
+  actorKind: string
+  summary: string | null
+  revisionRound: number | null
+  occurredAt: string
+}
+
+export interface CollabExecutionProcessAudit {
+  schemaVersion: number
+  projectId: string
+  taskId: string
+  execution: CollabExecutionView | null
+  grantSummary: unknown | null
+  revisions: CollabRevisionAttempt[]
+  frozenSnapshots: CollabDeliveryEvidence[]
+  auditEntries: CollabExecutionAuditEntry[]
+  postApprovalWarnings: string[]
+  mermaidFlow: string
+  serverTime: string
 }

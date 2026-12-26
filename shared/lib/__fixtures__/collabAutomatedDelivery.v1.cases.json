@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "fixtureVersion": "ad4-v1",
+  "fixtureVersion": "ad6-v1",
   "generatedAt": "2026-12-26T10:00:00Z",
   "cases": [
     {
@@ -527,6 +527,196 @@
         "incompleteBlockedReason": "check_skipped:ci/test",
         "submitState": "WaitingReview",
         "latchedInvalidated": true
+      }
+    },
+    {
+      "id": "ad5_begin_revision_dedup_and_limit_exhausted",
+      "operation": "begin_revision",
+      "request": {
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "taskId": "22222222-2222-4222-8222-222222222222",
+        "operationId": "60000000-0000-4000-8000-000000000020",
+        "expectedVersion": "6",
+        "expectedPolicyVersion": "1",
+        "expectedAssignmentVersion": "1",
+        "executionId": "c0000000-0000-4000-8000-000000000002",
+        "executionCycle": "1",
+        "leaseGeneration": "1",
+        "deviceId": "a0000000-0000-4000-8000-000000000001",
+        "expectedExecutionVersion": "6",
+        "expectedRevisionRound": 0,
+        "triggerType": "FormalRejection",
+        "submissionId": "d0000000-0000-4000-8000-000000000002",
+        "reason": "Fix edge case in add()",
+        "failureCategory": "code"
+      },
+      "response": {
+        "operationId": "60000000-0000-4000-8000-000000000020",
+        "revisionRound": 1,
+        "deduplicated": false,
+        "serverTime": "2026-12-26T10:20:00Z"
+      },
+      "replayResponse": {
+        "operationId": "60000000-0000-4000-8000-000000000021",
+        "revisionRound": 1,
+        "deduplicated": true,
+        "serverTime": "2026-12-26T10:20:01Z"
+      },
+      "limitError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "REVISION_LIMIT",
+        "requestId": "80000000-0000-4000-8000-000000000020",
+        "retryable": false,
+        "blockedReasons": ["revision_limit_exhausted"]
+      },
+      "expect": {
+        "revisionRound": 1,
+        "deduplicatedReplay": true,
+        "limitCode": "REVISION_LIMIT"
+      }
+    },
+    {
+      "id": "ad6_multi_pull_slots_and_merged_sha_evidence",
+      "operation": "get_delivery_evidence",
+      "response": {
+        "schemaVersion": 1,
+        "current": {
+          "evidenceId": "f0000000-0000-4000-8000-000000000010",
+          "evidenceVersion": "2",
+          "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+          "policyVersion": "2",
+          "executionId": "c0000000-0000-4000-8000-000000000003",
+          "executionCycle": "1",
+          "revisionRound": 0,
+          "pulls": [
+            {
+              "pullBindingId": "e0000000-0000-4000-8000-000000000010",
+              "slotId": "backend",
+              "instanceId": "https://gitea.local",
+              "repositoryId": "9007199254740993",
+              "number": "101",
+              "sourceBranch": "alma/ad-be-c1",
+              "targetBranch": "main",
+              "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "state": "merged",
+              "createdBy": "student-a",
+              "source": "gitea",
+              "required": true,
+              "repairsSubmissionId": null
+            },
+            {
+              "pullBindingId": "e0000000-0000-4000-8000-000000000011",
+              "slotId": "frontend",
+              "instanceId": "https://gitea.local",
+              "repositoryId": "9007199254740993",
+              "number": "102",
+              "sourceBranch": "alma/ad-fe-c1",
+              "targetBranch": "main",
+              "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "state": "merged",
+              "createdBy": "student-a",
+              "source": "gitea",
+              "required": true,
+              "repairsSubmissionId": null
+            }
+          ],
+          "checks": [],
+          "merges": [
+            {
+              "pullBindingId": "e0000000-0000-4000-8000-000000000010",
+              "targetBranch": "main",
+              "mergedAt": "2026-12-26T10:25:00Z",
+              "mergeResultSha": "cccccccccccccccccccccccccccccccccccccccc",
+              "url": "https://gitea.local/owner/repo/pulls/101"
+            },
+            {
+              "pullBindingId": "e0000000-0000-4000-8000-000000000011",
+              "targetBranch": "main",
+              "mergedAt": "2026-12-26T10:26:00Z",
+              "mergeResultSha": "dddddddddddddddddddddddddddddddddddddddd",
+              "url": "https://gitea.local/owner/repo/pulls/102"
+            }
+          ],
+          "deployments": [],
+          "tests": [],
+          "deliverableRefs": [],
+          "verifiedAt": "2026-12-26T10:26:30Z",
+          "complete": true,
+          "blockedReasons": []
+        },
+        "frozen": null,
+        "diff": null,
+        "serverTime": "2026-12-26T10:26:30Z"
+      },
+      "expect": {
+        "slotCount": 2,
+        "mergeCount": 2,
+        "mergeShaDistinctFromHead": true
+      }
+    },
+    {
+      "id": "ad6_deployed_lineage_and_repair_pull",
+      "operation": "get_delivery_evidence",
+      "deployment": {
+        "provider": "panel.deployment",
+        "deploymentId": "dep-0002",
+        "environmentId": "staging",
+        "result": "success",
+        "artifactId": "art-20261226-02",
+        "sourceShas": ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+        "url": "https://cd.local/deployments/dep-0002",
+        "observedAt": "2026-12-26T10:30:00Z"
+      },
+      "repairPull": {
+        "pullBindingId": "e0000000-0000-4000-8000-000000000020",
+        "slotId": "main",
+        "number": "105",
+        "repairsSubmissionId": "d0000000-0000-4000-8000-000000000010"
+      },
+      "blockedError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "EVIDENCE_INCOMPLETE",
+        "requestId": "80000000-0000-4000-8000-000000000021",
+        "retryable": false,
+        "blockedReasons": ["deployment_missing_merge_sha:main"]
+      },
+      "expect": {
+        "environmentId": "staging",
+        "hasRepairLink": true,
+        "lineageBlockCode": "deployment_missing_merge_sha:main"
+      }
+    },
+    {
+      "id": "ad6_non_code_deliverable_ready_files_link_text",
+      "operation": "submit_execution",
+      "cases": {
+        "Files": { "deliverable": "Files", "timing": "DeliverableReady", "requiresPull": false, "requiresUpload": true },
+        "Link": { "deliverable": "Link", "timing": "DeliverableReady", "requiresPull": false, "requiresHttps": true },
+        "Text": { "deliverable": "Text", "timing": "DeliverableReady", "requiresPull": false, "requiresNote": true }
+      },
+      "expect": {
+        "nonCodeKinds": 3,
+        "zeroPullRequests": true
+      }
+    },
+    {
+      "id": "ad6_post_approval_observation_and_redacted_mermaid",
+      "operation": "get_execution_audit",
+      "response": {
+        "schemaVersion": 1,
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "taskId": "22222222-2222-4222-8222-222222222222",
+        "postApprovalWarnings": ["post_approval_deployment_failed:staging:dep-0003"],
+        "mermaidFlow": "flowchart LR\n  S0[\"Claimed\"] --> S1[\"WaitingReview\"]\n  S1 --> S2[\"Completed\"]",
+        "redactedDeviceId": "redacted",
+        "serverTime": "2026-12-26T10:40:00Z"
+      },
+      "expect": {
+        "hasPostApprovalWarning": true,
+        "hasMermaidFlow": true,
+        "redactsDeviceId": true
       }
     }
   ]
