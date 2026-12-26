@@ -25,6 +25,20 @@ Data (threads, settings, provider keys) lives in `~/.local/share/alma`
 (`--data-dir` or `ALMA_DATA_DIR` to change it). The server listens on
 `127.0.0.1:23001` only (`--port` or `ALMA_PORT` to change it).
 
+### Local models only
+
+Start a separate server with `ALMA_LOCAL_MODELS_ONLY=1`, a dedicated
+`ALMA_DATA_DIR` and its own `ALMA_PORT`. Configure a direct HTTP(S) provider
+at `127.0.0.1`, `[::1]` or `localhost` for chat, summaries, memory and
+embeddings. Preload any local embedding weights. The restriction applies to
+all users and background jobs on that instance, not just one project.
+Use a trusted local endpoint: Alma cannot control where a local relay,
+shell command or independent tool sends data. This is not a network sandbox.
+
+Alma uses cached capabilities and built-in heuristics by default. To refresh
+the public models.dev catalog automatically, set `ALMA_MODELS_DEV=1` on a
+server that is not in local-only mode.
+
 ### As a systemd service
 
 `/etc/systemd/system/alma.service`, run as your own user (not root):

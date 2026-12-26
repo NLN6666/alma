@@ -129,6 +129,7 @@ export class MemorySleepService {
     // the top of runSleepCycle and persisted into memory_sleep_runs at end.
     private cycleInputTokens = 0;
     private cycleOutputTokens = 0;
+    private mergeFailed = false;
     // When non-null the cycle is in dry-run mode: archive/synthesize calls
     // accumulate into this report instead of writing to the DB.
     private dryRunReport: DryRunReport | null = null;
@@ -329,6 +330,7 @@ export class MemorySleepService {
         this.abortController = new AbortController();
         this.cycleInputTokens = 0;
         this.cycleOutputTokens = 0;
+        this.mergeFailed = false;
         const settings = this.getSettings();
         const run = memoryService.createSleepRun(trigger);
         this.currentRunId = run.id;
@@ -364,6 +366,7 @@ export class MemorySleepService {
                 archivedSimilarity += result.archivedSimilarity;
                 archivedLlm += result.archivedLlm;
                 examined += result.examined;
+                if (this.mergeFailed) throw new Error('Layer 3 memory consolidation model call failed');
                 this.emit('memory-sleep-progress', {
                     runId: run.id,
                     stage: 'similarity',
@@ -736,6 +739,7 @@ export class MemorySleepService {
     }
 
     private async runLayer3Merge(cluster: Memory[], runId: string): Promise<number> {
+        if (this.mergeFailed) return 0;
         const toolModel = await getMemoryToolModel();
         if (!toolModel.model) {
             console.log('[MemorySleep] Layer 3 skipped — no tool model configured');
@@ -762,13 +766,15 @@ export class MemorySleepService {
             });
             raw = result.text;
             usage = result.usage;
-        } catch (e) {
+        } catch {
             // Cancel propagation: abort errors arrive here once the user
             // hits Cancel. Re-throw 'cancelled' so the outer cycle drops
             // out of its cluster loop instead of silently aborting every
             // remaining batch.
             if (this.aborted) throw new Error('cancelled');
-            console.error('[MemorySleep] Layer 3 LLM call failed:', e);
+            // Account for earlier archives in this namespace before failing
+            // the cycle. Never store the provider's response body.
+            this.mergeFailed = true;
             return 0;
         }
         if (usage) this.recordTokenUsage(usage);
@@ -895,6 +901,7 @@ export class MemorySleepService {
         this.abortController = new AbortController();
         this.cycleInputTokens = 0;
         this.cycleOutputTokens = 0;
+        this.mergeFailed = false;
         this.previewIdCounter = 0;
         const report: DryRunReport = {
             archiveProposed: [],
@@ -922,6 +929,7 @@ export class MemorySleepService {
                 const userId = ns ?? undefined;
                 const r = await this.runSimilarityLayers(fakeRunId, userId, settings);
                 report.examined += r.examined;
+                if (this.mergeFailed) throw new Error('Layer 3 memory consolidation model call failed');
             }
         } catch (e: any) {
             if (e?.message === 'cancelled') {

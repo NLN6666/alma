@@ -425,6 +425,18 @@ func (r *Runner) CompletionModelWith(fetch providerutils.FetchFunc, providerID, 
 }
 
 func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerutils.FetchFunc, persist hostedImagePersist) (provider.LanguageModel, error) {
+	if providers.LocalModelsOnly() {
+		if p.Plugin != nil || (p.Provider != nil && (p.Provider.Type == "copilot" || p.Provider.Type == "claude-subscription")) {
+			return nil, providers.ErrLocalModelsOnly
+		}
+		next := fetch
+		fetch = func(req *http.Request) (*http.Response, error) {
+			if err := providers.CheckModelURL(req.URL.String()); err != nil {
+				return nil, err
+			}
+			return next(req)
+		}
+	}
 	if p.Plugin != nil {
 		// B103: getAIModelByProviderId's plugin branch (no provider row,
 		// and no hosted provider tools: only getAIModel adds them).
@@ -1481,6 +1493,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	fetch := withSSECallbacks(t.r.pluginBaseFetch(p), t.onTransport, t.onKeepalive, sink)
 	var acpHost ACPHost
 	if p.ACP != nil {
+		if providers.LocalModelsOnly() {
+			return nil, &nodebridge.TurnError{Message: providers.ErrLocalModelsOnly.Error(), Name: "Error"}
+		}
 		if t.r.ACP != nil {
 			acpHost = t.r.ACP()
 		}

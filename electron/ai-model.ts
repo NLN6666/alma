@@ -13,6 +13,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
 import { networkFetch, withLLMRequestDefaults, wrapFetchWithProxy, wrapFetchWithOpenAIStreamFix } from './network';
+import { modelFetch, requireDirectModel } from './model-destination';
 import { authEndpoint } from './auth-endpoint';
 import { copilotService, COPILOT_REQUEST_HEADERS, createCopilotFetch } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -36,7 +37,7 @@ import { withModelExtraBody, withModelHeaders } from './model-overrides';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
 // call names its own (withLLMRequestDefaults).
-const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(withLLMRequestDefaults(networkFetch));
+const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(withLLMRequestDefaults(modelFetch(networkFetch)));
 
 // Cached Copilot SDK instances keyed by "providerId:accountId:baseURL"
 // Token is refreshed per-request inside the fetch wrapper, so the SDK can be long-lived.
@@ -47,6 +48,7 @@ const copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
  * This is a shared utility used by tool-analysis, bash-analyzer, and other modules.
  */
 async function getRawAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
+    requireDirectModel(provider.type);
     // A per-model key (alma-releases#894) stands in for the provider's own.
     provider = providerForModel(provider, modelId);
     switch (provider.type) {
@@ -484,6 +486,7 @@ async function getAIModelByProviderIdRaw(providerId: string, modelId: string, op
     console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
         // Plugin provider - check authentication first
+        requireDirectModel('plugin');
         const isAuth = await providerRegistry.isAuthenticated(providerId);
         console.log(`[AIModel] Plugin provider authentication check: ${isAuth}`);
         if (!isAuth) {

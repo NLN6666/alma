@@ -339,6 +339,9 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 // fetchItems is one try: ok=false when Node's loop would go on to the
 // next URL (a rejection, a non-2xx answer, a body that is not JSON).
 func (g *GatewayLimits) fetchItems(ctx context.Context, f *netFetcher, u string, h []header) ([]any, bool) {
+	if CheckModelURL(u) != nil {
+		return nil, false
+	}
 	ctx, cancel := context.WithTimeout(ctx, gatewayFetchLimit)
 	defer cancel()
 	res, err := f.Fetch(ctx, u, h)

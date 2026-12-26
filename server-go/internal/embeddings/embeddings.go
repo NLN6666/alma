@@ -327,6 +327,9 @@ func Embed(ctx context.Context, db func() *sql.DB, p *Provider, text string) (*R
 		body.Set("input", text)
 		body.Set("model", model)
 	}
+	if err := providers.CheckModelURL(target); err != nil {
+		return &Result{Failed: true, Message: err.Error()}, nil
+	}
 	res, err := providers.NetForward(ctx, db, "POST", target, headers, jsonx.Marshal(body))
 	if err != nil {
 		if errors.Is(err, providers.ErrUnportedFetch) || ctx.Err() != nil {

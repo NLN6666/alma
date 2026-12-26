@@ -77,6 +77,7 @@ type Sleep struct {
 	cancel       context.CancelFunc
 	inTokens     float64
 	outTokens    float64
+	mergeFailed  bool
 	dry          *dryReport
 	previewN     int
 }
@@ -338,7 +339,12 @@ func (s *Sleep) runRoute(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		return nil
 	}
 	out := jsonx.NewObject()
-	out.Set("success", true)
+	record, _ := jsonx.AsObject(run)
+	failed := record != nil && record.Val("status") == "failed"
+	out.Set("success", !failed)
+	if failed {
+		out.Set("error", record.Val("error"))
+	}
 	out.Set("run", run)
 	httpx.JSON(w, r, 200, out)
 	return nil
@@ -390,6 +396,7 @@ func (s *Sleep) begin(ctx context.Context, dry bool) (context.Context, bool) {
 	s.aborted = false
 	ctx, s.cancel = context.WithCancel(ctx)
 	s.inTokens, s.outTokens = 0, 0
+	s.mergeFailed = false
 	if dry {
 		s.previewN = 0
 		s.dry = &dryReport{archive: []any{}, synth: []any{}}
@@ -561,6 +568,9 @@ func (s *Sleep) layers(ctx context.Context, runID string, settings *jsonx.Object
 		c.similarity += sim
 		c.llm += llm
 		c.examined += ex
+		if s.mergeFailed {
+			return errors.New("Layer 3 memory consolidation model call failed")
+		}
 		if real {
 			ev := jsonx.NewObject()
 			ev.Set("runId", runID)
@@ -1348,6 +1358,9 @@ func (s *Sleep) merge(ctx context.Context, prompt string) (text string, in, out 
 
 // layer3Merge is runLayer3Merge.
 func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID string) (float64, error) {
+	if s.mergeFailed {
+		return 0, nil
+	}
 	lines := make([]string, len(cluster))
 	for i, m := range cluster {
 		lines[i] = `- id: "` + m.id + `", content: "` + m.content + `" ` + memoryTemporalContext(m)
@@ -1371,7 +1384,9 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 		if !ok {
 			return 0, err // the tool model's settings could not be read
 		}
-		log.Printf("[MemorySleep] Layer 3 LLM call failed: %v", err)
+		// Finish accounting for earlier archives in this namespace before
+		// failing the cycle. Do not persist a provider's response body.
+		s.mergeFailed = true
 		return 0, nil
 	}
 	s.mu.Lock()

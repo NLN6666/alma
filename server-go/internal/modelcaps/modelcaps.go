@@ -587,6 +587,12 @@ func (c *Catalog) startRefresh() chan struct{} {
 func (c *Catalog) Ensure(ctx context.Context) {
 	c.mu.Lock()
 	c.loadDB()
+	// Keep using persisted capabilities and heuristics without contacting
+	// a public directory. Contract fixtures are local files.
+	if !authbase.Testing() && (os.Getenv("ALMA_MODELS_DEV") != "1" || os.Getenv("ALMA_LOCAL_MODELS_ONLY") == "1") {
+		c.mu.Unlock()
+		return
+	}
 	now := c.now()
 	if c.hasCache() && now.Sub(c.fetchedAt) < cacheTTL {
 		c.mu.Unlock()

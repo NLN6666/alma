@@ -25,7 +25,7 @@ after run P=404 Q=404 R=200
   archived {"content":"User's Discord username is ctdev99","mergedInto":"<ID>","metadata":{"accessCount":3,"importance":0.5,"source":"manual","tags":["identity","chat"]},"originalId":"Q","reason":"llm_merge","userId":null}
   archived {"content":"User's GitHub username is ct-dev","mergedInto":"<ID>","metadata":{"accessCount":0,"importance":0.7,"source":"manual","tags":["identity"]},"originalId":"P","reason":"llm_merge","userId":null}
 synthesized {"content":"User's GitHub: ct-dev. Discord: ctdev99.","metadata":{"accessCount":3,"durability":"permanent","importance":0.7,"originAnchors":[],"source":"auto","tags":["sleep-merged","identity","chat"]},"threadId":null,"userId":null}
-preview llm down -> 200 {"success":true,"report":{"archiveProposed":[],"synthesisProposed":[],"examined":2,"inputTokens":0,"outputTokens":0}}
+preview llm down -> 200 {"success":true,"report":{"archiveProposed":[],"synthesisProposed":[],"examined":2,"inputTokens":0,"outputTokens":0,"skipped":"Preview failed: Layer 3 memory consolidation model call failed"}}
 preview disabled -> 200 {"success":true,"report":{"archiveProposed":[],"synthesisProposed":[],"examined":0,"inputTokens":0,"outputTokens":0,"skipped":"Sleep is disabled in settings."}}
 status bad dailyTime -> 500 Failed to get sleep status: <x>.trim is not a function
 cancel idle -> 200 {"success":true}

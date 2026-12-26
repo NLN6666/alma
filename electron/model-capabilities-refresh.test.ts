@@ -52,6 +52,9 @@ const HOUR = 60 * 60 * 1000;
 
 describe('models.dev refresh never blocks the chat path', () => {
     beforeEach(() => {
+        vi.stubEnv('ALMA_MODELS_DEV', '1');
+        vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '');
+        vi.stubEnv('ALMA_TEST_AUTH_BASE', '');
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         vi.setSystemTime(new Date('2026-11-09T12:00:00Z'));
         vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -59,8 +62,19 @@ describe('models.dev refresh never blocks the chat path', () => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
     });
     afterEach(() => {
+        vi.unstubAllEnvs();
         vi.useRealTimers();
         vi.restoreAllMocks();
+    });
+
+    it.each([['', ''], ['1', '1']])('keeps the public catalog offline (opt-in %s, local only %s)', async (optIn, local) => {
+        vi.stubEnv('ALMA_MODELS_DEV', optIn);
+        vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', local);
+        db.rows = [];
+        net.fetch = vi.fn();
+        const mc = await loadModule();
+        await mc.getModelCapabilities('gpt-test');
+        expect(net.fetch).not.toHaveBeenCalled();
     });
 
     it('serves a stale DB cache immediately to every caller while a refresh stalls', async () => {

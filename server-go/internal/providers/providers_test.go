@@ -196,6 +196,29 @@ func (r *rig) stored(t *testing.T, id string) string {
 	return s
 }
 
+func TestFetchLocalOnlyCatalog(t *testing.T) {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
+	r := newRig(t)
+	const cached = `[{"id":"cached"}]`
+	r.insert(t, map[string]any{"id": "cloud", "type": "openai", "availableModels": cached})
+	r.insert(t, map[string]any{"id": "agent", "type": "acp", "baseURL": r.url})
+	for _, id := range []string{"cloud", "agent", "plugin:test:external"} {
+		if code, _ := r.fetchModels(t, id); code != 403 {
+			t.Fatalf("%s: %d", id, code)
+		}
+	}
+	if r.stored(t, "cloud") != cached || len(r.up.take()) != 0 {
+		t.Fatal("blocked refresh changed cache or sent a request")
+	}
+	r.insert(t, map[string]any{"id": "local", "type": "openai", "baseURL": r.url + "/v1"})
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+	}
+	if code, _ := r.fetchModels(t, "local"); code != 200 || len(r.up.take()) != 1 {
+		t.Fatalf("loopback refresh: %d", code)
+	}
+}
+
 func TestFetchAuthHeadersPerType(t *testing.T) {
 	r := newRig(t)
 	r.up.handle = func(w http.ResponseWriter, req *http.Request) {

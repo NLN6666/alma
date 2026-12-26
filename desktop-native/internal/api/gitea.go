@@ -5,6 +5,11 @@ import (
 	"net/http"
 )
 
+func (c *Client) CollabLocalModelsOnly(ctx context.Context) bool {
+	var result struct{ LocalOnly bool }
+	return c.do(ctx, http.MethodGet, "/api/collab/model-policy", nil, &result) == nil && result.LocalOnly
+}
+
 type CodeQuery struct {
 	Host       string `json:"host"`
 	Repo       string `json:"repo"`

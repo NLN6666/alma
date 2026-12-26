@@ -686,6 +686,8 @@ async function ensureCacheLoaded(): Promise<void> {
         loadCapabilitiesFromDatabase();
     }
 
+    if (!authTesting() && (process.env.ALMA_MODELS_DEV !== '1' || process.env.ALMA_LOCAL_MODELS_ONLY === '1')) return;
+
     const now = Date.now();
 
     // Check if cache is fresh

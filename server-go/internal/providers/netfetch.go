@@ -1171,6 +1171,10 @@ func statusText(status string, code int) string {
 // checkRedirect follows up to 20 redirects (undici's limit) and, like the
 // fetch spec, drops Authorization once a hop leaves the origin.
 func checkRedirect(req *http.Request, via []*http.Request) error {
+	// A local service must not replay a model POST to an external host.
+	if LocalModelsOnly() && len(via) > 0 && localEndpoint(via[0].URL) && !localEndpoint(req.URL) {
+		return ErrLocalModelsOnly
+	}
 	if len(via) > 20 {
 		return errors.New("redirect count exceeded")
 	}

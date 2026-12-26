@@ -9,6 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { modelFetch } from './model-destination';
 import type { Request, Response as ExpressResponse } from 'express';
 import { clientAbortController, PROXY_ABORTED_MESSAGE, type ProxyOptions } from './responses-api';
 
@@ -487,7 +488,7 @@ async function serveViaGoogle(req: Request, res: ExpressResponse, options: Proxy
     const messageId = generateUniqueId('msg');
 
     // Use the plugin's custom fetch if available, otherwise use global fetch
-    const fetchFn = options.customFetch || globalThis.fetch;
+    const fetchFn = modelFetch(options.customFetch ?? globalThis.fetch);
 
     // Construct the API URL
     // The plugin's custom fetch will handle URL transformation if needed

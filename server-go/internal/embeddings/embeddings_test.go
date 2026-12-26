@@ -102,6 +102,16 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestLocalOnlyEmbeddings(t *testing.T) {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
+	for _, typ := range []string{"openai", "google"} {
+		res, err := Embed(context.Background(), nil, &Provider{Type: typ, APIKey: "test", Model: "m"}, "private")
+		if err != nil || res == nil || !res.Failed || !strings.Contains(res.Message, "Local models only") {
+			t.Fatalf("%s: %+v, %v", typ, res, err)
+		}
+	}
+}
+
 func TestEmbedOpenAI(t *testing.T) {
 	var gotAuth, gotBody, gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -113,7 +113,7 @@ func (a *App) workResolved(f *linkFlow, raw string) {
 					return
 				}
 				a.enterLinkedChat(f.thread(f.chat))
-				a.sendTurn(f.chat, msg, next.model, true)
+				a.sendTurn(f.chat, msg, next.model, true, "")
 				return
 			}
 			if op == "offer" {
@@ -175,6 +175,10 @@ func (w *workState) check(ctx context.Context, c *api.Client, t linkTree, panel,
 		w.agent = linkDigest(ag.Token)
 	}
 	if w.op == "send" {
+		scope, err := learningPost(ctx, panel, p.linkIdentity, learningRequest{Op: "scope"})
+		if err != nil || scope.Policy.LocalOnly && !c.CollabLocalModelsOnly(ctx) {
+			return errors.New("无法核实项目模型权限，或项目要求仅本机推理。请检查协作服务与 Alma 禁云设置。")
+		}
 		th, e := c.Thread(ctx, chat)
 		if e != nil || th.WorkspaceID == nil || *th.WorkspaceID != t.Workspace || th.IsGenerating || th.Model != "" && th.Model != w.model {
 			return errors.New("对话或模型已变化，未发送。")

@@ -464,7 +464,10 @@ import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBrid
 import { goFeishuBrain, goWeixinBrain } from './channels/go-brain-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader, withServiceTierOverride } from './network-hints';
 
-const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
+import { localModelEndpoint, localModelMessage, modelFetch, requireDirectModel } from './model-destination';
+
+const catalogFetch = modelFetch(networkFetch);
+const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(catalogFetch);
 /**
  * OpenAI's gpt-image-* / chatgpt-image-*, also behind a gateway that puts its
  * provider before the name (Magpie's "aihubmix/gpt-image-2", OpenRouter-style
@@ -9517,6 +9520,9 @@ export class APIServer {
             };
         this.app.post('/api/collab/gitea/read', codeReader(readGitea));
         this.app.post('/api/collab/github/read', codeReader(readCollabGitHub));
+        this.app.get('/api/collab/model-policy', (_req, res) => {
+            res.set('Cache-Control', 'no-store').json({ localOnly: process.env.ALMA_LOCAL_MODELS_ONLY === '1' });
+        });
         // GitHub workflow routes
         this.app.get('/api/github/status', this.getGitHubStatus.bind(this));
         this.app.get('/api/workspaces/:id/github/pr', this.getWorkspacePR.bind(this));
@@ -12149,6 +12155,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (providerRegistry.isPluginProvider(providerId)) {
                 try {
                     // Use fetchModels to get fresh data from the plugin's backend API
+                    requireDirectModel('plugin');
                     const models = await providerRegistry.fetchModels(providerId);
                     const sdkType = providerRegistry.getSDKType(providerId);
 
@@ -12206,6 +12213,14 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
+            // Reject before the per-provider fallback can overwrite the cached list.
+            requireDirectModel(provider.type);
+            if (process.env.ALMA_LOCAL_MODELS_ONLY === '1' && provider.type !== 'azure') {
+                const base = provider.baseURL || (provider.type === 'ollama' ? 'http://localhost:11434/v1' : '');
+                if (!base || !URL.canParse(base) || !localModelEndpoint(new URL(base))) {
+                    return res.status(403).json({ error: localModelMessage });
+                }
+            }
             let modelsWithCapabilities: ModelWithCapabilities[] = [];
             let probedAcpModelIds: Set<string> | undefined;
             // Set when live fetching failed and we silently fell back to stored/manual
@@ -12217,7 +12232,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const baseURL = provider.baseURL || 'https://api.openai.com/v1';
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${baseURL}/models`, {
+                        const response = await catalogFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -12276,7 +12291,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const anthropicBaseURL = provider.baseURL || 'https://api.anthropic.com/v1';
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${anthropicBaseURL}/models`, {
+                        const response = await catalogFetch(`${anthropicBaseURL}/models`, {
                             headers: {
                                 'x-api-key': provider.apiKey,
                                 'anthropic-version': '2023-06-01',
@@ -12347,7 +12362,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const googleBaseURL = (provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`, {
+                        const response = await catalogFetch(`${googleBaseURL}/models?key=${provider.apiKey}`, {
                             headers: {
                                 'x-goog-api-key': provider.apiKey,
                             },
@@ -12412,7 +12427,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 case 'aihubmix': {
                     try {
                         const aihubmixBaseURL = resolveAihubmixOpenAIBaseURL(provider.baseURL);
-                        const response = await networkFetch(`${aihubmixBaseURL}/models`, {
+                        const response = await catalogFetch(`${aihubmixBaseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -12467,7 +12482,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 console.warn('[OpenRouter] Ignoring invalid custom headers:', error);
                             }
                         }
-                        const { models, warnings } = await fetchOpenRouterModelCatalog(networkFetch, openrouterBaseURL, {
+                        const { models, warnings } = await fetchOpenRouterModelCatalog(catalogFetch, openrouterBaseURL, {
                             Authorization: `Bearer ${provider.apiKey}`,
                             'Content-Type': 'application/json',
                             ...customHeaders,
@@ -12501,7 +12516,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 case 'deepseek': {
                     try {
                         const baseURL = provider.baseURL || 'https://api.deepseek.com';
-                        const response = await networkFetch(`${baseURL}/models`, {
+                        const response = await catalogFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -12537,7 +12552,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
                 case 'moonshot': {
                     const baseURL = provider.baseURL || 'https://api.moonshot.cn/v1';
-                    const response = await networkFetch(`${baseURL}/models`, {
+                    const response = await catalogFetch(`${baseURL}/models`, {
                         headers: {
                             Authorization: `Bearer ${provider.apiKey}`,
                             'Content-Type': 'application/json',
@@ -12565,7 +12580,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
                 case 'volcengine': {
                     const volcengineBaseURL = provider.baseURL || 'https://ark.cn-beijing.volces.com/api/v3';
-                    const volcengineResponse = await networkFetch(`${volcengineBaseURL}/models`, {
+                    const volcengineResponse = await catalogFetch(`${volcengineBaseURL}/models`, {
                         headers: {
                             Authorization: `Bearer ${provider.apiKey}`,
                             'Content-Type': 'application/json',
@@ -12598,7 +12613,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     try {
                         // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
                         const baseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
-                        const response = await networkFetch(`${baseURL}/models`, {
+                        const response = await catalogFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -12653,7 +12668,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         ...(m.context_length !== undefined && { contextWindow: m.context_length }),
                     });
                     try {
-                        const response = await networkFetch(`${baseURL}/models`, {
+                        const response = await catalogFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -12685,7 +12700,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
                 case 'opencode-go': {
                     const baseURL = resolveOpenCodeGoBaseURL(provider.baseURL);
-                    const openCodeGoFetch = createOpenCodeGoFetch(networkFetch, `alma-provider-models-${provider.id}`);
+                    const openCodeGoFetch = createOpenCodeGoFetch(catalogFetch, `alma-provider-models-${provider.id}`);
                     const response = await openCodeGoFetch(`${baseURL.replace(/\/$/, '')}/models`, {
                         headers: {
                             Authorization: `Bearer ${provider.apiKey}`,
@@ -12812,9 +12827,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 ? { 'x-api-key': provider.apiKey, 'anthropic-version': '2023-06-01' }
                                 : { Authorization: `Bearer ${provider.apiKey}` };
 
-                        let response: Awaited<ReturnType<typeof networkFetch>> | undefined;
+                        let response: Awaited<ReturnType<typeof catalogFetch>> | undefined;
                         for (const url of candidateUrls) {
-                            response = await networkFetch(url, {
+                            response = await catalogFetch(url, {
                                 headers: {
                                     ...authHeaders,
                                     'Content-Type': 'application/json',
@@ -12879,7 +12894,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 case 'ollama': {
                     const ollamaBaseURL = provider.baseURL || 'http://localhost:11434/v1';
                     try {
-                        const response = await networkFetch(`${ollamaBaseURL}/models`, {
+                        const response = await catalogFetch(`${ollamaBaseURL}/models`, {
                             headers: {
                                 'Content-Type': 'application/json',
                             },
@@ -12925,7 +12940,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     if (isAnthropicGateway) {
                         // Anthropic via Cloudflare
                         try {
-                            const response = await networkFetch(`${provider.baseURL}/models`, {
+                            const response = await catalogFetch(`${provider.baseURL}/models`, {
                                 headers: { 'x-api-key': provider.apiKey, 'anthropic-version': '2023-06-01' },
                             });
                             if (response.ok) {
@@ -12944,7 +12959,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     } else if (isGoogleGateway) {
                         // Google via Cloudflare
                         try {
-                            const response = await networkFetch(`${provider.baseURL}/models?key=${provider.apiKey}`);
+                            const response = await catalogFetch(`${provider.baseURL}/models?key=${provider.apiKey}`);
                             if (response.ok) {
                                 const data = await response.json();
                                 const modelIds = (data.models || []).map((m: { name: string }) => m.name.replace('models/', ''));
@@ -12958,7 +12973,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     } else {
                         // OpenAI-compatible (default)
                         try {
-                            const response = await networkFetch(`${provider.baseURL}/models`, {
+                            const response = await catalogFetch(`${provider.baseURL}/models`, {
                                 headers: { Authorization: `Bearer ${provider.apiKey}`, 'Content-Type': 'application/json' },
                             });
                             if (response.ok) {
@@ -13098,7 +13113,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                         // Skip to ACP discovery
                                         throw new Error('No models API URL configured');
                                     }
-                                    const response = await networkFetch(modelsApiURL, { headers });
+                                    const response = await catalogFetch(modelsApiURL, { headers });
 
                                     if (response.ok) {
                                         const data = await response.json();
@@ -13156,7 +13171,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 }
 
                                 try {
-                                    const response = await networkFetch(`${openaiBaseURL}/models`, {
+                                    const response = await catalogFetch(`${openaiBaseURL}/models`, {
                                         headers: {
                                             Authorization: `Bearer ${linkedProvider.apiKey}`,
                                         },
@@ -14063,6 +14078,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
     ): Promise<LanguageModel> {
         let model: any;
+        requireDirectModel(provider.type);
         // A per-model key (alma-releases#894) stands in for the provider's own.
         provider = providerForModel(provider, modelId);
 
@@ -35854,7 +35870,7 @@ ${memoryList}`;
             // Manual triggers bypass the cooldown but still serialize against
             // an in-flight run inside the service.
             const run = await memorySleepService.runSleepCycle('manual');
-            res.json({ success: true, run });
+            res.json(run.status === 'failed' ? { success: false, error: run.error, run } : { success: true, run });
         } catch (error: any) {
             console.error('Error running memory sleep cycle:', error);
             res.status(500).json({ error: `Failed to run sleep cycle: ${error?.message ?? String(error)}` });

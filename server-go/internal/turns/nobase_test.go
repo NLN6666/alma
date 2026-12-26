@@ -76,6 +76,18 @@ func TestDBModelCustomNoBaseURL(t *testing.T) {
 			if len(urls) != 1 || urls[0] != w {
 				t.Fatalf("%s: requests %v, want %s", row.id, urls, w)
 			}
+			t.Run(row.id+"-local-only", func(t *testing.T) {
+				t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
+				urls = nil
+				local, err := r.CompletionModelWith(fetch, row.id, "m", &nodebridge.TurnProvider{Type: "custom"}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = local.DoStream(context.Background(), provider.CallOptions{Prompt: prompt})
+				if err == nil || len(urls) != 0 {
+					t.Fatalf("hosted SDK default: %v, requests %v", err, urls)
+				}
+			})
 			continue
 		}
 		if len(urls) != 0 || !errors.Is(err, providers.ErrInvalidURL) {

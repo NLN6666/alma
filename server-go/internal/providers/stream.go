@@ -119,6 +119,9 @@ type streamPlan struct {
 }
 
 func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*streamPlan, error) {
+	if err := CheckModelURL(req.URL); err != nil {
+		return nil, err
+	}
 	u, ok := parseFetchURL(req.URL)
 	if !ok {
 		return nil, unportedBecause("request URL")
