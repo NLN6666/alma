@@ -2,18 +2,22 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { MemoryService } from './memory-service';
 import { describe, expect, it, vi } from 'vitest';
 
 // node:sqlite (Node 22+) stands in for better-sqlite3, which is built for Electron.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
     DatabaseSync: new (p: string) => {
         exec(sql: string): void;
+        function(name: string, fn: (a: unknown, b: unknown) => number): void;
         prepare(sql: string): { run(...args: unknown[]): { changes: number }; get(...args: unknown[]): unknown; all(...args: unknown[]): unknown[] };
     };
 };
 
 function openTestDb(): Database.Database {
     const raw = new DatabaseSync(':memory:');
+    raw.function('vec_distance_cosine', (a, b) => a === b ? 0 : 1);
     let sp = 0;
     const norm = (args: unknown[]) => args.map(a => (a === undefined ? null : a));
     const db = {
@@ -21,6 +25,10 @@ function openTestDb(): Database.Database {
         prepare: (sql: string) => {
             const stmt = raw.prepare(sql);
             return {
+                raw: () => ({
+                    get: (...args: unknown[]) => Object.values(stmt.get(...norm(args)) as object),
+                    all: (...args: unknown[]) => stmt.all(...norm(args)).map(row => Object.values(row as object)),
+                }),
                 run: (...args: unknown[]) => stmt.run(...norm(args)),
                 get: (...args: unknown[]) => stmt.get(...norm(args)),
                 all: (...args: unknown[]) => stmt.all(...norm(args)),
@@ -147,6 +155,47 @@ describe('memory lineage & recursive invalidation', () => {
         expect(verifyMemoryLineage(db, 'm1', 'agent-01', 're-verified')).toBe(true);
         expect(metaOf('m1').lineageStatus).toBe('active');
         expect(metaOf('m1').verifiedBy).toBe('agent-01');
+    });
+
+    it('rolls back failed lineage and suppresses every synthesis after its archived source is rejected', async () => {
+        const db = makeDb();
+        db.exec(`CREATE TABLE memory_embeddings(memory_id TEXT PRIMARY KEY, embedding TEXT);
+                 INSERT INTO memory_embeddings VALUES ('m1', '[1,0]'), ('m2', '[1,0]');`);
+        const service = new MemoryService();
+        Object.assign(service, { sqlite: db, db: drizzle(db) });
+        const cluster = service.getAllMemories().filter(m => m.id !== 'm3');
+        const items = ['one', 'two'].map(content => ({ content, durability: 'permanent' as const }));
+        const synthesize = () => service.insertSyntheses(cluster, items, [[1, 0], [1, 0]]);
+        addLineageEdge(db, { memoryId: 'm2', sourceKind: 'task_node', sourceId: 'g:n', relation: 'derived_from' });
+        db.exec(`CREATE TRIGGER fail_edge BEFORE INSERT ON memory_lineage_edges
+                 WHEN (SELECT content FROM memories WHERE id = NEW.memory_id) = 'two'
+                 BEGIN SELECT RAISE(ABORT, 'edge failed'); END`);
+        expect(synthesize).toThrow('edge failed');
+        expect(service.getAllMemories().map(m => m.id).sort()).toEqual(['m1', 'm2', 'm3']);
+        expect(db.prepare('SELECT count(*) n FROM memory_embeddings').get()).toMatchObject({ n: 2 });
+        expect(getMemoryLineage(db, 'm2').outgoing).toEqual([]);
+        db.exec('DROP TRIGGER fail_edge');
+        const ids = synthesize().sort();
+        service.deleteMemory('m2');
+        const recall = async () => (await service.searchMemories([1, 0], { currentProjectId: 'aqua' })).map(m => m.id).sort();
+        expect(await recall()).toEqual([...ids, 'm1'].sort());
+        expect(propagateSourceInvalidation(db, { sourceKind: 'task_node', sourceId: 'g:n' }).invalidatedMemoryIds.sort()).toEqual(ids);
+        expect(await recall()).toEqual(['m1']);
+        expect(synthesize).toThrow('Synthesis source changed');
+    });
+
+    it('traverses long chains through archived ids and terminates on a cycle', () => {
+        const db = makeDb();
+        let parent = 'm1';
+        for (let i = 0; i < 20; i++) {
+            const memoryId = 'archived-' + i;
+            addLineageEdge(db, { memoryId, sourceKind: 'memory', sourceId: parent, relation: 'derived_from' });
+            parent = memoryId;
+        }
+        addLineageEdge(db, { memoryId: 'm2', sourceKind: 'memory', sourceId: parent, relation: 'derived_from' });
+        addLineageEdge(db, { memoryId: 'm1', sourceKind: 'memory', sourceId: 'm2', relation: 'derived_from' });
+        expect(getMemoryLineage(db, 'm1').impactedDownstream).toContain('m2');
+        expect(propagateSourceInvalidation(db, { sourceKind: 'memory', sourceId: 'm1' }).invalidatedMemoryIds.sort()).toEqual(['m1', 'm2']);
     });
 
     it('marks supersedes and contradicts targets accurately', () => {

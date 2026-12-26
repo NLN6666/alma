@@ -8,13 +8,13 @@ const memory = vi.hoisted(() => ({
     getLatestSleepRun: () => memory.updateSleepRun.mock.lastCall?.[1],
     findExactDuplicateGroups: () => [],
     findExpiredTemporary: () => [],
+    findSupersededMemories: () => [],
     listUserIdNamespaces: () => [null],
     getAllEmbeddings: () => [{ memoryId: 'a', embedding: [1, 0] }, { memoryId: 'b', embedding: [0.8, 0.6] }],
     getAllMemories: () => cluster,
     purgeArchiveBefore: () => 0,
     generateEmbedding: vi.fn(async () => [1, 0]),
-    addMemory: vi.fn(),
-    deleteMemory: vi.fn(() => true),
+    insertSyntheses: vi.fn(() => ['s1', 's2']),
     archiveMemories: vi.fn((ids: string[]) => ids.length),
 }));
 vi.mock('./memory-service', () => ({ memoryService: memory, isActivityMemory: () => false }));
@@ -49,23 +49,19 @@ it('reports failed model calls in previews, saved runs and events, then allows r
     });
     expect(events).toHaveBeenLastCalledWith({ type: 'memory-sleep-completed', data: expect.objectContaining({ status: 'failed' }) });
     expect(memory.archiveMemories).not.toHaveBeenCalled();
-    memory.addMemory.mockResolvedValueOnce({ id: 's1' }).mockResolvedValueOnce({ id: 's2' });
     await expect(service.runSleepCycle('manual')).resolves.toMatchObject({ status: 'completed', archivedLlm: 2 });
 });
 
 describe('a merge whose synthesis cannot be written', () => {
     it('archives the memories once every synthesis is there', async () => {
-        memory.addMemory.mockResolvedValueOnce({ id: 's1' }).mockResolvedValueOnce({ id: 's2' });
         expect(await merge()).toBe(2);
         expect(memory.archiveMemories).toHaveBeenCalledWith(['a', 'b'], 'llm_merge', 'run', 's1');
-        expect(memory.deleteMemory).not.toHaveBeenCalled();
     });
 
-    it('keeps the memories and takes back what was written', async () => {
+    it('keeps the originals when the synthesis transaction fails', async () => {
         memory.archiveMemories.mockClear();
-        memory.addMemory.mockResolvedValueOnce({ id: 's1' }).mockRejectedValueOnce(new Error('disk is full'));
+        memory.insertSyntheses.mockImplementationOnce(() => { throw new Error('disk is full'); });
         expect(await merge()).toBe(0);
         expect(memory.archiveMemories).not.toHaveBeenCalled();
-        expect(memory.deleteMemory).toHaveBeenCalledWith('s1');
     });
 });

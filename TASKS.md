@@ -445,3 +445,7 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-26 21:55 · PR1-2：修复记忆隔离、召回和项目分身调度、撤权及写入前持久化；定向验证后合入 dev。
 
 2026-12-26 22:01 · PR1-2：本地修复及定向验收完成，进入 GitHub dev 合并核对。
+
+2026-12-26 22:15 · SLEEP-LINEAGE：修复双端合成后失效传播，验证多输出、归档和事务失败场景。
+
+2026-12-26 22:18 · SLEEP-LINEAGE：双端修复和定向回归完成；历史合成缺失的完整输入集合无法从归档指针可靠反推，未回填。

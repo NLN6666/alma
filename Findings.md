@@ -19,3 +19,5 @@
   - 生产未配置外部 CD 来源（`Deployment:ApiUrl`/`Deployment:TokenFile`/`Deployment:Projects`）时，`Deployed` 策略严格默认关闭并返回 `409 POLICY_CONFLICT`。
 
 2026-12-26 22:01 · PR1-2：合成记忆丢失限制字段、固定倍数候选集漏召回；分身仅手动单步且运行时无法及时撤权，部分外部操作未检查意图落盘结果。
+
+2026-12-26 22:15 · SLEEP-LINEAGE：合成只复制当时的元数据，没有指向原记忆的 derived_from 边；归档后否决上游任务无法触达新记忆。
