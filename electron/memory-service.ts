@@ -16,9 +16,9 @@ import {
 } from './database-schema';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { and, eq, desc, sql } from 'drizzle-orm';
-import { normalizeMemoryContent } from './memory-sleep-helpers';
+import { buildSynthesisMetadata, normalizeMemoryContent, pickRepresentative, type MergeResponse } from './memory-sleep-helpers';
 import { MEMORY_TIME_RULES, memoryTemporalContext, temporalDuplicateIdentity } from './memory-chronology';
-import { addLineageEdge, type MemoryLineageRelation, type MemoryLineageSourceKind } from './memory-lineage';
+import { addLineageEdge, ensureMemoryLineageTables, type MemoryLineageRelation, type MemoryLineageSourceKind } from './memory-lineage';
 import {
     memoryAllowedInContext,
     memorySleepPartitionKey,
@@ -738,6 +738,41 @@ export class MemoryService {
 
     // Add a new memory with embedding
     async addMemory(content: string, embedding: number[], options?: AddMemoryOptions): Promise<Memory> {
+        if (!options?.lineage?.length) return this.insertMemory(content, embedding, options);
+        if (!this.sqlite) throw new Error('MemoryService not initialized');
+        ensureMemoryLineageTables(this.sqlite);
+        return this.sqlite.transaction(() => this.insertMemory(content, embedding, options))();
+    }
+
+    // The model doesn't attribute individual outputs, so each depends on every input.
+    // Generate vectors before entering this synchronous SQLite transaction.
+    insertSyntheses(cluster: Memory[], items: MergeResponse['synthesize'], embeddings: number[][]): string[] {
+        const sqlite = this.sqlite;
+        if (!sqlite) throw new Error('MemoryService not initialized');
+        ensureMemoryLineageTables(sqlite);
+        const representative = pickRepresentative(cluster);
+        const lineage: AddMemoryLineageInput[] = cluster.map(m => ({ sourceKind: 'memory', sourceId: m.id, relation: 'derived_from' }));
+        return sqlite.transaction(() => {
+            // Invalidation may have committed while the model or embedding service ran.
+            const current = sqlite.prepare(
+                "SELECT 1 FROM memories WHERE id = ? AND coalesce(json_extract(metadata, '$.lineageStatus'), 'active') = ?"
+            );
+            for (const m of cluster) {
+                if (!current.get(m.id, m.metadata.lineageStatus ?? 'active')) throw new Error('Synthesis source changed');
+            }
+            return items.map((item, index) =>
+                this.insertMemory(item.content, embeddings[index], {
+                    threadId: representative.threadId ?? undefined,
+                    messageId: representative.messageId ?? undefined,
+                    userId: representative.userId ?? undefined,
+                    metadata: buildSynthesisMetadata(cluster, representative, item.durability),
+                    lineage,
+                }).id
+            );
+        })();
+    }
+
+    private insertMemory(content: string, embedding: number[], options?: AddMemoryOptions): Memory {
         if (!this.db || !this.sqlite) {
             throw new Error('MemoryService not initialized');
         }
@@ -793,24 +828,16 @@ export class MemoryService {
         // Insert embedding into vector table
         this.sqlite.prepare('INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?)').run(id, JSON.stringify(embedding));
 
-        // Record lineage edges if supplied
-        if (options?.lineage && options.lineage.length > 0) {
-            for (const edge of options.lineage) {
-                try {
-                    addLineageEdge(this.sqlite, {
-                        memoryId: id,
-                        sourceKind: edge.sourceKind,
-                        sourceId: edge.sourceId,
-                        relation: edge.relation,
-                        projectId: metadata.projectId ?? null,
-                        note: edge.note ?? null,
-                    });
-                } catch (err) {
-                    console.warn('[Memory] Failed to record lineage edge:', err);
-                }
-            }
+        for (const edge of options?.lineage ?? []) {
+            addLineageEdge(this.sqlite, {
+                memoryId: id,
+                sourceKind: edge.sourceKind,
+                sourceId: edge.sourceId,
+                relation: edge.relation,
+                projectId: metadata.projectId ?? null,
+                note: edge.note ?? null,
+            });
         }
-
         return result;
     }
 

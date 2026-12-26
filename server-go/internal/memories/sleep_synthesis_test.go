@@ -73,3 +73,70 @@ func TestSleepKeepsMemoriesWhenTheMergeCantBeWritten(t *testing.T) {
 		}
 	}
 }
+
+func TestSleepRejectAfterSynthesis(t *testing.T) {
+	for _, retain := range []bool{false, true} {
+		e := merging(t)
+		ctx := t.Context()
+		if err := ensureLineageTables(ctx, e.db); err != nil {
+			t.Fatal(err)
+		}
+		exec(t, e.db, `INSERT INTO memory_lineage_edges (id,memory_id,source_kind,source_id,relation,created_at) VALUES ('edge','b','task_node','g:n','derived_from','now')`)
+		if retain {
+			e.answer = func([]string) string {
+				return `{"delete":["a"],"synthesize":[{"content":"first half"},{"content":"second half"}]}`
+			}
+		}
+		e.run(t, nil)
+		if archive := e.archived(t); !strings.Contains(archive, "a>") || strings.Contains(archive, "b>") == retain {
+			t.Fatalf("retain=%v archive=%s", retain, archive)
+		}
+		recall := func() int {
+			hits, err := e.s.svc.searchWords(ctx, e.db, "half", searchOpts{limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(hits)
+		}
+		if recall() != 2 {
+			t.Fatal("missing synthesized memories before rejection")
+		}
+		if _, err := e.s.svc.PropagateNodeInvalidation(ctx, "g", "n", "rejected"); err != nil {
+			t.Fatal(err)
+		}
+		if recall() != 0 {
+			t.Fatalf("retain=%v: synthesis survived task rejection", retain)
+		}
+	}
+}
+
+func TestSleepLineageWriteFailure(t *testing.T) {
+	e := merging(t)
+	if err := ensureLineageTables(t.Context(), e.db); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, e.db, `CREATE TRIGGER fail_edge BEFORE INSERT ON memory_lineage_edges WHEN (SELECT content FROM memories WHERE id=NEW.memory_id)='second half' BEGIN SELECT RAISE(ABORT,'edge failed'); END`)
+	e.run(t, nil)
+	var n int
+	if err := e.db.QueryRow(`SELECT count(*) FROM memory_lineage_edges`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 || e.contents(t) != "content a|content b" || e.archived(t) != "" {
+		t.Fatalf("partial merge: %d edges, %s, archive %s", n, e.contents(t), e.archived(t))
+	}
+}
+
+func TestSleepInvalidationDuringEmbedding(t *testing.T) {
+	e := merging(t)
+	embed := e.s.svc.Embed
+	e.s.svc.Embed = func(ctx context.Context, text *string) (*nodebridge.MemoryEmbedding, error) {
+		if _, err := PropagateSourceInvalidation(ctx, e.db, "memory", "b", "rejected", "invalidated"); err != nil {
+			t.Fatal(err)
+		}
+		return embed(ctx, text)
+	}
+	e.run(t, nil)
+	if e.contents(t) != "content a|content b" || e.archived(t) != "" {
+		t.Fatal("stale synthesis committed")
+	}
+}

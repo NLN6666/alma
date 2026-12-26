@@ -33,13 +33,11 @@ import { getAIModelByProviderId } from './ai-model';
 import { parseModelString } from './model-utils';
 import { getEmbeddingProvider } from './tools/recall';
 import {
-    buildSynthesisMetadata,
     cosineSimilarity,
     localDateKey,
     nearDuplicates,
     parseDailyTime,
     parseMergeResponse,
-    pickRepresentative,
     shouldBackOff,
     splitCluster,
     survivorRank,
@@ -838,10 +836,10 @@ export class MemorySleepService {
         // synthesis carries forward useful metadata: importance, accumulated
         // access, the originating thread/message link, and any non-conflicting
         // tags. Without this the merged record looks orphaned from history.
-        const synthesizedIds: string[] = [];
-        const sourceIdsForSynthesis = deleteIds.length > 0 ? [...deleteIds] : cluster.map(m => m.id);
+        let synthesizedIds: string[] = [];
         if (synthesize.length > 0) {
             if (this.dryRunReport) {
+                const sourceIdsForSynthesis = cluster.map(m => m.id);
                 // In preview mode we don't generate embeddings or insert
                 // anything; surface the proposed synthesis with placeholder
                 // ids so archive entries can point at them in the report.
@@ -862,25 +860,13 @@ export class MemorySleepService {
                     console.warn('[MemorySleep] Layer 3 synthesis requested but no embedding provider; skipping cluster');
                     return 0;
                 }
-                const representative = pickRepresentative(cluster);
-                for (const item of synthesize) {
-                    try {
-                        const embedding = await memoryService.generateEmbedding(item.content, provider);
-                        const created = await memoryService.addMemory(item.content, embedding, {
-                            threadId: representative.threadId ?? undefined,
-                            messageId: representative.messageId ?? undefined,
-                            userId: representative.userId ?? undefined,
-                            metadata: buildSynthesisMetadata(cluster, representative, item.durability),
-                        });
-                        synthesizedIds.push(created.id);
-                    } catch (e) {
-                        // Which synthesis says what an archived memory said
-                        // isn't known, so with one missing the cluster stays
-                        // as it was (Discord: Been).
-                        console.error('[MemorySleep] Synthesis insert failed, its memories stay:', e);
-                        for (const id of synthesizedIds) memoryService.deleteMemory(id);
-                        return 0;
-                    }
+                try {
+                    const embeddings: number[][] = [];
+                    for (const item of synthesize) embeddings.push(await memoryService.generateEmbedding(item.content, provider));
+                    synthesizedIds = memoryService.insertSyntheses(cluster, synthesize, embeddings);
+                } catch (e) {
+                    console.error('[MemorySleep] Synthesis insert failed, its memories stay:', e);
+                    return 0;
                 }
             }
         }

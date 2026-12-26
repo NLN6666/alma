@@ -212,17 +212,17 @@ func PropagateSourceInvalidation(ctx context.Context, db *sql.DB, sourceKind, so
 	}
 	defer tx.Rollback() //nolint:errcheck
 	rows, err := tx.QueryContext(ctx, `
-		WITH RECURSIVE impacted(memory_id, depth) AS (
-			SELECT memory_id, 1
+		WITH RECURSIVE impacted(memory_id) AS (
+			SELECT memory_id
 			FROM memory_lineage_edges
 			WHERE source_kind = ? AND source_id = ? AND relation = 'derived_from'
 			UNION
-			SELECT e.memory_id, i.depth + 1
+			SELECT e.memory_id
 			FROM memory_lineage_edges e
 			JOIN impacted i ON e.source_kind = 'memory' AND e.source_id = i.memory_id
-			WHERE e.relation = 'derived_from' AND i.depth < 16
+			WHERE e.relation = 'derived_from'
 		)
-		SELECT DISTINCT memory_id FROM impacted`,
+		SELECT memory_id FROM impacted`,
 		sourceKind, sourceID,
 	)
 	if err != nil {
@@ -454,15 +454,15 @@ func (s *Service) lineageGet(w http.ResponseWriter, r *http.Request, _ []byte, _
 		return nil
 	}
 	drows, err := db.QueryContext(r.Context(), `
-		WITH RECURSIVE impacted(memory_id, depth) AS (
-			SELECT memory_id, 1 FROM memory_lineage_edges WHERE source_kind = 'memory' AND source_id = ? AND relation = 'derived_from'
+		WITH RECURSIVE impacted(memory_id) AS (
+			SELECT memory_id FROM memory_lineage_edges WHERE source_kind = 'memory' AND source_id = ? AND relation = 'derived_from'
 			UNION
-			SELECT e.memory_id, i.depth + 1
+			SELECT e.memory_id
 			FROM memory_lineage_edges e
 			JOIN impacted i ON e.source_kind = 'memory' AND e.source_id = i.memory_id
-			WHERE e.relation = 'derived_from' AND i.depth < 16
+			WHERE e.relation = 'derived_from'
 		)
-		SELECT DISTINCT memory_id FROM impacted WHERE memory_id != ?`, id, id)
+		SELECT memory_id FROM impacted WHERE memory_id != ?`, id, id)
 	if err != nil {
 		httpx.JSON(w, r, http.StatusInternalServerError, obj("error", err.Error()))
 		return nil

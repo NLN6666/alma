@@ -190,17 +190,17 @@ export function propagateSourceInvalidation(
     const tx = sqlite.transaction(() => {
         const rows = sqlite
             .prepare(
-                `WITH RECURSIVE impacted(memory_id, depth) AS (
-                    SELECT memory_id, 1
+                `WITH RECURSIVE impacted(memory_id) AS (
+                    SELECT memory_id
                     FROM memory_lineage_edges
                     WHERE source_kind = ? AND source_id = ? AND relation = 'derived_from'
                     UNION
-                    SELECT e.memory_id, i.depth + 1
+                    SELECT e.memory_id
                     FROM memory_lineage_edges e
                     JOIN impacted i ON e.source_kind = 'memory' AND e.source_id = i.memory_id
-                    WHERE e.relation = 'derived_from' AND i.depth < 16
+                    WHERE e.relation = 'derived_from'
                 )
-                SELECT DISTINCT memory_id FROM impacted`
+                SELECT memory_id FROM impacted`
             )
             .all(input.sourceKind, sourceId) as Array<{ memory_id: string }>;
 
@@ -286,17 +286,17 @@ export function getMemoryLineage(
 
     const downstreamRows = sqlite
         .prepare(
-            `WITH RECURSIVE impacted(memory_id, depth) AS (
-                SELECT memory_id, 1
+            `WITH RECURSIVE impacted(memory_id) AS (
+                SELECT memory_id
                 FROM memory_lineage_edges
                 WHERE source_kind = 'memory' AND source_id = ? AND relation = 'derived_from'
                 UNION
-                SELECT e.memory_id, i.depth + 1
+                SELECT e.memory_id
                 FROM memory_lineage_edges e
                 JOIN impacted i ON e.source_kind = 'memory' AND e.source_id = i.memory_id
-                WHERE e.relation = 'derived_from' AND i.depth < 16
+                WHERE e.relation = 'derived_from'
             )
-            SELECT DISTINCT memory_id FROM impacted WHERE memory_id != ?`
+            SELECT memory_id FROM impacted WHERE memory_id != ?`
         )
         .all(id, id) as Array<{ memory_id: string }>;
 

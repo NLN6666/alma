@@ -1494,19 +1494,13 @@ func (s *Sleep) layer3Merge(ctx context.Context, cluster []*sleepMemory, runID s
 		return 0, nil
 	}
 	var synthesized []string
-	var sourceIDs []any
-	if len(deleteIDs) > 0 {
-		for _, id := range deleteIDs {
-			sourceIDs = append(sourceIDs, id)
-		}
-	} else {
-		for _, m := range cluster {
-			sourceIDs = append(sourceIDs, m.id)
-		}
-	}
 	dry := s.isDry()
 	if len(synth) > 0 {
 		if dry {
+			sourceIDs := make([]any, len(cluster))
+			for i, m := range cluster {
+				sourceIDs[i] = m.id
+			}
 			for _, it := range synth {
 				s.mu.Lock()
 				s.previewN++
@@ -1583,6 +1577,17 @@ func (s *Sleep) insertSyntheses(ctx context.Context, cluster []*sleepMemory, rep
 	var why error // writeTx has only one error of its own
 	err := writeTx(ctx, s.db(), func(tx *sql.Tx) (err error) {
 		defer func() { why = err }()
+		// Recheck after asynchronous model calls, before publishing any output.
+		for _, source := range cluster {
+			var status string
+			if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(metadata, '$.lineageStatus'), 'active') FROM memories WHERE id = ?`, source.id).Scan(&status); err != nil {
+				return err
+			}
+			original, _ := jsonx.AsObject(source.metadata)
+			if status != resolveMemoryScopeMeta(original, "").lineageStatus {
+				return errors.New("synthesis source changed")
+			}
+		}
 		for i, it := range synth {
 			meta, _, err := buildSynthesisMetadata(cluster, rep, it.durability)
 			if err != nil {
@@ -1597,6 +1602,14 @@ func (s *Sleep) insertSyntheses(ctx context.Context, cluster []*sleepMemory, rep
 				return err
 			}
 			id, _ := row.Val("id").(string)
+			// No per-output attribution is available, including for retained inputs.
+			stored, _ := jsonx.AsObject(row.Val("metadata"))
+			projectID := metaStr(stored, "projectId")
+			for _, source := range cluster {
+				if _, err := addLineageEdgeTx(ctx, tx, id, "memory", source.id, "derived_from", projectID, ""); err != nil {
+					return err
+				}
+			}
 			ids = append(ids, id)
 		}
 		return nil

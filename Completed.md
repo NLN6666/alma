@@ -9,3 +9,5 @@
 2026-12-26 · AD5–AD6 完成本地实现与全量隔离多系统验收（仅本地功能分支 `feat/automated-delivery-ad0-ad1` 与 `agent_colb_req`，未合并 `main`、未改版本号、未打 tag、未推送，零付费模型调用）。16 用例共享契约 `ad6-v1`（SHA-256 `7B11A96C409EFD4994F00203372633D0310E412E3A0B244B210928DE3DC26E8A`），CollabPanel 全部构建/架构/契约/M0.5/前端/PG 18.6 门禁及 Alma `TestCollab*`（`3.193s`）/WASM/server/Vitest（11/11）全部通过，`TestCollabAvatarLiveAd5Ad6EndToEnd` 通过（`15.59s`，`modelCalls=2`），覆盖 `V04`–`V11`、`R17`、`AD6-04`。生产未配置 `Deployment:ApiUrl`/`Deployment:Projects` 时 `Deployed` 保持默认关闭（`409 POLICY_CONFLICT`）。
 
 2026-12-26 22:01 · PR1-2：修复合成隔离和过滤后限额；项目上下文唤醒、授权任务资料、撤权取消与操作落盘门禁。Go 定向、MyGo 交互、Vitest 89 项和 WASM 构建通过；未运行真实远端交付。
+
+2026-12-26 22:18 · SLEEP-LINEAGE：Node 与 Go 合成时原子保存全部输入的血缘，拒绝过期合成；用按节点去重的递归查询穿过归档和长链。Vitest 6 文件 92 项和 Go memories/taskgraph 定向测试通过。
