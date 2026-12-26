@@ -72,12 +72,15 @@ func swarmSettings(panel string, i linkIdentity) (swarmPolicy, string, error) {
 	return p, linkDigest(path, string(raw)), nil
 }
 func (p swarmPolicy) destination() bool {
+	return p.permitted(false)
+}
+func (p swarmPolicy) permitted(localOnly bool) bool {
 	u, err := url.Parse(p.Endpoint)
 	if err != nil || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return false
 	}
 	local := slices.Contains([]string{"127.0.0.1", "localhost", "::1"}, u.Hostname())
-	return local && (u.Scheme == "http" || u.Scheme == "https") || u.Scheme == "https" && os.Getenv("ALMA_LOCAL_MODELS_ONLY") != "1"
+	return local && (u.Scheme == "http" || u.Scheme == "https") || !localOnly && u.Scheme == "https" && os.Getenv("ALMA_LOCAL_MODELS_ONLY") != "1"
 }
 func (p swarmPolicy) decision(i linkIdentity, x swarmItem, away bool, now time.Time) string {
 	if !p.Enabled || p.User != i.User || p.Project != i.Project || p.Avatar == "" || p.Model == "" || !p.destination() || away && !p.AllowAway ||

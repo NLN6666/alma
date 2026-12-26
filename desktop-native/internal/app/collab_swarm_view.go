@@ -53,6 +53,8 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					send(swarmRequest{Op: "leave"})
 					return
 				}
+			} else if digest != "" && policy.Enabled && !policy.permitted(v.LocalOnly) {
+				text("模型地址不符合项目或本机规则，未启用分身。")
 			} else if digest != "" && policy.Enabled {
 				text(fmt.Sprintf("%s · %s · %s · 每日最多输出 %d token，项目 %d，成员 %d，调用链 %d。模式 %s，允许离开时工作：%t。绑定会替换旧设备。", policy.Avatar, policy.Model, policy.Endpoint, policy.Daily, policy.ProjectDaily, policy.MemberDaily, policy.ChainLimit, policy.Mode, policy.AllowAway))
 				if btn("bind", "绑定本机并启用分身") {
@@ -165,6 +167,10 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					continue
 				}
 				mine, author := x.Target == i.User, x.From == i.User
+				if x.Status == "done" && learningEnabled() && btn(x.ID+"learn", "将摘录和分身建议带入项目学习") {
+					a.openLearning(f, x.ID)
+					return
+				}
 				ui.Row(c.Key(x.ID)).Gap(6).Wrap().FillWidth().Children(func() {
 					action := func(op, label string) {
 						if btn(x.ID+op, label) {
@@ -172,7 +178,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 						}
 					}
 					if mine && x.Status == "pending" {
-						if v.bound() && digest != "" && digest == r.bindingDigest && policy.decision(i, x, swarmAway(a), v.Now) == "ask" && btn(x.ID+"review", "检查请求和费用") {
+						if v.bound() && digest != "" && digest == r.bindingDigest && policy.permitted(v.LocalOnly) && policy.decision(i, x, swarmAway(a), v.Now) == "ask" && btn(x.ID+"review", "检查请求和费用") {
 							r.approval = &swarmApproval{x, digest, v.Lease, false}
 						}
 						action("reject", "拒绝")

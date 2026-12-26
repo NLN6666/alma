@@ -9520,6 +9520,9 @@ export class APIServer {
             };
         this.app.post('/api/collab/gitea/read', codeReader(readGitea));
         this.app.post('/api/collab/github/read', codeReader(readCollabGitHub));
+        this.app.get('/api/collab/model-policy', (_req, res) => {
+            res.set('Cache-Control', 'no-store').json({ localOnly: process.env.ALMA_LOCAL_MODELS_ONLY === '1' });
+        });
         // GitHub workflow routes
         this.app.get('/api/github/status', this.getGitHubStatus.bind(this));
         this.app.get('/api/workspaces/:id/github/pr', this.getWorkspacePR.bind(this));

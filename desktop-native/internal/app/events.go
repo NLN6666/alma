@@ -656,10 +656,10 @@ func (a *App) modelUsable(key string) bool {
 }
 
 func (a *App) sendTo(threadID, text string) {
-	a.sendTurn(threadID, text, a.pickModel(), false)
+	a.sendTurn(threadID, text, a.pickModel(), false, "")
 }
 
-func (a *App) sendTurn(threadID, text, model string, reference bool) {
+func (a *App) sendTurn(threadID, text, model string, reference bool, experience string) {
 	if t := a.threadByID(threadID); t != nil && !ux28Until(t).IsZero() {
 		a.ux28Unsnooze(threadID, false) // a message to it means it is for now
 	}
@@ -700,6 +700,9 @@ func (a *App) sendTurn(threadID, text, model string, reference bool) {
 		payload["tools"] = []string{}
 		payload["noTools"] = true
 		payload["userMessageMetadata"].(map[string]any)["collabReference"] = true
+		if experience != "" {
+			payload["ephemeralContext"] = experience
+		}
 	}
 	if ts.data != nil && ts.data.ReasoningEffort != "" {
 		payload["reasoningEffort"] = ts.data.ReasoningEffort

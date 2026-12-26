@@ -33,6 +33,7 @@ type linkSession struct {
 	flow      *linkFlow
 }
 type linkFlow struct {
+	learning                                                       *learningRoom
 	swarm                                                          *swarmRoom
 	githubHost, githubRepo                                         string
 	design                                                         *designRoom
@@ -67,6 +68,9 @@ func decodeCollabLink(raw string, dst any, n int) bool {
 	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
 }
 func (s *collabState) dropFlow() {
+	if f := s.links.flow; f != nil && f.learning != nil {
+		f.learning.stop()
+	}
 	if f := s.links.flow; f != nil && f.swarm != nil {
 		f.swarm.stop()
 	}

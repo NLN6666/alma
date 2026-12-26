@@ -19,6 +19,7 @@ type swarmCard struct {
 	Until                                      time.Time
 }
 type swarmSnapshot struct {
+	LocalOnly                           bool
 	User, Project, Task, Version, Lease string
 	Now                                 time.Time
 	Interval, Revision                  int
@@ -59,55 +60,72 @@ type swarmCall func(context.Context, swarmRequest) (swarmSnapshot, error)
 // Acquire a separate CSRF pair without exposing the device binding to page JS.
 func swarmPanel(panel string, i linkIdentity) swarmCall {
 	return func(ctx context.Context, q swarmRequest) (swarmSnapshot, error) {
-		var v swarmSnapshot
-		if panel == "" || collabBase(panel) != panel || !validLinkID.MatchString(i.Project) || !validLinkID.MatchString(i.Task) || os.Getenv("ALMA_DISABLE_SWARM") == "1" {
-			return v, errSwarm
-		}
-		const name = "__Host-CollabPanel.Session"
-		cookies, err := mygo.NewSession("alma-collab:" + panel).Cookies.List(mygo.CookieFilter{URL: panel, Name: name, Path: "/"})
-		u := collabURL(panel)
-		if err != nil || len(cookies) != 1 || cookies[0].Domain != u.Hostname() || !cookies[0].Secure || !cookies[0].HTTPOnly {
-			return v, errSwarm
-		}
-		jar, _ := cookiejar.New(nil)
-		jar.SetCookies(u, []*http.Cookie{{Name: name, Value: cookies[0].Value, Secure: true, Path: "/"}})
-		client := http.Client{Jar: jar, Timeout: 6 * time.Second, CheckRedirect: swarmNoRedirect}
-		get, err := http.NewRequestWithContext(ctx, "GET", panel+"auth/csrf", nil)
-		if err != nil {
-			return v, errSwarm
-		}
-		res, err := client.Do(get)
-		if err != nil {
-			return v, errSwarmUnknown
-		}
-		var csrf struct{ Token string }
-		err = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&csrf)
-		res.Body.Close()
-		if res.StatusCode != 200 || err != nil || csrf.Token == "" {
-			return v, errSwarm
+		if os.Getenv("ALMA_DISABLE_SWARM") == "1" {
+			return swarmSnapshot{}, errSwarm
 		}
 		q.User, q.Task, q.Version = i.User, i.Task, i.Version
-		data, _ := json.Marshal(q)
-		post, err := http.NewRequestWithContext(ctx, "POST", panel+"api/projects/"+i.Project+"/swarm", bytes.NewReader(data))
+		v, err := panelPost[swarmSnapshot](ctx, panel, i, "swarm", q)
 		if err != nil {
-			return v, errSwarm
+			return swarmSnapshot{}, err
 		}
-		post.Header.Set("Content-Type", "application/json")
-		post.Header.Set("Origin", "https://"+u.Host)
-		post.Header.Set("X-CSRF-Token", csrf.Token)
-		res, err = client.Do(post)
-		if err != nil {
-			return v, errSwarmUnknown
-		}
-		defer res.Body.Close()
-		if res.StatusCode >= 400 && res.StatusCode < 500 {
-			return v, errSwarm
-		}
-		if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&v) != nil || v.User != i.User || v.Project != i.Project || v.Task != i.Task || v.Version != i.Version || v.Interval < 1 || v.Interval > 300 {
+		if v.User != i.User || v.Project != i.Project || v.Task != i.Task || v.Version != i.Version || v.Interval < 1 || v.Interval > 300 {
 			return swarmSnapshot{}, errSwarmUnknown
 		}
 		return v, nil
 	}
+}
+
+func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route string, q any) (T, error) {
+	var v T
+	if panel == "" || collabBase(panel) != panel || !validLinkID.MatchString(i.Project) || !validLinkID.MatchString(i.Task) {
+		return v, errSwarm
+	}
+	const name = "__Host-CollabPanel.Session"
+	cookies, err := mygo.NewSession("alma-collab:" + panel).Cookies.List(mygo.CookieFilter{URL: panel, Name: name, Path: "/"})
+	u := collabURL(panel)
+	if err != nil || len(cookies) != 1 || cookies[0].Domain != u.Hostname() || !cookies[0].Secure || !cookies[0].HTTPOnly {
+		return v, errSwarm
+	}
+	jar, _ := cookiejar.New(nil)
+	jar.SetCookies(u, []*http.Cookie{{Name: name, Value: cookies[0].Value, Secure: true, Path: "/"}})
+	client := http.Client{Jar: jar, Timeout: 6 * time.Second, CheckRedirect: swarmNoRedirect}
+	get, err := http.NewRequestWithContext(ctx, "GET", panel+"auth/csrf", nil)
+	if err != nil {
+		return v, errSwarm
+	}
+	res, err := client.Do(get)
+	if err != nil {
+		return v, errSwarmUnknown
+	}
+	var csrf struct{ Token string }
+	err = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&csrf)
+	res.Body.Close()
+	if res.StatusCode != 200 || err != nil || csrf.Token == "" {
+		return v, errSwarm
+	}
+	data, err := json.Marshal(q)
+	if err != nil {
+		return v, errSwarm
+	}
+	post, err := http.NewRequestWithContext(ctx, "POST", panel+"api/projects/"+i.Project+"/"+route, bytes.NewReader(data))
+	if err != nil {
+		return v, errSwarm
+	}
+	post.Header.Set("Content-Type", "application/json")
+	post.Header.Set("Origin", "https://"+u.Host)
+	post.Header.Set("X-CSRF-Token", csrf.Token)
+	res, err = client.Do(post)
+	if err != nil {
+		return v, errSwarmUnknown
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 400 && res.StatusCode < 500 {
+		return v, errSwarm
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&v) != nil {
+		return v, errSwarmUnknown
+	}
+	return v, nil
 }
 
 type swarmApproval struct {
@@ -143,8 +161,8 @@ func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, ca
 		return v, errSwarm
 	}
 	p, err := check(v.Now)
-	if err != nil {
-		return v, err
+	if err != nil || !p.permitted(v.LocalOnly) {
+		return v, errSwarm
 	}
 	day := time.Now().UTC().Format(time.DateOnly)
 	if swarmBudget(p, x, day, -1) != nil {
@@ -157,7 +175,7 @@ func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, ca
 	if err != nil {
 		return v, err
 	}
-	if _, err = check(v.Now); err != nil || !matches() {
+	if _, err = check(v.Now); err != nil || !matches() || !p.permitted(v.LocalOnly) {
 		return v, errSwarm
 	}
 	text, used, err := swarmInfer(ctx, p, x)
@@ -321,7 +339,7 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 			})
 		})
 	}
-	if r.approval == nil && e == nil && d == r.bindingDigest {
+	if r.approval == nil && e == nil && d == r.bindingDigest && p.permitted(v.LocalOnly) {
 		for _, x := range v.Items {
 			if p.decision(i, x, away(), v.Now) == "auto" {
 				a.swarmSend(f, nil, &swarmApproval{x, d, v.Lease, true})
