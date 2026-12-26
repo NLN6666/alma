@@ -53,6 +53,15 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		s.dropFlow()
 		return
 	}
+	if f.dev != nil {
+		if !a.tpTrusted(f.tree.Root) {
+			s.dropFlow()
+			s.status = "工作区不再受信任，已暂停开发。"
+			return
+		}
+		a.devView(c, p, f)
+		return
+	}
 	text := func(label string) { ui.Text(c, label).TextColor(p.Foreground).FontSize(13).MaxLines(3) }
 	button := func(key, label string) bool {
 		return mgBtn(c.Key(key), p, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).Clicked()
@@ -168,6 +177,15 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			if i.Task == "" {
 				return
+			}
+			if !i.Archived && !webBuild && devEnabled() {
+				if !a.tpTrusted(t.Root) {
+					text("轻量开发需要受信任的本地工作区。请先在项目菜单核对信任设置。")
+				} else if button("dev", "轻量开发") {
+					f.dev = &devDesk{client: a.client}
+					a.devRequest(f, "list", ".")
+					return
+				}
 			}
 			if i.Archived {
 				text("已归档，只能打开已关联对话。")

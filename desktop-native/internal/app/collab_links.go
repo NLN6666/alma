@@ -33,6 +33,7 @@ type linkSession struct {
 	flow      *linkFlow
 }
 type linkFlow struct {
+	dev                                                            *devDesk
 	work                                                           *workState
 	quote                                                          workQuote
 	assist                                                         bool
@@ -63,6 +64,9 @@ func decodeCollabLink(raw string, dst any, n int) bool {
 	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
 }
 func (s *collabState) dropFlow() {
+	if f := s.links.flow; f != nil && f.dev != nil {
+		s.parkDev(f)
+	}
 	if f := s.links.flow; f != nil && f.code != nil {
 		f.code.closeReview()
 	}
@@ -146,7 +150,9 @@ func (a *App) loadLink(f *linkFlow, workspace, action string) {
 		var chats []api.Thread
 		if err == nil && workspace != "" {
 			tree, err = inspectLinkTree(ctx, rows, workspace)
-			if err == nil && (f.target.Task != "" || action == "return") {
+			if err == nil && action == "dev" {
+				err = checkWorkTrust(ctx, client, tree.Root)
+			} else if err == nil && (f.target.Task != "" || action == "return") {
 				chats, err = client.Threads(ctx, false)
 			}
 		}
@@ -156,6 +162,11 @@ func (a *App) loadLink(f *linkFlow, workspace, action string) {
 			}
 			f.busy = false
 			if err != nil {
+				if action == "dev" {
+					s.dropFlow()
+					s.status = err.Error()
+					return
+				}
 				f.notice = errLinkTree.Error()
 				return
 			}
@@ -164,13 +175,20 @@ func (a *App) loadLink(f *linkFlow, workspace, action string) {
 				return
 			}
 			if action != "inspect" && action != "return" && action != "unlink" && (tree.Root != f.tree.Root || tree.Path != f.tree.Path || tree.RootPath != f.tree.RootPath || tree.Branch != f.tree.Branch || tree.Remotes[f.remote] != f.tree.Remotes[f.remote]) {
+				if action == "dev" {
+					s.dropFlow()
+					s.status = "工作树或远端已变化，请重新选择。"
+					return
+				}
 				f.notice = "工作树或远端已变化，请重新选择。"
 				return
 			}
 			if action != "unlink" {
 				f.tree = tree
 			}
-			f.chats = chats
+			if action != "dev" {
+				f.chats = chats
+			}
 			f.workspace = workspace
 			f.busy = true
 			payload, _ := json.Marshal(map[string]any{"user": f.target.User, "epoch": s.links.selection.Epoch, "project": f.target.Project, "task": f.target.Task})
@@ -255,6 +273,15 @@ func (a *App) linkResolved(f *linkFlow, raw string) {
 	if f.target != i {
 		s.dropFlow()
 		s.status = "任务或仓库已变化，请重新选择。"
+		return
+	}
+	if f.action == "dev" {
+		if f.dev == nil || i.Archived || i.Task == "" || !t.matches(b, i, s.gitea) || !a.tpTrusted(t.Root) {
+			s.dropFlow()
+			s.status = "任务或工作区信任已变化，请重新选择。"
+			return
+		}
+		a.runDev(f)
 		return
 	}
 	if f.action == "bind" {

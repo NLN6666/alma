@@ -139,6 +139,15 @@ func (a *App) workResolved(f *linkFlow, raw string) {
 		})
 	}()
 }
+func checkWorkTrust(ctx context.Context, c *api.Client, root string) error {
+	settings, err := c.Settings(ctx)
+	var sec struct{ TrustedWorkspaceIDs []string }
+	if err != nil || json.Unmarshal(settings["security"], &sec) != nil || !slices.Contains(sec.TrustedWorkspaceIDs, root) {
+		return errors.New("请先在项目菜单中核对并信任此工作区。")
+	}
+	return nil
+}
+
 func (w *workState) check(ctx context.Context, c *api.Client, t linkTree, panel, gitea, chat string, q workQuote) error {
 	snap, err := workSnapshot(ctx, t.Path)
 	if err != nil {
@@ -173,10 +182,8 @@ func (w *workState) check(ctx context.Context, c *api.Client, t linkTree, panel,
 	}
 	switch w.op {
 	case "push", "create", "test", "apply", "commit":
-		settings, e := c.Settings(ctx)
-		var sec struct{ TrustedWorkspaceIDs []string }
-		if e != nil || json.Unmarshal(settings["security"], &sec) != nil || !slices.Contains(sec.TrustedWorkspaceIDs, t.Root) {
-			return errors.New("请先在项目菜单中核对并信任此工作区。")
+		if err := checkWorkTrust(ctx, c, t.Root); err != nil {
+			return err
 		}
 	}
 	if w.op == "file" || w.op == "apply" {

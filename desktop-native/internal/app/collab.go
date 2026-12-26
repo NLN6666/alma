@@ -29,6 +29,7 @@ type collabState struct {
 	generation                int
 	pending                   collabMessage
 	links                     linkSession
+	devDrafts                 map[devScope]map[string]*devFile
 	host                      *App
 }
 

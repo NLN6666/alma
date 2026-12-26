@@ -302,7 +302,10 @@ func (a *App) artTermRestart(ss *artTermSession) {
 
 // artTermConnect opens the session's socket.
 func (a *App) artTermConnect(ss *artTermSession) {
-	c := a.artCl()
+	a.connectTermWith(ss, a.artCl())
+}
+
+func (a *App) connectTermWith(ss *artTermSession, c *api.Client) {
 	if c == nil {
 		return
 	}
