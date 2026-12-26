@@ -33,6 +33,9 @@ is not found). It knows who you are from \`$HERDR_PANE_ID\` (\`$HC_TERMINAL_ID\`
 | \`alma swarm read [--since N] [--mentions]\` | read the board |
 | \`alma swarm wait [--since N] [--all] [--timeout S]\` | sleep until a post names you (or anything, with --all) |
 | \`alma swarm status\` | each member's state, agent, model and posts |
+| \`alma swarm node <id> [--title "…"] [--type T] [--status S] [--depends-on A,B] [--expect "…"] [--actual "…"] [--evidence ref …]\` | record a structured task/experiment node (renders as Mermaid DAG) |
+| \`alma swarm graph [--since-rev N] [--mermaid] [--json]\` | view the shared task graph and rejected paths |
+| \`alma swarm evidence <nodeId>\` | inspect a node's details and evidence refs |
 | \`alma swarm title "…"\` | name the swarm (coordinator) |
 | \`alma swarm plan '<json>'\` | the plan the Overview shows (coordinator) |
 | \`alma swarm model <name> <model>\` | switch a member's model, keeping its conversation |

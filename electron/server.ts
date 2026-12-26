@@ -194,6 +194,9 @@ import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
 import { readGitea } from './gitea-reader';
 import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
+import { registerTaskGraphRoutes } from './task-graph/routes';
+import { syncSwarmGraphToSqlite } from './task-graph/store';
+import { resolveWorkspaceProject } from './memory-service';
 import { LeadService } from './lead/lead';
 import { registerLeadRoutes } from './lead/routes';
 import { GoLeadProxy, type LeadApi } from './lead/goProxy';
@@ -229,9 +232,12 @@ import {
     memoryLanguage,
     memoryLanguageLine,
     memoriesLanguage,
+    resolveWorkspaceIsolationMode,
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
+import { addLineageEdge, getMemoryLineage, propagateSourceInvalidation, verifyMemoryLineage } from './memory-lineage';
+import type { MemoryScope, ProjectIsolationMode } from '../shared/lib/memoryScope';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -9113,6 +9119,8 @@ export class APIServer {
         this.app.get('/api/memories/rebuild-progress', this.getRebuildProgress.bind(this));
         // Before /api/memories/:id, which would take "archive" as a memory id.
         this.app.get('/api/memories/archive', this.listMemoryArchive.bind(this));
+        this.app.post('/api/memories/lineage', this.mutateMemoryLineage.bind(this));
+        this.app.get('/api/memories/:id/lineage', this.getMemoryLineageRoute.bind(this));
         this.app.get('/api/memories/:id', this.getMemory.bind(this));
         this.app.post('/api/memories', this.createMemory.bind(this));
         this.app.post('/api/memories/search', this.searchMemories.bind(this));
@@ -9772,10 +9780,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 dir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'swarms'),
                 herdr: boardHerdrHost,
                 changed: swarmId => this.broadcastThreadSync('swarm_changed', { swarmId }),
+                onGraphSync: (swarm, graph) => {
+                    const sq = databaseService.getSqlite();
+                    if (!sq) return;
+                    const proj = resolveWorkspaceProject(sq, swarm.workspaceId);
+                    syncSwarmGraphToSqlite(sq, swarm.id, proj.id || null, graph);
+                },
             });
             registerSwarmRoutes(this.app, swarms);
             swarms.start();
         }
+        registerTaskGraphRoutes(this.app, () => databaseService.getSqlite());
         // Leads: a conversation directing threads in Alma and in herdr, here and on other computers (docs/lead.md).
         const textOf = (parts: unknown): string =>
             (Array.isArray(parts) ? parts : [])
@@ -26656,11 +26671,15 @@ English only. Match the storage format. No quotes around output.`,
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
             const linkedIds = userId ? this.resolveLinkedUserIds(userId) : undefined;
+            const currentProjId = memoryService.projectIdOfThread(threadId);
+            const isolationMode = resolveWorkspaceIsolationMode(databaseService.getSqlite(), currentProjId, (memorySettings as Record<string, unknown>).projectIsolation);
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
                 userIds: linkedIds,
                 skipActivity: !memorySettings.activityInChats,
+                contextThreadId: threadId,
+                isolationMode,
             });
 
             if (relevantMemories.length > 0) {
@@ -36133,11 +36152,12 @@ ${memoryList}`;
                 });
             }
 
-            const { content, threadId, messageId, metadata } = req.body as {
+            const { content, threadId, messageId, metadata, lineage } = req.body as {
                 content: string;
                 threadId?: string;
                 messageId?: string;
                 metadata?: Partial<MemoryMetadata>;
+                lineage?: Array<{ sourceKind: 'task_node' | 'memory' | 'archive' | 'evidence'; sourceId: string; relation: 'derived_from' | 'supersedes' | 'contradicts'; note?: string }>;
             };
 
             if (!content || typeof content !== 'string' || content.trim().length === 0) {
@@ -36159,6 +36179,7 @@ ${memoryList}`;
                 threadId,
                 messageId,
                 metadata,
+                lineage,
             });
 
             res.status(201).json(memory);
@@ -36168,6 +36189,62 @@ ${memoryList}`;
                 error: 'Failed to create memory',
                 details: error?.message || 'Unknown error',
             });
+        }
+    }
+
+    private async mutateMemoryLineage(req: express.Request, res: express.Response) {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return res.status(503).json({ error: 'Database not initialized' });
+            const body = (req.body ?? {}) as Record<string, unknown>;
+            const action = typeof body.action === 'string' ? body.action : '';
+            if (action === 'invalidate' || action === 'freeze' || action === 'dispute') {
+                const sourceKind = String(body.sourceKind ?? '');
+                const sourceId = String(body.sourceId ?? '').trim();
+                const reason = typeof body.reason === 'string' ? body.reason : undefined;
+                if (!['task_node', 'memory', 'archive', 'evidence'].includes(sourceKind) || !sourceId) {
+                    return res.status(400).json({ error: 'valid sourceKind and sourceId are required' });
+                }
+                const status = action === 'freeze' ? 'frozen' : action === 'dispute' ? 'disputed' : 'invalidated';
+                const result = propagateSourceInvalidation(sqlite, {
+                    sourceKind: sourceKind as 'task_node' | 'memory' | 'archive' | 'evidence',
+                    sourceId,
+                    reason,
+                    status,
+                });
+                return res.json({ ...result, status });
+            }
+            if (action === 'verify') {
+                const memoryId = String(body.memoryId ?? '').trim();
+                if (!memoryId) return res.status(400).json({ error: 'memoryId is required' });
+                const verifiedBy = typeof body.verifiedBy === 'string' && body.verifiedBy.trim() ? body.verifiedBy.trim() : 'manual';
+                const ok = verifyMemoryLineage(sqlite, memoryId, verifiedBy, typeof body.note === 'string' ? body.note : undefined);
+                if (!ok) return res.status(404).json({ error: 'Memory not found' });
+                return res.json({ ok: true, memoryId, status: 'active' });
+            }
+            const edge = addLineageEdge(sqlite, {
+                memoryId: String(body.memoryId ?? ''),
+                sourceKind: String(body.sourceKind ?? 'evidence') as 'task_node' | 'memory' | 'archive' | 'evidence',
+                sourceId: String(body.sourceId ?? ''),
+                relation: String(body.relation ?? 'derived_from') as 'derived_from' | 'supersedes' | 'contradicts',
+                projectId: typeof body.projectId === 'string' ? body.projectId : null,
+                note: typeof body.note === 'string' ? body.note : null,
+            });
+            return res.status(201).json(edge);
+        } catch (err: any) {
+            return res.status(400).json({ error: err?.message || String(err) });
+        }
+    }
+
+    private async getMemoryLineageRoute(req: express.Request, res: express.Response) {
+        try {
+            const sqlite = databaseService.getSqlite();
+            if (!sqlite) return res.status(503).json({ error: 'Database not initialized' });
+            const id = String(req.params.id ?? '').trim();
+            if (!id) return res.status(400).json({ error: 'memory id is required' });
+            return res.json(getMemoryLineage(sqlite, id));
+        } catch (err: any) {
+            return res.status(500).json({ error: err?.message || String(err) });
         }
     }
 
@@ -36183,13 +36260,36 @@ ${memoryList}`;
                 });
             }
 
-            const { query, limit, threshold, threadId, tags, rewriteQuery } = req.body as {
+            const {
+                query,
+                limit,
+                threshold,
+                threadId,
+                tags,
+                rewriteQuery,
+                contextThreadId,
+                projectId,
+                botId,
+                scope,
+                strictProject,
+                isolationMode,
+                includeCandidates,
+                includeInvalidated,
+            } = req.body as {
                 query: string;
                 limit?: number;
                 threshold?: number;
                 threadId?: string;
                 tags?: string[];
                 rewriteQuery?: boolean;
+                contextThreadId?: string;
+                projectId?: string;
+                botId?: string;
+                scope?: MemoryScope;
+                strictProject?: boolean;
+                isolationMode?: ProjectIsolationMode;
+                includeCandidates?: boolean;
+                includeInvalidated?: boolean;
             };
 
             if (!query || typeof query !== 'string' || query.trim().length === 0) {
@@ -36220,11 +36320,23 @@ ${memoryList}`;
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
 
             // Search memories
+            const ctxProjId = contextThreadId ? memoryService.projectIdOfThread(contextThreadId) : '';
+            const resolvedIso =
+                isolationMode ?? resolveWorkspaceIsolationMode(databaseService.getSqlite(), ctxProjId, (memorySettings as Record<string, unknown>).projectIsolation);
             const results = await memoryService.searchMemories(queryEmbedding, {
                 limit,
                 threshold,
                 threadId,
                 tags,
+                contextThreadId,
+                projectId,
+                botId,
+                botScoped: typeof botId === 'string' && botId.trim().length > 0,
+                scope,
+                strictProject,
+                isolationMode: resolvedIso,
+                includeCandidates,
+                includeInvalidated,
             });
 
             // Include the rewritten query in the response for transparency

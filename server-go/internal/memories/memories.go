@@ -142,6 +142,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/memories/archive", Group, false, s.archive)
 	r.Handle(http.MethodGet, "/api/memories/:id", Group, false, s.get)
 	r.Handle(http.MethodGet, "/api/memories/sleep/runs", Group, false, s.sleepRuns)
+	s.registerLineage(r)
 	s.registerWrites(r)
 	s.registerRebuild(r)
 	if s.Sleep != nil {

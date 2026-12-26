@@ -68,6 +68,43 @@ func TestHdcSwarmDecode(t *testing.T) {
 	}
 }
 
+func TestHdcSwarmTaskGraphMermaidLayout(t *testing.T) {
+	mer := "flowchart TD\n" +
+		"    N01([\"N01 · Vector baseline<br/>done · @agent-01 · ev:1\"])\n" +
+		"    N02([\"N02 · BM25 experiment<br/>done · @agent-02\"])\n" +
+		"    N03{{\"N03 · Reranker experiment<br/>rejected · @agent-02 · ev:1\"}}\n" +
+		"    N04([\"N04 · RRF fusion<br/>done · @agent-03 · ev:1\"])\n" +
+		"    N05{\"N05 · Blind test<br/>pending\"}\n" +
+		"    N06[\"N06 · Diagnose reranker failure<br/>pending\"]\n" +
+		"    N01 --> N02\n" +
+		"    N01 --> N03\n" +
+		"    N01 --> N04\n" +
+		"    N02 --> N04\n" +
+		"    N03 -->|derived| N06\n" +
+		"    N04 -->|verify| N05"
+	payload := map[string]any{
+		"etag":  "e2",
+		"swarm": map[string]any{"id": "sw_aqua", "title": "AquaGPT"},
+		"graph": map[string]any{
+			"revision": 6,
+			"mermaid":  mer,
+			"nodes": []any{
+				map[string]any{"id": "N01", "title": "Vector baseline", "type": "task", "status": "done", "revision": 1},
+				map[string]any{"id": "N03", "title": "Reranker experiment", "type": "experiment", "status": "rejected", "revision": 3},
+			},
+		},
+	}
+	s, ok := hdcSwarmDecode(payload)
+	if !ok || s.Graph == nil || s.Graph.Revision != 6 || len(s.Graph.Nodes) != 2 {
+		t.Fatalf("graph decode failed: %+v", s)
+	}
+	var a App
+	d, ok := a.m2MerParse(s.Graph.Mermaid, merPalette(theme.Light()), false)
+	if !ok || d == nil || d.w <= 0 || d.h <= 0 {
+		t.Fatalf("m2MerParse failed on AquaGPT graph: ok=%v d=%+v", ok, d)
+	}
+}
+
 func TestHdcSwarmNeedsYouClearsAfterYouPost(t *testing.T) {
 	s := hdcSwarmTestSnap(t)
 	s.Posts = append(s.Posts, hdcSwarmPost{Seq: 4, Agent: "you", Text: "formal"})

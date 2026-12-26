@@ -18,6 +18,16 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { and, eq, desc, sql } from 'drizzle-orm';
 import { normalizeMemoryContent } from './memory-sleep-helpers';
 import { MEMORY_TIME_RULES, memoryTemporalContext, temporalDuplicateIdentity } from './memory-chronology';
+import { addLineageEdge, type MemoryLineageRelation, type MemoryLineageSourceKind } from './memory-lineage';
+import {
+    memoryAllowedInContext,
+    memorySleepPartitionKey,
+    normalizeAgentId,
+    normalizeIsolationMode,
+    resolveMemoryScopeMeta,
+    type MemoryScope,
+    type ProjectIsolationMode,
+} from '../shared/lib/memoryScope';
 import { networkFetch } from './network';
 import { app } from './headless/electron-shim';
 import path from 'node:path';
@@ -112,7 +122,89 @@ export interface MemorySearchOptions {
     userIds?: string[]; // Multiple user IDs for same person across platforms
     skipActivity?: boolean; // Leave out what the screen activity analyzer taught
     onlyActivity?: boolean; // Keep to it
+    // P0 hard isolation & P2 lineage controls
+    contextThreadId?: string; // Resolve current project from this thread
+    currentProjectId?: string; // Explicit current project ID
+    projectId?: string; // Keep to one project (id or name)
+    botId?: string; // Active agent/avatar ID
+    botScoped?: boolean; // Strictly keep to botId's own memories
+    scope?: MemoryScope; // Filter to a specific memory scope
+    isolationMode?: ProjectIsolationMode; // soft | strict | project_only
+    strictProject?: boolean; // Shortcut: upgrade 'soft' to 'strict'
+    includeCandidates?: boolean; // Allow scope='candidate' memories
+    includeInvalidated?: boolean; // Allow invalidated/superseded/frozen memories
 }
+
+export interface MemoryProjectInfo {
+    id: string;
+    name: string;
+}
+
+/**
+ * Resolves a workspace's logical project, matching server-go/internal/memories/project.go:
+ * worktrees inherit their parent workspace; default, temporary, and session workspaces
+ * are not projects.
+ */
+export function resolveWorkspaceProject(sqlite: Database.Database | null, workspaceId: string | null | undefined): MemoryProjectInfo {
+    if (!sqlite || !workspaceId || workspaceId === 'default') return { id: '', name: '' };
+    try {
+        const row = sqlite
+            .prepare(
+                'SELECT id, name, is_temporary, is_session, is_worktree, parent_workspace_id FROM workspaces WHERE id = ?'
+            )
+            .get(workspaceId) as
+            | {
+                  id: string;
+                  name: string;
+                  is_temporary?: number;
+                  is_session?: number;
+                  is_worktree?: number;
+                  parent_workspace_id?: string | null;
+              }
+            | undefined;
+        if (!row) return { id: '', name: '' };
+        if (row.is_temporary || row.is_session) return { id: '', name: '' };
+        if (row.is_worktree && row.parent_workspace_id && row.parent_workspace_id !== workspaceId) {
+            const parent = resolveWorkspaceProject(sqlite, row.parent_workspace_id);
+            if (parent.id) return parent;
+        }
+        return { id: row.id, name: (row.name || '').trim() };
+    } catch {
+        return { id: '', name: '' };
+    }
+}
+
+export function resolveThreadProject(sqlite: Database.Database | null, threadId: string | null | undefined): MemoryProjectInfo {
+    if (!sqlite || !threadId) return { id: '', name: '' };
+    try {
+        const row = sqlite.prepare('SELECT workspace_id FROM chat_threads WHERE id = ?').get(threadId) as { workspace_id?: string | null } | undefined;
+        return resolveWorkspaceProject(sqlite, row?.workspace_id ?? '');
+    } catch {
+        return { id: '', name: '' };
+    }
+}
+
+export function resolveWorkspaceIsolationMode(
+    sqlite: Database.Database | null,
+    projectId: string | null | undefined,
+    fallbackMode?: unknown
+): ProjectIsolationMode {
+    if (sqlite && projectId) {
+        try {
+            const row = sqlite.prepare('SELECT project_config FROM workspaces WHERE id = ?').get(projectId) as { project_config?: string | null } | undefined;
+            if (row?.project_config) {
+                const cfg = JSON.parse(row.project_config) as { memoryIsolation?: unknown };
+                if (cfg?.memoryIsolation) return normalizeIsolationMode(cfg.memoryIsolation);
+            }
+        } catch {
+            // ignore malformed project_config
+        }
+    }
+    return normalizeIsolationMode(fallbackMode);
+}
+
+const SAME_PROJECT_BOOST = 0.05;
+const OTHER_PROJECT_PENALTY = 0.15;
 
 /**
  * Whether the screen activity analyzer wrote a memory (Discord: jym).
@@ -125,11 +217,19 @@ export function isActivityMemory(metadata: unknown): boolean {
 // The same test on the stored JSON text.
 const ACTIVITY_WHERE = `ifnull(instr("metadata", '"activitySource":"activity_session"'), 0) > 0`;
 
+export interface AddMemoryLineageInput {
+    sourceKind: MemoryLineageSourceKind;
+    sourceId: string;
+    relation: MemoryLineageRelation;
+    note?: string;
+}
+
 export interface AddMemoryOptions {
     threadId?: string;
     messageId?: string;
     userId?: string; // Per-user namespace to prevent cross-user memory contamination
     metadata?: Partial<MemoryMetadata>;
+    lineage?: AddMemoryLineageInput[];
 }
 
 export interface AddMemoryWithDedupOptions extends AddMemoryOptions {
@@ -642,6 +742,8 @@ export class MemoryService {
         const id = this.generateId();
         const now = new Date().toISOString();
 
+        const threadProj = resolveThreadProject(this.sqlite, options?.threadId);
+        const normalizedAgent = normalizeAgentId(options?.metadata?.botId, options?.metadata?.agentId);
         const metadata: MemoryMetadata = {
             source: options?.metadata?.source || 'manual',
             tags: options?.metadata?.tags || [],
@@ -649,6 +751,13 @@ export class MemoryService {
             accessCount: 0,
             ...options?.metadata,
         };
+        if (!metadata.projectId && threadProj.id) {
+            metadata.projectId = threadProj.id;
+            if (threadProj.name) metadata.projectName = threadProj.name;
+        }
+        if (normalizedAgent && !metadata.agentId) {
+            metadata.agentId = normalizedAgent;
+        }
 
         const newMemory: NewMemory = {
             id,
@@ -680,6 +789,24 @@ export class MemoryService {
 
         // Insert embedding into vector table
         this.sqlite.prepare('INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?)').run(id, JSON.stringify(embedding));
+
+        // Record lineage edges if supplied
+        if (options?.lineage && options.lineage.length > 0) {
+            for (const edge of options.lineage) {
+                try {
+                    addLineageEdge(this.sqlite, {
+                        memoryId: id,
+                        sourceKind: edge.sourceKind,
+                        sourceId: edge.sourceId,
+                        relation: edge.relation,
+                        projectId: metadata.projectId ?? null,
+                        note: edge.note ?? null,
+                    });
+                } catch (err) {
+                    console.warn('[Memory] Failed to record lineage edge:', err);
+                }
+            }
+        }
 
         return result;
     }
@@ -808,6 +935,56 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         const limit = options?.limit || 10;
         const threshold = options?.threshold || 0;
 
+        // Resolve project context and isolation mode
+        const threadProjCache = new Map<string, MemoryProjectInfo>();
+        const projOfThread = (tid: string | null | undefined): MemoryProjectInfo => {
+            if (!tid) return { id: '', name: '' };
+            const cached = threadProjCache.get(tid);
+            if (cached) return cached;
+            const p = resolveThreadProject(this.sqlite, tid);
+            threadProjCache.set(tid, p);
+            return p;
+        };
+        const currentProj = options?.currentProjectId
+            ? { id: options.currentProjectId, name: resolveWorkspaceProject(this.sqlite, options.currentProjectId).name }
+            : projOfThread(options?.contextThreadId);
+        let onlyProject = (options?.projectId || '').trim();
+        if (onlyProject) {
+            const wp = resolveWorkspaceProject(this.sqlite, onlyProject);
+            if (wp.id) onlyProject = wp.id;
+        }
+        const effectiveMode: ProjectIsolationMode =
+            options?.strictProject && (!options?.isolationMode || options.isolationMode === 'soft')
+                ? 'strict'
+                : normalizeIsolationMode(options?.isolationMode);
+        const callerAgent = normalizeAgentId(options?.botId, undefined);
+        const hasRestrictedOrSuppressed = (): boolean => {
+            try {
+                return (
+                    this.sqlite!
+                        .prepare(
+                            `SELECT 1 FROM memories
+                             WHERE ifnull(instr(metadata, '"scope":'), 0) > 0
+                                OR ifnull(instr(metadata, '"visibility":'), 0) > 0
+                                OR ifnull(instr(metadata, '"lineageStatus":'), 0) > 0
+                             LIMIT 1`
+                        )
+                        .get() !== undefined
+                );
+            } catch {
+                return false;
+            }
+        };
+        const narrowed = Boolean(
+            options?.botScoped ||
+                currentProj.id ||
+                onlyProject ||
+                options?.scope ||
+                effectiveMode !== 'soft' ||
+                hasRestrictedOrSuppressed()
+        );
+        const fetchLimit = narrowed && limit > 0 ? Math.max(limit * 4, limit + 20) : limit;
+
         // Use sqlite-vec for vector similarity search
         const embeddingJson = JSON.stringify(queryEmbedding);
 
@@ -829,7 +1006,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
             LIMIT ?
         `
             )
-            .all(embeddingJson, threshold, limit) as Array<{ memory_id: string; score: number }>;
+            .all(embeddingJson, threshold, fetchLimit) as Array<{ memory_id: string; score: number }>;
 
         if (vectorResults.length === 0) {
             return [];
@@ -850,7 +1027,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
             )
             .all();
 
-        // Apply additional filters
+        // Apply additional filters (P0 hard scope/project/avatar/lineage isolation)
         let filtered = memoriesData;
 
         if (options?.userIds && options.userIds.length > 0) {
@@ -873,13 +1050,51 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
             });
         }
 
-        // Map with scores and sort
+        const memProjById = new Map<string, MemoryProjectInfo>();
+        filtered = filtered.filter(m => {
+            const meta = (m.metadata ?? {}) as Record<string, unknown>;
+            const tp = projOfThread(m.threadId);
+            const resolved = resolveMemoryScopeMeta(meta, tp.id);
+            const pName = (typeof meta.projectName === 'string' && meta.projectName) || tp.name || '';
+            memProjById.set(m.id, { id: resolved.projectId, name: pName });
+            return memoryAllowedInContext(resolved, {
+                currentProjectId: currentProj.id,
+                onlyProject,
+                currentProjectName: currentProj.name,
+                memProjectName: pName,
+                agentId: callerAgent,
+                botScoped: options?.botScoped,
+                scopeFilter: options?.scope,
+                isolationMode: effectiveMode,
+                includeCandidates: options?.includeCandidates,
+                includeInvalidated: options?.includeInvalidated,
+            });
+        });
+
+        // Map with scores and rank (preserving legacy soft boost/penalty when in soft mode)
+        const rankOf = (m: Memory, base: number): number => {
+            if (!currentProj.id || effectiveMode !== 'soft') return base;
+            const mp = memProjById.get(m.id);
+            if (!mp || !mp.id) return base;
+            return mp.id === currentProj.id ? base + SAME_PROJECT_BOOST : base - OTHER_PROJECT_PENALTY;
+        };
         const results: MemoryWithScore[] = filtered
-            .map(m => ({
-                ...m,
-                score: scoreMap.get(m.id) || 0,
-            }))
-            .sort((a, b) => b.score - a.score);
+            .map(m => {
+                const mp = memProjById.get(m.id);
+                const extra: Record<string, unknown> = {};
+                if (currentProj.id && mp?.id) {
+                    extra.projectName = mp.name || mp.id;
+                    extra.projectSame = mp.id === currentProj.id;
+                    if (currentProj.name) extra.currentProject = currentProj.name;
+                }
+                return {
+                    ...m,
+                    ...extra,
+                    score: scoreMap.get(m.id) || 0,
+                } as MemoryWithScore;
+            })
+            .sort((a, b) => rankOf(b, b.score) - rankOf(a, a.score))
+            .slice(0, limit);
 
         // Update access metadata for retrieved memories in one transaction
         // (avoids N separate autocommit fsyncs on every memory recall).
@@ -1185,12 +1400,25 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         if (!this.db) throw new Error('MemoryService not initialized');
         const crossNamespace = opts?.crossNamespace ?? true;
         const all = this.db.select().from(memories).all();
+        const threadProjCache = new Map<string, string>();
+        const projectOf = (m: Memory): string => {
+            if (!m.threadId) return '';
+            const cached = threadProjCache.get(m.threadId);
+            if (cached !== undefined) return cached;
+            const pid = resolveThreadProject(this.sqlite, m.threadId).id;
+            threadProjCache.set(m.threadId, pid);
+            return pid;
+        };
         const buckets = new Map<string, Memory[]>();
         for (const m of all) {
             const normalized = normalizeMemoryContent(m.content);
             if (!normalized) continue;
             const datedContent = JSON.stringify([normalized, temporalDuplicateIdentity(m)]);
-            const key = crossNamespace ? datedContent : `${m.userId ?? '__null__'}\x00${datedContent}`;
+            // P0: NEVER dedup across scope, projectId, agentId, activity, or lineageStatus
+            // even when dedupAcrossUserIds (crossNamespace) is true.
+            const scopePart = memorySleepPartitionKey(m.metadata as Record<string, unknown>, projectOf(m));
+            const nsPart = crossNamespace ? '' : `${m.userId ?? '__null__'}\x00`;
+            const key = `${scopePart}\x00${nsPart}${datedContent}`;
             const arr = buckets.get(key);
             if (arr) arr.push(m);
             else buckets.set(key, [m]);
@@ -1202,6 +1430,27 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
             groups.push({ survivor: arr[0], duplicates: arr.slice(1) });
         }
         return groups;
+    }
+
+    // Layer 1c helper: memories marked lineageStatus='superseded' whose
+    // supersededBy survivor still exists in memories.
+    findSupersededMemories(): Array<{ memory: Memory; supersededBy: string }> {
+        if (!this.db) throw new Error('MemoryService not initialized');
+        const all = this.db.select().from(memories).all();
+        const liveIds = new Set(all.map(m => m.id));
+        const out: Array<{ memory: Memory; supersededBy: string }> = [];
+        for (const m of all) {
+            const meta = (m.metadata ?? {}) as MemoryMetadata;
+            if (meta.lineageStatus === 'superseded' && typeof meta.supersededBy === 'string' && liveIds.has(meta.supersededBy)) {
+                out.push({ memory: m, supersededBy: meta.supersededBy });
+            }
+        }
+        return out;
+    }
+
+    /** Resolves a thread's project id using this service's sqlite connection. */
+    projectIdOfThread(threadId: string | null | undefined): string {
+        return resolveThreadProject(this.sqlite, threadId).id;
     }
 
     // Layer 1 helper: temporary memories that have either passed expiresAt

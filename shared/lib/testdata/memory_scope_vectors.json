@@ -1,0 +1,162 @@
+{
+  "allowCases": [
+    {
+      "name": "legacy_soft_same_project_allowed",
+      "mem": { "scope": "", "projectId": "wa", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": false },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": true
+    },
+    {
+      "name": "legacy_soft_other_project_allowed_for_ranking",
+      "mem": { "scope": "", "projectId": "wb", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": false },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": true
+    },
+    {
+      "name": "explicit_project_scope_same_project_allowed",
+      "mem": { "scope": "project", "projectId": "wa", "agentId": "", "visibility": "project", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": true
+    },
+    {
+      "name": "explicit_project_scope_other_project_blocked_even_in_soft",
+      "mem": { "scope": "project", "projectId": "wb", "agentId": "", "visibility": "project", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "explicit_project_scope_global_context_blocked",
+      "mem": { "scope": "project", "projectId": "wb", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "explicit_project_visibility_other_project_blocked",
+      "mem": { "scope": "", "projectId": "wb", "agentId": "", "visibility": "project", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "strict_mode_blocks_legacy_other_project",
+      "mem": { "scope": "", "projectId": "wb", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": false },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "strict" },
+      "want": false
+    },
+    {
+      "name": "strict_mode_allows_unscoped_personal",
+      "mem": { "scope": "personal", "projectId": "", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": false },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "strict" },
+      "want": true
+    },
+    {
+      "name": "project_only_blocks_unscoped_personal",
+      "mem": { "scope": "personal", "projectId": "", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": false },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "project_only" },
+      "want": false
+    },
+    {
+      "name": "project_only_allows_same_project",
+      "mem": { "scope": "project", "projectId": "wa", "agentId": "", "visibility": "project", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "project_only" },
+      "want": true
+    },
+    {
+      "name": "avatar_scope_same_agent_allowed",
+      "mem": { "scope": "avatar", "projectId": "", "agentId": "avatar-alpha", "visibility": "private", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "", "agentId": "avatar-alpha", "isolationMode": "soft" },
+      "want": true
+    },
+    {
+      "name": "avatar_scope_other_agent_blocked",
+      "mem": { "scope": "avatar", "projectId": "", "agentId": "avatar-alpha", "visibility": "private", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "", "agentId": "avatar-beta", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "avatar_scope_default_agent_blocked",
+      "mem": { "scope": "avatar", "projectId": "", "agentId": "avatar-alpha", "visibility": "private", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "", "agentId": "", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "candidate_blocked_by_default",
+      "mem": { "scope": "candidate", "projectId": "wa", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "candidate_allowed_when_requested",
+      "mem": { "scope": "candidate", "projectId": "wa", "agentId": "", "visibility": "", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft", "includeCandidates": true },
+      "want": true
+    },
+    {
+      "name": "invalidated_blocked_by_default",
+      "mem": { "scope": "project", "projectId": "wa", "agentId": "", "visibility": "project", "lineageStatus": "invalidated", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "superseded_blocked_by_default",
+      "mem": { "scope": "personal", "projectId": "", "agentId": "", "visibility": "", "lineageStatus": "superseded", "hasExplicitScope": false },
+      "ctx": { "currentProjectId": "", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "frozen_blocked_by_default",
+      "mem": { "scope": "project", "projectId": "wa", "agentId": "", "visibility": "project", "lineageStatus": "frozen", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": false
+    },
+    {
+      "name": "invalidated_allowed_when_requested",
+      "mem": { "scope": "project", "projectId": "wa", "agentId": "", "visibility": "project", "lineageStatus": "invalidated", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft", "includeInvalidated": true },
+      "want": true
+    },
+    {
+      "name": "only_project_matches_by_name_case_insensitive",
+      "mem": { "scope": "project", "projectId": "wb", "agentId": "", "visibility": "project", "lineageStatus": "active", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "", "onlyProject": "IntelliJ", "memProjectName": "intellij", "isolationMode": "soft" },
+      "want": true
+    },
+    {
+      "name": "disputed_still_visible_for_review",
+      "mem": { "scope": "project", "projectId": "wa", "agentId": "", "visibility": "project", "lineageStatus": "disputed", "hasExplicitScope": true },
+      "ctx": { "currentProjectId": "wa", "isolationMode": "soft" },
+      "want": true
+    }
+  ],
+  "sleepKeyCases": [
+    {
+      "name": "legacy_unscoped",
+      "meta": {},
+      "resolvedProjectId": "",
+      "want": "\u0000\u0000\u00000\u0000active"
+    },
+    {
+      "name": "personal_normalizes_to_empty_scope",
+      "meta": { "scope": "personal" },
+      "resolvedProjectId": "",
+      "want": "\u0000\u0000\u00000\u0000active"
+    },
+    {
+      "name": "project_uses_resolved_thread_project",
+      "meta": {},
+      "resolvedProjectId": "proj-a",
+      "want": "\u0000proj-a\u0000\u00000\u0000active"
+    },
+    {
+      "name": "explicit_project_overrides_thread_project",
+      "meta": { "scope": "project", "projectId": "proj-b", "agentId": "bot-1" },
+      "resolvedProjectId": "proj-a",
+      "want": "project\u0000proj-b\u0000bot-1\u00000\u0000active"
+    },
+    {
+      "name": "activity_and_disputed_distinct",
+      "meta": { "activitySource": "activity_session", "lineageStatus": "disputed" },
+      "resolvedProjectId": "",
+      "want": "\u0000\u0000\u00001\u0000disputed"
+    }
+  ]
+}

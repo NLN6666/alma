@@ -51,8 +51,9 @@ type Member struct {
 	Killed      bool     `json:"killed,omitempty"`
 	Done        bool     `json:"done,omitempty"`
 	Brief       int      `json:"brief,omitempty"`
-	LastReadSeq int      `json:"lastReadSeq"`
-	WokeAt      *int     `json:"wokeAt,omitempty"`
+	LastReadSeq  int      `json:"lastReadSeq"`
+	LastGraphRev int      `json:"lastGraphRev,omitempty"`
+	WokeAt       *int     `json:"wokeAt,omitempty"`
 	NudgedAt    *int     `json:"nudgedAt,omitempty"`
 	Intro       string   `json:"intro,omitempty"`
 	Workdir     string   `json:"workdir,omitempty"`

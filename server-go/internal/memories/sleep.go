@@ -530,6 +530,7 @@ func (s *Sleep) layers(ctx context.Context, runID string, settings *jsonx.Object
 	if s.isAborted() {
 		return errCancelled
 	}
+	// Layer 1b: TTL/expiresAt sweep on temporary memories.
 	n, err = s.layer1Expired(ctx, runID, jsonx.ToNumber(settings.Val("temporaryTtlDays")))
 	if err != nil {
 		return err
@@ -541,6 +542,12 @@ func (s *Sleep) layers(ctx context.Context, runID string, settings *jsonx.Object
 		ev.Set("stage", "expired")
 		ev.Set("archived", n)
 		s.emit("memory-sleep-progress", ev)
+	}
+	// Layer 1c: archive superseded memories whose survivor still exists.
+	if nSup, err := s.layer1Superseded(ctx, runID); err != nil {
+		return err
+	} else {
+		c.exact += nSup
 	}
 	if s.isAborted() {
 		return errCancelled
@@ -687,12 +694,32 @@ func (s *Sleep) layer1Exact(ctx context.Context, runID string, cross bool) (floa
 	}
 	var keys []string
 	buckets := map[string][]*sleepMemory{}
+	threadProjCache := map[string]string{}
+	projectOf := func(m *sleepMemory) string {
+		t, _ := m.row.Val("threadId").(string)
+		if t == "" {
+			return ""
+		}
+		if p, ok := threadProjCache[t]; ok {
+			return p
+		}
+		var pid string
+		if pr, err := threadProject(s.db(), t); err == nil {
+			pid = pr.id
+		}
+		threadProjCache[t] = pid
+		return pid
+	}
 	for _, m := range all {
 		normalized := normalizeMemoryContent(m.content)
 		if normalized == "" {
 			continue
 		}
 		key := jsonx.MarshalString([]any{normalized, temporalDuplicateIdentity(m)})
+		// P0: NEVER dedup across scope, projectId, agentId, activity, or lineageStatus
+		// even when dedupAcrossUserIds (cross) is true.
+		mo, _ := jsonx.AsObject(m.metadata)
+		key = sleepPartitionKey(mo, projectOf(m)) + "\x00" + key
 		if !cross {
 			ns := "__null__"
 			if !m.userNull {
@@ -785,6 +812,41 @@ func (s *Sleep) layer1Expired(ctx context.Context, runID string, ttlDays float64
 		ids[i] = m.id
 	}
 	return s.archive(ctx, ids, "expired", runID, nil)
+}
+
+// layer1Superseded archives memories marked lineageStatus='superseded'
+// whose supersededBy survivor still exists in memories.
+func (s *Sleep) layer1Superseded(ctx context.Context, runID string) (float64, error) {
+	all, err := s.allMemoriesRaw(``)
+	if err != nil {
+		return 0, err
+	}
+	live := make(map[string]bool, len(all))
+	for _, m := range all {
+		live[m.id] = true
+	}
+	archived := 0.0
+	for _, m := range all {
+		mo, _ := jsonx.AsObject(m.metadata)
+		if mo == nil || metaStr(mo, "lineageStatus") != "superseded" {
+			continue
+		}
+		into := metaStr(mo, "supersededBy")
+		if into == "" || !live[into] {
+			continue
+		}
+		if s.isDry() {
+			s.propose(proposal(m.id, m.content, "exact_dup", &into))
+			archived++
+			continue
+		}
+		n, err := s.archive(ctx, []string{m.id}, "exact_dup", runID, &into)
+		if err != nil {
+			return archived, err
+		}
+		archived += n
+	}
+	return archived, nil
 }
 
 // archive is archiveMemories: each memory is copied into memory_archive,
@@ -1095,11 +1157,26 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 		return 0, 0, 0, err
 	}
 	memMap := map[string]*sleepMemory{}
+	partMap := map[string]string{}
+	threadProjCache := map[string]string{}
 	for _, m := range all {
 		if userID != "" && (m.userNull || m.userID != userID) {
 			continue
 		}
 		memMap[m.id] = m
+		var pid string
+		if t, _ := m.row.Val("threadId").(string); t != "" {
+			if cached, ok := threadProjCache[t]; ok {
+				pid = cached
+			} else {
+				if pr, err := threadProject(s.db(), t); err == nil {
+					pid = pr.id
+				}
+				threadProjCache[t] = pid
+			}
+		}
+		mo, _ := jsonx.AsObject(m.metadata)
+		partMap[m.id] = sleepPartitionKey(mo, pid)
 	}
 	parent := map[string]string{}
 	get := func(x string) string {
@@ -1127,7 +1204,7 @@ func (s *Sleep) similarity(ctx context.Context, runID, userID string, settings *
 	kept := pairs[:0]
 	for _, p := range pairs {
 		ma, mb := memMap[p.a], memMap[p.b]
-		if ma != nil && mb != nil && (sleepBotID(ma) != sleepBotID(mb) || fromActivity(ma.metadata) != fromActivity(mb.metadata)) {
+		if ma != nil && mb != nil && (sleepBotID(ma) != sleepBotID(mb) || fromActivity(ma.metadata) != fromActivity(mb.metadata) || partMap[p.a] != partMap[p.b]) {
 			continue
 		}
 		kept = append(kept, p)

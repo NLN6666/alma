@@ -5968,6 +5968,9 @@ export class DatabaseService {
             ['channel_mappings', 'CREATE INDEX IF NOT EXISTS idx_channel_mappings_ext_chat_active ON channel_mappings(external_chat_id, is_active)'],
             ['chat_threads', 'CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON chat_threads(workspace_id, updated_at)'],
             ['memories', 'CREATE INDEX IF NOT EXISTS idx_memories_user_updated ON memories(user_id, updated_at)'],
+            ['memories', "CREATE INDEX IF NOT EXISTS idx_memories_meta_project ON memories(json_extract(metadata, '$.projectId'))"],
+            ['memories', "CREATE INDEX IF NOT EXISTS idx_memories_meta_scope ON memories(json_extract(metadata, '$.scope'))"],
+            ['memories', "CREATE INDEX IF NOT EXISTS idx_memories_meta_lineage ON memories(json_extract(metadata, '$.lineageStatus'))"],
             ['activity_events', 'CREATE INDEX IF NOT EXISTS idx_activity_events_session_kind_ts ON activity_events(session_id, kind, timestamp, app_name)'],
         ];
         const tableCheck = this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1");

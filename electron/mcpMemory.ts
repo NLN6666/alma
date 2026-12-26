@@ -8,6 +8,14 @@
 import { databaseService } from './database-sqlite';
 import { mcpClientManager } from './mcp-client';
 import { mcpText } from './tools/mcpWeb';
+import type { ProjectIsolationMode } from '../shared/lib/memoryScope';
+
+export interface McpMemoryContext {
+    projectId?: string;
+    scope?: string;
+    agentId?: string;
+    isolationMode?: ProjectIsolationMode;
+}
 
 type ToolLike = { name: string; inputSchema?: { properties?: Record<string, unknown> } };
 
@@ -90,13 +98,31 @@ export function formatMcpMemories(server: string, memories: McpMemory[]): string
  * Search the chosen server's memory; null when it has no memory search tool.
  * The reply waits for this, so a server slower than timeoutMs answers nothing.
  */
-export async function mcpMemorySearch(server: string, query: string, limit: number, timeoutMs = 8000): Promise<McpMemory[] | null> {
+export async function mcpMemorySearch(
+    server: string,
+    query: string,
+    limit: number,
+    timeoutMs = 8000,
+    context?: McpMemoryContext
+): Promise<McpMemory[] | null> {
     const tool = pickMemorySearchTool(mcpClientManager.getServerTools(server) as ToolLike[]);
     if (!tool) return null;
     const props = tool.inputSchema?.properties ?? {};
+    const projectKey = ['project_id', 'projectId', 'namespace'].find(n => n in props);
+    const scopeKey = ['scope'].find(n => n in props);
+    const agentKey = ['agent_id', 'agentId', 'bot_id', 'botId'].find(n => n in props);
+    // P0 confidential project guard: never pull unscoped external MCP memories
+    // into a project_only context if the tool cannot filter by project.
+    if (context?.isolationMode === 'project_only' && context.projectId && !projectKey) {
+        console.log(`[Memory] Skipping MCP server ${server} in project_only mode: tool ${tool.name} has no project filter`);
+        return [];
+    }
     const args: Record<string, unknown> = { [['query', 'q', 'text', 'search'].find(n => n in props) ?? 'query']: query };
     const limitKey = ['limit', 'max_results', 'maxResults', 'top_k', 'topK', 'count'].find(n => n in props);
     if (limitKey) args[limitKey] = limit;
+    if (projectKey && context?.projectId) args[projectKey] = context.projectId;
+    if (scopeKey && context?.scope) args[scopeKey] = context.scope;
+    if (agentKey && context?.agentId) args[agentKey] = context.agentId;
     console.log(`[Memory] Using MCP server ${server}: ${tool.name}`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {

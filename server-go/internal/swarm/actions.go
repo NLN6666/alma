@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/taskgraph"
 )
 
 // str is typeof v === 'string' ? v : "".
@@ -348,6 +349,12 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 		where = fmt.Sprintf("\n\nYou work in your own %s of the repository, %s (branch swarm/%s). Commit your change there; @%s lands it.", kind, workdir, m.Name, j.adder)
 	}
 	intro = WorkerPrompt(st, m, j.briefSeq, j.own+where, j.adder)
+	if g := s.graphs[st.ID]; g != nil && len(g.Nodes) > 0 {
+		if gctx := s.graphContextFor(st.ID, 0); gctx != "" {
+			intro += "\n\n" + gctx
+		}
+		m.LastGraphRev = g.Revision
+	}
 	body := jsonx.NewObject()
 	body.Set("text", intro)
 	if st.WorkspaceID != "" {
@@ -1263,7 +1270,12 @@ func (s *Service) Snapshot(q *jsonx.Object) *jsonx.Object {
 		}
 		parts[i] = e.Name + ":" + e.State + ":" + tt
 	}
-	etag := fmt.Sprintf("%s|%d|%s", st.UpdatedAt, last, strings.Join(parts, ","))
+	g := s.graphs[st.ID]
+	gTag := ""
+	if g != nil && g.Revision > 0 {
+		gTag = fmt.Sprintf("|g%d", g.Revision)
+	}
+	etag := fmt.Sprintf("%s|%d%s|%s", st.UpdatedAt, last, gTag, strings.Join(parts, ","))
 	if q.Val("etag") == etag {
 		out.Set("unchanged", true)
 		out.Set("etag", etag)
@@ -1366,6 +1378,16 @@ func (s *Service) Snapshot(q *jsonx.Object) *jsonx.Object {
 	out.Set("edges", edges)
 	out.Set("channels", append([]Channel{}, st.Channels...))
 	out.Set("plan", s.plans[st.ID])
+	if g != nil && len(g.Nodes) > 0 {
+		out.Set("graph", map[string]any{
+			"revision": g.Revision,
+			"nodes":    g.Nodes,
+			"edges":    g.Edges,
+			"mermaid":  taskgraph.RenderMermaid(g.Nodes, g.Edges),
+		})
+	} else {
+		out.Set("graph", nil)
+	}
 	return out
 }
 

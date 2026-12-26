@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/taskgraph"
 )
 
 // Error is SwarmError: a status, a code and the message.
@@ -81,6 +82,8 @@ type Options struct {
 	Now func() float64
 	// Git runs git in dir (nil: the git on PATH, 120 s).
 	Git func(dir string, args ...string) (string, error)
+	// OnGraphSync mirrors swarm task-graph mutations into SQLite (optional).
+	OnGraphSync func(st *State, rev int, nodes []taskgraph.Node, edges []taskgraph.Edge)
 }
 
 var agents = []string{"claude", "codex", "pi"}
@@ -128,6 +131,7 @@ type Service struct {
 	swarms  map[string]*State
 	posts   map[string][]*Post
 	plans   map[string]any
+	graphs  map[string]*SwarmGraph
 	live    map[string]*liveState
 	waiters map[int]chan struct{}
 	nextW   int
@@ -140,7 +144,7 @@ type Service struct {
 
 // New loads the swarms under o.Dir.
 func New(o Options) *Service {
-	s := &Service{o: o, swarms: map[string]*State{}, posts: map[string][]*Post{}, plans: map[string]any{}, live: map[string]*liveState{}, waiters: map[int]chan struct{}{}}
+	s := &Service{o: o, swarms: map[string]*State{}, posts: map[string][]*Post{}, plans: map[string]any{}, graphs: map[string]*SwarmGraph{}, live: map[string]*liveState{}, waiters: map[int]chan struct{}{}}
 	s.load()
 	return s
 }
@@ -246,6 +250,7 @@ func (s *Service) load() {
 				s.plans[st.ID] = v
 			}
 		}
+		s.loadGraph(st.ID)
 	}
 }
 
@@ -731,13 +736,22 @@ func (s *Service) deliver(st *State, m *Member, todo []*Post) {
 	// Keep a wake readable: the newest posts, and say how many more.
 	shown := todo[max(0, len(todo)-8):]
 	text := WakeText(m, shown, st.Title)
+	g := s.graphs[st.ID]
+	if g != nil && len(g.Nodes) > 0 && g.Revision > m.LastGraphRev {
+		if gctx := s.graphContextFor(st.ID, m.LastGraphRev); gctx != "" {
+			text += "\n\n" + gctx
+		}
+	}
 	if len(todo) > len(shown) {
 		text += fmt.Sprintf("\n(%d earlier posts for you: `alma swarm read --since %d`)", len(todo)-len(shown), todo[0].Seq-1)
 	}
-	beforeRead, beforeWoke := m.LastReadSeq, m.WokeAt
+	beforeRead, beforeWoke, beforeGraphRev := m.LastReadSeq, m.WokeAt, m.LastGraphRev
 	m.LastReadSeq = max(m.LastReadSeq, last)
 	w := last
 	m.WokeAt = &w
+	if g != nil {
+		m.LastGraphRev = g.Revision
+	}
 	s.save(st)
 	s.prompt(st, m, text, func() {
 		// Not delivered (busy, waiting on the user): hand it again on a
@@ -747,6 +761,7 @@ func (s *Service) deliver(st *State, m *Member, todo []*Post) {
 		}
 		m.LastReadSeq = beforeRead
 		m.WokeAt = beforeWoke
+		m.LastGraphRev = beforeGraphRev
 		s.save(st)
 	})
 }

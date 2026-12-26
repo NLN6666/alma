@@ -25,6 +25,7 @@
 
 import { generateText } from 'ai';
 import { isActivityMemory, memoryService } from './memory-service';
+import { memorySleepPartitionKey } from '../shared/lib/memoryScope';
 import { MEMORY_TIME_RULES, memoryTemporalContext, requiresTemporalMediation } from './memory-chronology';
 import { databaseService } from './database-sqlite';
 import { getMemoryToolModel } from './tool-model';
@@ -353,6 +354,9 @@ export class MemorySleepService {
             archivedExpired = this.runLayer1Expired(run.id, settings.temporaryTtlDays);
             this.emit('memory-sleep-progress', { runId: run.id, stage: 'expired', archived: archivedExpired });
 
+            // Layer 1c: archive superseded memories whose replacement still exists.
+            archivedExact += this.runLayer1Superseded(run.id);
+
             if (this.aborted) throw new Error('cancelled');
 
             // Layer 2 + 3: per-userId clustering.
@@ -475,6 +479,26 @@ export class MemorySleepService {
         );
     }
 
+    private runLayer1Superseded(runId: string): number {
+        const superseded = memoryService.findSupersededMemories();
+        if (superseded.length === 0) return 0;
+        let archived = 0;
+        for (const item of superseded) {
+            if (this.dryRunReport) {
+                this.dryRunReport.archiveProposed.push({
+                    id: item.memory.id,
+                    content: item.memory.content,
+                    reason: 'exact_dup',
+                    mergedInto: item.supersededBy,
+                });
+                archived++;
+            } else {
+                archived += memoryService.archiveMemories([item.memory.id], 'exact_dup', runId, item.supersededBy);
+            }
+        }
+        return archived;
+    }
+
     // ───────────────────────────────────────────────────────────────────
     // Layer 2 + 3: similarity clustering and LLM merge
     // ───────────────────────────────────────────────────────────────────
@@ -490,9 +514,21 @@ export class MemorySleepService {
         // Map id -> Memory for survivor selection. Pull live memories now so
         // we don't keep refetching during clustering.
         const memMap = new Map<string, Memory>();
+        const partitionMap = new Map<string, string>();
+        const threadProjCache = new Map<string, string>();
         for (const m of memoryService.getAllMemories({ limit: 100_000 })) {
             if (userId && m.userId !== userId) continue;
             memMap.set(m.id, m);
+            let pid = '';
+            if (m.threadId) {
+                const cached = threadProjCache.get(m.threadId);
+                if (cached !== undefined) pid = cached;
+                else {
+                    pid = memoryService.projectIdOfThread(m.threadId);
+                    threadProjCache.set(m.threadId, pid);
+                }
+            }
+            partitionMap.set(m.id, memorySleepPartitionKey(m.metadata as Record<string, unknown>, pid));
         }
 
         // Build clusters via union-find. Pairs are joined when their cosine
@@ -615,6 +651,9 @@ export class MemorySleepService {
                 // What screen activity taught is never merged into a
                 // conversation's memory, nor the other way round.
                 if (isActivityMemory(memMap.get(rows[i].memoryId)?.metadata) !== isActivityMemory(memMap.get(rows[j].memoryId)?.metadata)) continue;
+                // P0 hard partition wall: NEVER cluster/merge memories across
+                // scope, projectId, agentId/botId, activity, or lineageStatus.
+                if (partitionMap.get(rows[i].memoryId) !== partitionMap.get(rows[j].memoryId)) continue;
                 pairs.push({ a: rows[i].memoryId, b: rows[j].memoryId, sim });
                 union(rows[i].memoryId, rows[j].memoryId);
             }

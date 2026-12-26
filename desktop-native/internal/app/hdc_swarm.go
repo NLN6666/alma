@@ -41,6 +41,23 @@ type hdcSwarmSnap struct {
 	Edges     []hdcSwarmEdge    `json:"edges"`
 	Channels  []hdcSwarmChannel `json:"channels"`
 	Plan      *hdcSwarmPlan     `json:"plan"`
+	Graph     *hdcSwarmTaskGraph `json:"graph"`
+}
+
+type hdcSwarmTaskGraph struct {
+	Revision int                 `json:"revision"`
+	Mermaid  string              `json:"mermaid"`
+	Nodes    []hdcSwarmGraphNode `json:"nodes"`
+}
+
+type hdcSwarmGraphNode struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Type          string `json:"type"`
+	Status        string `json:"status"`
+	AgentID       string `json:"agentId"`
+	Revision      int    `json:"revision"`
+	NeedsReverify bool   `json:"needsReverify"`
 }
 
 type hdcSwarmInfo struct {
@@ -158,6 +175,12 @@ type hdcSwarmSt struct {
 	follow   bool
 	jump     bool // to the end of the board, at once, when it opens
 	expanded map[int]bool
+	// Structured task graph Mermaid diagram view state.
+	graphMerCode string
+	graphMer     *merDiagram
+	graphZoom    float32
+	graphPanX    float32
+	graphPanY    float32
 	postH    map[int]float32 // viewport-culling cached row heights by post seq
 	postW    float32
 	armed    string // the member (or "end") a first click on kill readied
@@ -837,6 +860,10 @@ func (a *App) hdcSwarmOverview(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 					}
 				})
 			})
+			// Structured task graph (Mermaid DAG rendered from DB/graph.json).
+			if s.Graph != nil && s.Graph.Mermaid != "" && len(s.Graph.Nodes) > 0 {
+				a.hdcSwarmGraphCard(c, p, st, s.Graph)
+			}
 			// The threads of the plan, each with its tasks.
 			for _, sec := range hdcSwarmSections(s) {
 				ui.Column(c.Key("th-" + sec.id)).FillWidth().Gap(3.25).Children(func() {
@@ -878,6 +905,62 @@ func (a *App) hdcSwarmOverview(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 				})
 			}
 		})
+	})
+}
+
+// hdcSwarmGraphCard renders the auto-generated Mermaid flowchart for the
+// swarm's structured task/experiment graph inside Overview.
+func (a *App) hdcSwarmGraphCard(c *ui.Context, p *theme.Palette, st *hdcSwarmSt, g *hdcSwarmTaskGraph) {
+	if st.graphZoom == 0 {
+		st.graphZoom = 1
+	}
+	if st.graphMerCode != g.Mermaid {
+		st.graphMerCode = g.Mermaid
+		if d, ok := a.m2MerParse(g.Mermaid, merPalette(p), false); ok {
+			st.graphMer = d
+		} else {
+			st.graphMer = nil
+		}
+	}
+	ui.Column(c.Key("tgraph")).FillWidth().Gap(6.5).Children(func() {
+		ui.Row(c.Key("h")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
+			ui.Text(c, i18n.T("herdr.swarm.taskGraph", "Task Graph")).FontSize(12.5).FontWeight(600).TextColor(p.MutedForeground)
+			ui.Text(c, "rev "+strconv.Itoa(g.Revision)).FontSize(11.5).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.75))
+			ui.Box(c).Grow(1)
+			if st.graphZoom != 1 || st.graphPanX != 0 || st.graphPanY != 0 {
+				if merToolBtn(c.Key("rst"), p, msgIcRotateCcw, i18n.T("infographic.resetView", "Reset view"), false) {
+					st.graphZoom, st.graphPanX, st.graphPanY = 1, 0, 0
+				}
+			}
+		})
+		if d := st.graphMer; d != nil && d.w > 0 && d.h > 0 {
+			box := ui.Column(c.Key("box")).FillWidth().MinHeight(120).Background(p.Background).Border(1, p.Border).
+				Radius(11.375).Clip().Justify(ui.Center).AlignItems(ui.Stretch).Unselectable()
+			azZoomInput(box, &st.graphZoom, 0.25, 4, 0.25, true)
+			if dx, dy, ok := box.Dragged(); ok {
+				st.graphPanX += dx
+				st.graphPanY += dy
+				box.Cursor(ui.CursorGrabbing)
+			} else {
+				box.Cursor(ui.CursorGrab)
+			}
+			box.Children(func() {
+				ui.Row(c.Key("in")).Padding(10).Justify(ui.Center).Children(func() {
+					ui.Box(c.Key("cv")).Width(azMerFitW(c, d)).Shrink(1).MinWidth(0).AspectRatio(d.w / d.h).Draw(func(pt *ui.Painter, r ui.Rect) {
+						r = m2SnapOrigin(pt, r)
+						sc := r.W / d.w
+						view := ui.Scaling(sc*st.graphZoom, sc*st.graphZoom).Then(ui.Translation(st.graphPanX, st.graphPanY))
+						pt.Transform(view, r.X+r.W/2, r.Y+r.H/2, func() {
+							d.draw(pt, r.X+r.W/2-d.w/2, r.Y+r.H/2-d.h/2)
+						})
+					})
+				})
+			})
+		} else {
+			ui.Column(c.Key("raw")).FillWidth().Padding(9.75, 11.375).Radius(11.375).Background(p.Muted.Alpha(.35)).Border(1, p.Border).Children(func() {
+				ui.Text(c, g.Mermaid).FontSize(11.5).LineHeight(1.45).TextColor(p.MutedForeground).FillWidth()
+			})
+		}
 	})
 }
 

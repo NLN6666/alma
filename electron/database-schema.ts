@@ -974,6 +974,10 @@ export const memories = sqliteTable('memories', {
 // Memory durability types
 export type MemoryDurability = 'permanent' | 'temporary';
 
+export type MemoryScope = 'personal' | 'project' | 'avatar' | 'candidate' | 'team';
+export type MemoryVisibility = 'private' | 'project' | 'shared';
+export type MemoryLineageStatus = 'active' | 'disputed' | 'invalidated' | 'superseded' | 'frozen';
+
 export interface MemoryMetadata {
     source?: 'chat' | 'manual' | 'auto'; // Where the memory came from
     tags?: string[]; // Optional tags for categorization
@@ -982,6 +986,19 @@ export interface MemoryMetadata {
     accessCount?: number; // How many times the memory was retrieved
     durability?: MemoryDurability; // Whether the memory is long-term (permanent) or short-term (temporary)
     expiresAt?: string; // Optional expiration time for temporary memories
+    // P0 hard isolation & P2 lineage metadata (stored in JSON so core DDL stays stable)
+    scope?: MemoryScope;
+    projectId?: string;
+    projectName?: string;
+    agentId?: string;
+    visibility?: MemoryVisibility;
+    allowPromotion?: boolean;
+    lineageStatus?: MemoryLineageStatus;
+    supersededBy?: string;
+    invalidatedBy?: string;
+    invalidatedAt?: string;
+    invalidationReason?: string;
+    verifiedBy?: string;
     [key: string]: unknown; // Allow additional metadata
 }
 

@@ -151,6 +151,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/sysproxy"
 	"github.com/yetone/alma/server-go/internal/system"
 	"github.com/yetone/alma/server-go/internal/taskresolve"
+	"github.com/yetone/alma/server-go/internal/taskgraph"
 	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/teamhost"
@@ -2393,6 +2394,10 @@ func New(cfg Config) *Server {
 		s.memories.ThreadBot = s.memoryThreadBot
 	}
 	s.memories.Register(r)
+	(&taskgraph.Service{
+		DB:                s.DB,
+		OnNodeInvalidated: s.memories.PropagateNodeInvalidation,
+	}).Register(r)
 	if s.afterTurn != nil { // G5c-3: a Go turn's memory extraction
 		s.afterTurn.Memory = func(ctx context.Context, threadID string, at *nodebridge.TurnAfterTurn) (*jsonx.Object, error) {
 			return s.memories.AfterTurn(ctx, memories.TurnMemory{
