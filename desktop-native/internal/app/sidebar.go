@@ -69,6 +69,7 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // sbFooterPad is the footer with its mode's padding and top border (a
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
+	a.linkReturn(c, p)
 	if runtime.GOOS == "windows" && sButton(c.Key("collab"), p, btnGhost, "项目协作", false).Clicked() {
 		a.collab.shown = true
 	}

@@ -775,6 +775,7 @@ func (a *App) evictStates() {
 // openThread enters a thread: a new entry fence, then a fetch requested
 // after it (rule 8: no cached object is ever submit-capable history).
 func (a *App) openThread(id string) {
+	a.collab.dropFlow()
 	a.collab.shown = false
 	if id != "" {
 		a.rcRoot().updRestoreUserNav()

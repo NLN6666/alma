@@ -28,6 +28,8 @@ type collabState struct {
 	timer                     *time.Timer
 	generation                int
 	pending                   collabMessage
+	links                     linkSession
+	host                      *App
 }
 
 type collabMessage struct {
@@ -140,6 +142,8 @@ func (s *collabState) allow(raw string) bool {
 }
 
 func (s *collabState) reset(status string) {
+	s.dropFlow()
+	s.links = linkSession{}
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
@@ -167,6 +171,10 @@ func (s *collabState) send(kind, payload string) {
 	if kind == "appearance" {
 		return
 	}
+	if kind == "links" {
+		s.links.nonce = m.ID
+		return
+	}
 	s.pending = m
 	win := s.view.Window()
 	s.timer = time.AfterFunc(8*time.Second, func() {
@@ -177,6 +185,7 @@ func (s *collabState) send(kind, payload string) {
 			if kind == "hello" {
 				s.reset("协作页面未响应，请检查集成版本。")
 			} else {
+				s.dropFlow()
 				s.pending = collabMessage{}
 				s.status = "未收到操作确认，已保留页面。"
 			}
@@ -195,13 +204,20 @@ func (s *collabState) appearance() {
 // Only a response to a pending host request can change the host. The
 // cryptographically random request ID also separates same-URL reloads.
 func (s *collabState) receive(source, body string) {
-	if s.pending.ID == "" || !collabRoute.MatchString(s.route(source)) || s.oauth {
+	if len(body) > 4096 || !collabRoute.MatchString(s.route(source)) || s.oauth {
 		return
 	}
 	var m collabMessage
 	decoder := json.NewDecoder(strings.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&m) != nil || decoder.InputOffset() != int64(len(body)) || m.ID != s.pending.ID || m.Generation != s.generation {
+	if decoder.Decode(&m) != nil || decoder.InputOffset() != int64(len(body)) || m.Generation != s.generation {
+		return
+	}
+	if m.Type == "context" && m.Version == 1 {
+		s.contextEvent(source, m)
+		return
+	}
+	if s.pending.ID == "" || m.ID != s.pending.ID {
 		return
 	}
 	if m.Version != 1 {
@@ -221,7 +237,13 @@ func (s *collabState) receive(source, body string) {
 			}
 		})
 	case s.pending.Type == "canLeave" && m.Type == "leaveResult" && m.Payload == "cancel":
-	case s.pending.Type == "navigate" && m.Type == "navigationResult" && (m.Payload == "opened" || m.Payload == "cancel" || m.Payload == "unavailable"):
+	case s.pending.Type == "resolve" && m.Type == "resolved" && s.links.flow != nil && s.host != nil:
+		f := s.links.flow
+		s.timer.Stop()
+		s.pending, s.status = collabMessage{}, ""
+		s.view.Window().Update(func() { s.host.linkResolved(f, m.Payload) })
+		return
+	case (s.pending.Type == "navigate" || s.pending.Type == "openLink") && m.Type == "navigationResult" && (m.Payload == "opened" || m.Payload == "cancel" || m.Payload == "unavailable"):
 	default:
 		return
 	}
@@ -229,6 +251,9 @@ func (s *collabState) receive(source, body string) {
 	s.pending, s.status = collabMessage{}, ""
 	if m.Type == "ready" {
 		s.appearance()
+		if s.ready && s.host != nil {
+			s.send("links", "v1")
+		}
 	} else if m.Payload == "unavailable" {
 		s.status = "请先登录并退出角色预览。"
 	}
@@ -241,6 +266,7 @@ func (s *collabState) attach(v *mygo.WebView) {
 		if s.view != v || !s.allow(e.URL) {
 			e.PreventDefault()
 			if s.view == v {
+				s.dropFlow()
 				s.blocked = true
 				win.Invalidate()
 			}
@@ -282,7 +308,15 @@ func (s *collabState) attach(v *mygo.WebView) {
 	}
 	p.OnDidFailLoad(func(*mygo.LoadError) { fail("协作页面加载失败，请检查网络和证书。") })
 	p.OnRenderProcessGone(func(string) { fail("协作页面已停止，未保存的编辑可能已丢失。") })
-	p.OnDidNavigateInPage(func(string) { win.Invalidate() })
+	p.OnDidNavigateInPage(func(string) {
+		if s.view == v {
+			s.dropFlow()
+			if strings.HasPrefix(s.route(p.URL()), "/preview/") {
+				s.links.selection.User = ""
+			}
+			win.Invalidate()
+		}
+	})
 }
 
 func (a *App) collabConnect() {
@@ -293,6 +327,7 @@ func (a *App) collabConnect() {
 		return
 	}
 	s.panel, s.gitea = panel, gitea
+	s.host = a
 	v, err := a.win.NewWebView(mygo.WebViewOptions{Page: mygo.PageOptions{
 		Untrusted: true, Session: mygo.NewSession("alma-collab:" + panel),
 	}})
@@ -332,11 +367,12 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Row(c).Shrink(0).Padding(8, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 		if button("返回对话", btnGhost) {
+			s.dropFlow()
 			s.shown = false
 		}
 		ui.Text(c, "项目协作").TextColor(p.Foreground)
 		ui.Box(c).Grow(1).Height(28).DragWindow()
-		if s.ready && s.pending.ID == "" {
+		if s.ready && s.pending.ID == "" && s.links.flow == nil {
 			page := s.view.Page()
 			if page.CanGoBack() && button("后退", btnGhost) {
 				page.GoBack()
@@ -349,6 +385,7 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		if s.view != nil && s.pending.Type != "canLeave" && button("关闭集成", btnOutline) {
+			s.dropFlow()
 			s.confirmClose = true
 		}
 		ui.Box(c).Width(132)
@@ -362,6 +399,7 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			if button("确认关闭", btnOutline) {
 				s.confirmClose = false
 				if s.ready {
+					s.dropFlow()
 					s.send("canLeave", "")
 				} else {
 					s.close()
@@ -410,7 +448,9 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			s.appearance()
 		}
 	}
-	if s.view != nil && !s.blocked {
+	if f := s.links.flow; f != nil && !s.blocked {
+		a.linkView(c, p, f)
+	} else if s.view != nil && !s.blocked {
 		ui.WebView(c.Key("collab-web"), s.view).Grow(1).FillWidth().MinHeight(0)
 	}
 }

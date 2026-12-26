@@ -1,0 +1,181 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// The file belongs to the local Alma data directory, not synced settings.
+// Only identifiers and change detectors survive; never session or task content.
+type linkBook struct {
+	Revision uint64
+	Roots    map[string]localBinding
+	Chats    map[string]localChat
+}
+type localBinding struct{ Project, Directory, Remote, Repository, Binding, Origin string }
+type localChat struct{ Root, Workspace, Task, Directory string }
+
+func linkDigest(parts ...string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(parts, "\x00"))))
+}
+func linkStoreKey(server, panel, user string) string {
+	return "alma.collab.v1." + linkDigest(server, panel, user)
+}
+func readLinks(key string) (linkBook, error) {
+	var b linkBook
+	if raw, ok := cvLocalGet(key); ok {
+		if err := json.Unmarshal([]byte(raw), &b); err != nil {
+			return linkBook{}, err
+		}
+	}
+	return b, nil
+}
+func (b *linkBook) bind(root string, next localBinding) {
+	if b.Roots == nil {
+		b.Roots = map[string]localBinding{}
+	}
+	if prev := b.Roots[root]; prev.Project != next.Project {
+		for id, edge := range b.Chats {
+			if edge.Root == root {
+				delete(b.Chats, id)
+			}
+		}
+	}
+	if next.Project == "" {
+		delete(b.Roots, root)
+	} else {
+		b.Roots[root] = next
+	}
+}
+func (b *linkBook) attach(root, workspace, id, task, digest string) {
+	if b.Chats == nil {
+		b.Chats = map[string]localChat{}
+	}
+	b.Chats[id] = localChat{root, workspace, task, digest}
+}
+func (b *linkBook) save(key string) bool {
+	current, err := readLinks(key)
+	if err != nil || current.Revision != b.Revision {
+		return false
+	}
+	b.Revision++
+	data, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	cvLocalSet(key, string(data))
+	return true
+}
+
+type linkTree struct {
+	Root, Workspace, RootPath, Path, Branch string
+	Remotes                                 map[string]string
+}
+
+func (t linkTree) binding(i linkIdentity, remote string) localBinding {
+	return localBinding{i.Project, linkDigest(t.RootPath), remote, i.Repository, i.Binding, linkDigest(i.URL)}
+}
+func (t linkTree) matches(b localBinding, i linkIdentity, gitea string) bool {
+	if t.binding(i, b.Remote) != b {
+		return false
+	}
+	if i.URL == "" {
+		return b.Remote == ""
+	}
+	return b.Remote != "" && gitea != "" && strings.HasPrefix(i.URL, gitea) && strings.Count(strings.TrimSuffix(strings.TrimPrefix(i.URL, gitea), "/"), "/") == 1 && t.Remotes[b.Remote] == i.URL
+}
+
+var errLinkTree = errors.New("目录不可用或工作树与根项目不匹配，请重新选择本机工作区。")
+
+func inspectLinkTree(ctx context.Context, rows []api.Workspace, id string) (linkTree, error) {
+	var t linkTree
+	find := func(id string) *api.Workspace {
+		for j := range rows {
+			w := &rows[j]
+			if w.ID == id && w.RemoteHostID == nil && !w.IsTemporary && !sbWsArchived(w) && filepath.IsAbs(w.Path) && !strings.HasPrefix(filepath.ToSlash(w.Path), "//") {
+				return w
+			}
+		}
+		return nil
+	}
+	w := find(id)
+	if w == nil {
+		return t, errLinkTree
+	}
+	root := w
+	for n := 0; root.ParentWorkspaceID != nil; n++ {
+		if n >= 16 {
+			return t, errLinkTree
+		}
+		root = find(*root.ParentWorkspaceID)
+		if root == nil {
+			return t, errLinkTree
+		}
+	}
+	if root.IsWorktree {
+		return t, errLinkTree
+	}
+	path, err := filepath.EvalSymlinks(w.Path)
+	if err != nil {
+		return t, errLinkTree
+	}
+	base, err := filepath.EvalSymlinks(root.Path)
+	if err != nil || strings.HasPrefix(filepath.ToSlash(base), "//") || strings.HasPrefix(filepath.ToSlash(path), "//") {
+		return t, errLinkTree
+	}
+	t = linkTree{Root: root.ID, Workspace: w.ID, RootPath: base, Path: path, Remotes: map[string]string{}}
+	git := func(dir string, args ...string) (string, error) {
+		c := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
+		data, err := c.Output()
+		return strings.TrimSuffix(string(data), "\n"), err
+	}
+	common := func(dir string) string {
+		out, err := git(dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+		if err != nil {
+			return ""
+		}
+		top, db, ok := strings.Cut(out, "\n")
+		if !ok || !strings.EqualFold(filepath.Clean(top), dir) {
+			return ""
+		}
+		real, _ := filepath.EvalSymlinks(db)
+		return real
+	}
+	if _, err = os.Stat(filepath.Join(path, ".git")); os.IsNotExist(err) && w == root {
+		if st, e := os.Stat(path); e == nil && st.IsDir() {
+			return t, nil
+		}
+	}
+	db := common(path)
+	if db == "" || w != root && !strings.EqualFold(common(base), db) {
+		return t, errLinkTree
+	}
+	t.Branch, _ = git(path, "symbolic-ref", "--short", "-q", "HEAD")
+	if t.Branch == "" {
+		t.Branch, _ = git(path, "rev-parse", "--short", "HEAD")
+	}
+	names, err := git(path, "remote")
+	if err != nil {
+		return t, errLinkTree
+	}
+	for _, name := range strings.Split(names, "\n") {
+		if name == "" || strings.HasPrefix(name, "-") {
+			continue
+		}
+		t.Remotes[name] = ""
+		raw, err := git(path, "remote", "get-url", "--all", name)
+		if err == nil {
+			t.Remotes[name] = collabBase(strings.TrimSuffix(strings.TrimSuffix(raw, "/"), ".git"))
+		}
+	}
+	return t, ctx.Err()
+}
