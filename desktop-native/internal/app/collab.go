@@ -381,7 +381,9 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 	}
 	ui.Row(c).Shrink(0).Padding(8, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 		if button("返回对话", btnGhost) {
-			s.dropFlow()
+			if f := s.links.flow; f == nil || f.code == nil || f.code.review == nil {
+				s.dropFlow()
+			}
 			s.shown = false
 		}
 		ui.Text(c, "项目协作").TextColor(p.Foreground)
@@ -399,7 +401,6 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			}
 		}
 		if s.view != nil && s.pending.Type != "canLeave" && button("关闭集成", btnOutline) {
-			s.dropFlow()
 			s.confirmClose = true
 		}
 		ui.Box(c).Width(132)

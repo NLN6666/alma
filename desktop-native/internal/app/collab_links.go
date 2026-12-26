@@ -63,6 +63,9 @@ func decodeCollabLink(raw string, dst any, n int) bool {
 	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
 }
 func (s *collabState) dropFlow() {
+	if f := s.links.flow; f != nil && f.code != nil {
+		f.code.closeReview()
+	}
 	if f := s.links.flow; f != nil && f.cancel != nil {
 		f.cancel()
 	}

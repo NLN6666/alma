@@ -5,6 +5,36 @@ import (
 	"testing"
 )
 
+func TestCollabReviewBoundary(t *testing.T) {
+	const site = "https://git.test/team/"
+	const repo = site + "dev/code/"
+	files := &codeReview{target: "pulls/42/files"}
+	actions := &codeReview{target: "actions"}
+	for _, tc := range []struct {
+		url                      string
+		files, actions, download bool
+	}{
+		{repo + "pulls/42/files?alma=review-v1#diff", true, false, false},
+		{repo + "pulls/42/commits/f8a90d981ce7", true, false, false},
+		{repo + "pulls/42/files/f493642..f8a90d9", true, false, false},
+		{repo + "pulls/42/files/reviews/submit", false, false, false},
+		{repo + "pulls/43/commits/f8a90d981ce7", false, false, false},
+		{repo + "pulls/420/files", false, false, false},
+		{site + "user/login", true, true, false},
+		{repo + "actions/runs/2/jobs/0", false, true, false},
+		{repo + "actions/runs/2/jobs/0/logs", false, true, true},
+		{repo + "actions/runs/2/artifacts/pkg", false, false, false},
+		{site + "dev/other/actions", false, false, false},
+		{repo + "pulls/42/files/%2e%2e/settings", false, false, false},
+		{"https://git.test.evil/team/user/login", false, false, false},
+	} {
+		if files.allows(site, repo, tc.url, false) != tc.files || files.allows(site, repo, tc.url, true) ||
+			actions.allows(site, repo, tc.url, false) != tc.actions || actions.allows(site, repo, tc.url, true) != tc.download {
+			t.Errorf("unexpected review scope: %s", tc.url)
+		}
+	}
+}
+
 func TestCollabCodeTarget(t *testing.T) {
 	const host = "https://git.test/team/"
 	const repo = host + "dev/code/"

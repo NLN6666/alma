@@ -18,6 +18,7 @@ type codeLocation struct {
 	page                                             int
 }
 type codeBrowser struct {
+	review                    *codeReview
 	loginChecked              bool
 	url, login, user, account string
 	initial, here             codeLocation

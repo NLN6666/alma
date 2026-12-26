@@ -48,6 +48,10 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		return mgBtn(c.Key(k), p, btnOpt{Label: label, V: btnOutline, Sm: true}).Clicked()
 	}
 	text := func(v string) { ui.Text(c, v).TextColor(p.Foreground).FontSize(13).FillWidth() }
+	if b.review != nil {
+		a.reviewPane(c, f, btn, text)
+		return
+	}
 	if btn("leave-code", "返回协作页面") {
 		s.dropFlow()
 		return
@@ -107,6 +111,17 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			if f.busy {
 				return
 			}
+			if btn("actions", "Actions · 运行与日志") {
+				a.openReview(f, "actions")
+				return
+			}
+			for _, link := range []struct{ path, label string }{
+				{"wiki", "Wiki"}, {"releases", "Release"}, {"settings", "仓库设置"},
+			} {
+				if btn(link.path, "在 Gitea 打开 · "+link.label) {
+					go openExternal(f.target.URL + link.path)
+				}
+			}
 			if page.Empty {
 				text("空仓库，尚无提交。")
 				return
@@ -129,6 +144,14 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				text("base " + page.Base)
 			}
 			if loc.kind == "pull" {
+				pull := "pulls/" + loc.number
+				if btn("deep-review", "文件树、行评论与评审") {
+					a.openReview(f, pull+"/files")
+					return
+				}
+				if btn("conflict", "在 Gitea 查看合并与冲突") {
+					go openExternal(f.target.URL + pull)
+				}
 				ci := codeCI[page.CI]
 				if ci == "" {
 					ci = "未知 · " + page.CI
