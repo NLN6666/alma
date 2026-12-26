@@ -192,6 +192,7 @@ import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-upda
 import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
 import { readGitea } from './gitea-reader';
+import { readCollabGitHub } from './collab-github-reader';
 import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { LeadService } from './lead/lead';
@@ -9502,16 +9503,20 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/git/worktrees', this.createGitWorktree.bind(this));
         this.app.delete('/api/workspaces/:id/git/worktrees', this.deleteGitWorktree.bind(this));
 
-        // The desktop owns the Gitea CLI session. No web origins or remote clients.
-        this.app.post('/api/collab/gitea/read', async (req, res) => {
-            if (!isLoopbackAddress(req.socket.remoteAddress) || req.headers.origin || !req.is('application/json')) {
-                return res.sendStatus(403);
-            }
-            const cancel = new AbortController();
-            res.on('close', () => cancel.abort());
-            const result = await readGitea(req.body, cancel.signal);
-            if (!cancel.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
-        });
+        // Desktop-only CLI sessions. The route, never a payload field, selects the provider.
+        const codeReader = (read: typeof readGitea | typeof readCollabGitHub): express.RequestHandler =>
+            async (req, res) => {
+                if (!isLoopbackAddress(req.socket.remoteAddress) || req.headers.origin || !req.is('application/json')) {
+                    res.sendStatus(403);
+                    return;
+                }
+                const cancel = new AbortController();
+                res.on('close', () => cancel.abort());
+                const result = await read(req.body, cancel.signal);
+                if (!cancel.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
+            };
+        this.app.post('/api/collab/gitea/read', codeReader(readGitea));
+        this.app.post('/api/collab/github/read', codeReader(readCollabGitHub));
         // GitHub workflow routes
         this.app.get('/api/github/status', this.getGitHubStatus.bind(this));
         this.app.get('/api/workspaces/:id/github/pr', this.getWorkspacePR.bind(this));

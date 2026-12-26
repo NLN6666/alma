@@ -22,8 +22,15 @@ type CodeQuery struct {
 type CodeRow struct{ Label, Note, Kind, Number, Ref string }
 type CodePage struct {
 	User, Account, At, Error, CI, Head, Base, Text string
+	Provider, Host, Repo, Repository               string
 	Rows                                           []CodeRow
 	More, Empty                                    bool
+}
+
+func (c *Client) ReadGitHub(ctx context.Context, q CodeQuery) (CodePage, error) {
+	var result CodePage
+	err := c.do(ctx, http.MethodPost, "/api/collab/github/read", q, &result)
+	return result, err
 }
 
 func (c *Client) ReadCode(ctx context.Context, q CodeQuery) (CodePage, error) {

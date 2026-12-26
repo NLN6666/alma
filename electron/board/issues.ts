@@ -351,7 +351,8 @@ export const runCli: CliRunner = (cmd, args, opts) =>
         const env: NodeJS.ProcessEnv = { ...process.env, PATH: cliPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', TERM: 'dumb' };
         if (opts.storedLogin) {
             for (const key of Object.keys(env)) {
-                if (/^GITEA_/i.test(key) && key.toUpperCase() !== 'GITEA_CLI_CONFIG_DIR') delete env[key];
+                if (/^GITEA_/i.test(key) && (cmd !== 'gt' || key.toUpperCase() !== 'GITEA_CLI_CONFIG_DIR')) delete env[key];
+                if (/^(GH|GITHUB)_(ENTERPRISE_TOKEN|TOKEN|HOST|REPO|DEBUG|FORCE_TTY|API_URL|SERVER_URL)$/i.test(key)) delete env[key];
             }
         }
         let out = '';

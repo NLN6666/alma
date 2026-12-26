@@ -106,6 +106,9 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			if f.spaces != nil || f.workspace == "" {
+				if !webBuild && a.githubChooser(c, p, f, button, text) {
+					return
+				}
 				if i := f.target; i.Task != "" && !i.Archived && !webBuild && designEnabled() && button("design", "Design · 打开设计画布") {
 					f.design = &designRoom{}
 					a.designRequest(f, "open", designAsset{})

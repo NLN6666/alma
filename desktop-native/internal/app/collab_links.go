@@ -33,6 +33,7 @@ type linkSession struct {
 	flow      *linkFlow
 }
 type linkFlow struct {
+	githubHost, githubRepo                                         string
 	design                                                         *designRoom
 	dev                                                            *devDesk
 	work                                                           *workState

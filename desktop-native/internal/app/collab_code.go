@@ -18,6 +18,7 @@ type codeLocation struct {
 	page                                             int
 }
 type codeBrowser struct {
+	github                    *githubTarget
 	review                    *codeReview
 	loginChecked              bool
 	url, login, user, account string
@@ -128,6 +129,14 @@ func (s *collabState) refreshCode(m collabMessage) {
 		return
 	}
 	f := s.links.flow
+	if f != nil && f.code != nil && f.code.github != nil {
+		// A Gitea event must not restart or convert a GitHub request. The
+		// bridge has invalidated its epoch; require a new explicit selection.
+		s.dropFlow()
+		s.links.selection.Epoch = next.Epoch
+		s.status = "项目仓库已更新，请重新选择代码来源。"
+		return
+	}
 	s.dropFlow()
 	s.links.selection.Epoch = next.Epoch
 	if f == nil || f.code == nil || !s.shown || s.confirmClose || s.blocked {
@@ -143,7 +152,11 @@ func (a *App) codeCheck(f *linkFlow) {
 	s := &a.collab
 	f.busy = true
 	payload, _ := json.Marshal(map[string]any{"user": f.target.User, "project": f.target.Project, "task": f.target.Task, "epoch": s.links.selection.Epoch})
-	s.send("resolveCode", string(payload))
+	if f.code.github != nil {
+		s.send("resolve", string(payload))
+	} else {
+		s.send("resolveCode", string(payload))
+	}
 }
 func (a *App) codeGo(f *linkFlow, next codeLocation, push bool) {
 	b := f.code
@@ -165,6 +178,19 @@ func (a *App) codeGo(f *linkFlow, next codeLocation, push bool) {
 
 func (a *App) codeResolved(f *linkFlow, raw string) {
 	b, s := f.code, &a.collab
+	if b.github != nil {
+		var i linkIdentity
+		if !decodeCollabLink(raw, &i, 8) || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Version != f.target.Version || b.loginChecked && i != f.target || !githubAllowed(b.github.host, s.gitea) {
+			s.dropFlow()
+			s.status = "任务、权限或 GitHub 实例设置已变化，请重新选择。"
+			return
+		}
+		f.target = i
+		b.loginChecked = true
+		b.initial = codeLocation{kind: "pulls"}
+		a.codeRead(f)
+		return
+	}
 	var result struct {
 		linkIdentity
 		Login string `json:"login"`
@@ -181,6 +207,11 @@ func (a *App) codeResolved(f *linkFlow, raw string) {
 	b.initial = start
 	b.login = result.Login
 	b.loginChecked = true
+	a.codeRead(f)
+}
+
+func (a *App) codeRead(f *linkFlow) {
+	b, s, i := f.code, &a.collab, f.target
 	if b.pending != nil {
 		page := *b.pending
 		b.pending = nil
@@ -188,6 +219,10 @@ func (a *App) codeResolved(f *linkFlow, raw string) {
 			page = api.CodePage{Error: "account"}
 		}
 		if page.Error == "" {
+			if b.github != nil && !b.github.accept(b.here, page) {
+				b.page = api.CodePage{Error: "repository"}
+				return
+			}
 			b.user, b.account = page.User, page.Account
 		}
 		b.page = page
@@ -200,7 +235,14 @@ func (a *App) codeResolved(f *linkFlow, raw string) {
 		return
 	}
 	loc := b.here
-	q := api.CodeQuery{Host: strings.TrimSuffix(s.gitea, "/"), Repo: strings.TrimSuffix(strings.TrimPrefix(i.URL, s.gitea), "/"), Repository: i.Repository, Kind: loc.kind, Number: loc.number, Page: loc.page, Ref: loc.ref, Head: loc.head, Base: loc.base, User: b.user, Account: b.account}
+	q := api.CodeQuery{Kind: loc.kind, Number: loc.number, Page: loc.page, Ref: loc.ref, Head: loc.head, Base: loc.base, User: b.user, Account: b.account}
+	read := a.client.ReadCode
+	if g := b.github; g != nil {
+		read = a.client.ReadGitHub
+		q.Host, q.Repo, q.Repository = g.host, g.repo, g.repository
+	} else {
+		q.Host, q.Repo, q.Repository = strings.TrimSuffix(s.gitea, "/"), strings.TrimSuffix(strings.TrimPrefix(i.URL, s.gitea), "/"), i.Repository
+	}
 	if loc.kind == "identity" {
 		q.User = b.login
 		q.Account = ""
@@ -208,10 +250,9 @@ func (a *App) codeResolved(f *linkFlow, raw string) {
 	ctx, cancel := context.WithTimeout(a.ctx, 25*time.Second)
 	f.cancel = cancel
 	f.busy = true
-	client := a.client
 	go func() {
 		defer cancel()
-		page, err := client.ReadCode(ctx, q)
+		page, err := read(ctx, q)
 		if err != nil {
 			page = api.CodePage{Error: "offline"}
 		}

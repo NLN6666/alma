@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { CLI_OUTPUT_MAX, runCli, type CliRunner } from './board/issues';
+import { runCli, type CliRunner } from './board/issues';
+import { parse, readerCli, ReadError } from './collab-code-cli';
 
 const id = z.string().regex(/^[1-9][0-9]{0,18}$/);
 const sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
@@ -19,41 +20,16 @@ const login = z.object({ host: z.string(), user: name, credential_available: z.b
 type Query = z.infer<typeof query>;
 type Row = { label: string; kind?: Query['kind']; number?: string; ref?: string; note?: string };
 type Page = { rows?: Row[]; more?: boolean; text?: string; head?: string; base?: string; ci?: string; empty?: boolean };
-class ReadError extends Error {}
 function requireValue<T>(value: T | undefined): T {
     if (value === undefined) throw new ReadError('invalid');
     return value;
-}
-
-// Node 24 supplies the original numeric lexeme. IDs must never pass through a rounded JS number.
-function parse(text: string): unknown {
-    return JSON.parse(text, (_key, value, context?: { source: string }) => {
-        if (typeof value !== 'number') return value;
-        if (!context && !Number.isSafeInteger(value)) throw new ReadError('invalid');
-        return context?.source ?? String(value);
-    });
 }
 
 export async function readGitea(input: unknown, signal: AbortSignal, run: CliRunner = runCli) {
     try {
         const q = query.parse(input);
         if (new URL(q.host).href.replace(/\/$/, '') !== q.host) throw new ReadError('invalid');
-        const invoke = async (args: string[]) => {
-            signal.throwIfAborted();
-            const result = await run('gt', args, { signal, storedLogin: true });
-            signal.throwIfAborted();
-            if (result.missing) throw new ReadError('missing');
-            if (result.code !== 0) {
-                const msg = result.stderr;
-                if (/\b429\b|rate limit/i.test(msg)) throw new ReadError('limit');
-                if (/\b401\b|not logged in/i.test(msg) || result.code === 4) throw new ReadError('login');
-                if (/\b40[34]\b|not found|forbidden/i.test(msg)) throw new ReadError('denied');
-                if (/unknown (flag|command|JSON field)/i.test(msg)) throw new ReadError('unsupported');
-                throw new ReadError('offline');
-            }
-            if (result.stdout.length >= CLI_OUTPUT_MAX) throw new ReadError('large');
-            return result.stdout;
-        };
+        const invoke = readerCli('gt', signal, run);
         const active = async () => {
             const list = login.array().parse(parse(await invoke(['auth', 'status', '--active', '--host', q.host, '--no-input', '--json', 'host,user,credential_available'])));
             if (list.length !== 1 || list[0].host !== q.host || !list[0].credential_available) throw new ReadError('login');

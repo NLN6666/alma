@@ -22,7 +22,7 @@ var codeErrors = map[string]string{
 	"large":       "内容超出预览上限（文件 256 KiB，差异 512 Ki 字符）。",
 	"invalid":     "无法验证 Gitea 响应或对象标识。",
 }
-var codeCI = map[string]string{"success": "通过", "failure": "失败", "error": "错误", "pending": "等待中", "none": "无检查", "denied": "无权读取", "warning": "警告"}
+var codeCI = map[string]string{"success": "通过", "failure": "失败", "error": "错误", "pending": "等待中", "none": "无检查", "denied": "检查读取权限不足", "warning": "警告", "partial": "检查已分页，请逐页核对"}
 
 func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 	b := f.code
@@ -56,19 +56,47 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		s.dropFlow()
 		return
 	}
+	provider := "Gitea"
+	gh := b.github
+	if gh != nil {
+		provider = "GitHub"
+		if btn("change-code", "重新选择代码来源") {
+			s.dropFlow()
+			s.links.flow = &linkFlow{target: f.target}
+			return
+		}
+	}
 	if f.busy {
-		text("正在核对权限并读取 Gitea…")
+		text("正在核对权限并读取 " + provider + "…")
 		return
 	}
 	loc, page := b.here, b.page
 	ui.Scroll(c.Key("code-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(16).Gap(8).Children(func() {
-			text(f.target.URL + " · ID " + f.target.Repository)
+			original := b.url
+			if gh != nil {
+				text("GitHub · " + gh.host + "/" + gh.repo)
+				if gh.repository != "" {
+					text("仓库 ID " + gh.repository)
+				}
+				text("仅本人直读。协作服务未验证，任务链接仍为人工标签。")
+				if loc.number != "" {
+					original += "pull/" + loc.number
+				}
+			} else {
+				text(f.target.URL + " · ID " + f.target.Repository)
+			}
 			if btn("original", "在浏览器中打开原对象") {
-				go openExternal(b.url)
+				go openExternal(original)
 			}
 			if page.Error != "" {
 				msg := codeErrors[page.Error]
+				if gh != nil && (githubErrors[page.Error] != "" || msg == "") {
+					msg = githubErrors[page.Error]
+					if msg == "" {
+						msg = githubErrors["invalid"]
+					}
+				}
 				if msg == "" {
 					msg = codeErrors["invalid"]
 				}
@@ -78,7 +106,7 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					return
 				}
 			} else {
-				text("Gitea · " + b.user + " · ID " + b.account + "  " + page.At)
+				text(provider + " · " + b.user + " · ID " + b.account + "  " + page.At)
 				if loc.kind == "identity" {
 					text("仅使用此账号读取远端，不切换本地分支，不修改仓库。")
 					if btn("read", "使用此账号查看") {
@@ -98,6 +126,9 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			ui.Row(c).Gap(6).FillWidth().Children(func() {
 				for _, item := range []struct{ kind, label string }{{"branches", "分支"}, {"issues", "Issue"}, {"pulls", "PR"}} {
+					if gh != nil && item.kind != "pulls" {
+						continue
+					}
 					if btn(item.kind, item.label) {
 						b.history = nil
 						a.codeGo(f, codeLocation{kind: item.kind}, false)
@@ -111,14 +142,14 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			if f.busy {
 				return
 			}
-			if btn("actions", "Actions · 运行与日志") {
+			if gh == nil && btn("actions", "Actions · 运行与日志") {
 				a.openReview(f, "actions")
 				return
 			}
 			for _, link := range []struct{ path, label string }{
 				{"wiki", "Wiki"}, {"releases", "Release"}, {"settings", "仓库设置"},
 			} {
-				if btn(link.path, "在 Gitea 打开 · "+link.label) {
+				if gh == nil && btn(link.path, "在 Gitea 打开 · "+link.label) {
 					go openExternal(f.target.URL + link.path)
 				}
 			}
@@ -143,13 +174,13 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				text("PR #" + loc.number + " · head " + page.Head)
 				text("base " + page.Base)
 			}
-			if loc.kind == "pull" {
+			if loc.kind == "pull" || loc.kind == "checks" {
 				pull := "pulls/" + loc.number
-				if btn("deep-review", "文件树、行评论与评审") {
+				if gh == nil && btn("deep-review", "文件树、行评论与评审") {
 					a.openReview(f, pull+"/files")
 					return
 				}
-				if btn("conflict", "在 Gitea 查看合并与冲突") {
+				if gh == nil && btn("conflict", "在 Gitea 查看合并与冲突") {
 					go openExternal(f.target.URL + pull)
 				}
 				ci := codeCI[page.CI]
@@ -157,7 +188,14 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					ci = "未知 · " + page.CI
 				}
 				text("CI · " + ci)
-				for _, item := range []struct{ kind, label string }{{"files", "变更文件"}, {"diff", "查看差异"}, {"reviews", "评审"}} {
+				items := []struct{ kind, label string }{{"files", "变更文件"}, {"diff", "查看差异"}, {"reviews", "评审"}}
+				if gh != nil {
+					items[2].kind, items[2].label = "checks", "检查详情"
+				}
+				for _, item := range items {
+					if loc.kind == "checks" {
+						break
+					}
 					if btn(item.kind, item.label) {
 						a.codeGo(f, codeLocation{kind: item.kind, number: loc.number, head: page.Head, base: page.Base}, true)
 						return
@@ -211,7 +249,7 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			if b.selected > 0 {
 				text("已选 · " + b.selectionLabel() + " · " + b.lines[b.selected-1])
-				if loc.kind == "diff" && f.target.Task != "" && !f.target.Archived && btn("quote", "交给 AI · 仅引用所选行") {
+				if gh == nil && loc.kind == "diff" && f.target.Task != "" && !f.target.Archived && btn("quote", "交给 AI · 仅引用所选行") {
 					s.links.flow = &linkFlow{target: f.target, assist: true, quote: workQuote{loc.number, page.Head, page.Base, b.user, b.account, b.selectionLabel(), b.lines[b.selected-1]}}
 					return
 				}
