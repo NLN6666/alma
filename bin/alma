@@ -4228,15 +4228,27 @@ Environment:
 
         if (subcmd === 'search') {
             const rest = args.slice(2);
-            let project;
-            const pi = rest.indexOf('--project');
-            if (pi >= 0) {
-                project = rest[pi + 1];
-                rest.splice(pi, 2);
-            }
+            const popFlag = name => {
+                const i = rest.indexOf(name);
+                if (i < 0) return undefined;
+                const v = rest[i + 1];
+                rest.splice(i, 2);
+                return v;
+            };
+            const popBool = name => {
+                const i = rest.indexOf(name);
+                if (i < 0) return false;
+                rest.splice(i, 1);
+                return true;
+            };
+            const project = popFlag('--project');
+            const scope = popFlag('--scope');
+            const strictProject = popBool('--strict');
+            const includeCandidates = popBool('--include-candidates');
+            const includeInvalidated = popBool('--include-invalidated');
             const query = rest.join(' ');
-            if (!query || (pi >= 0 && !project)) {
-                console.error('Usage: alma memory search <query> [--project <id|name>]');
+            if (!query) {
+                console.error('Usage: alma memory search <query> [--project <id|name>] [--scope <scope>] [--strict] [--include-candidates] [--include-invalidated]');
                 process.exit(1);
             }
             // An agent's turn searches only its own memories: a bot's never
@@ -4246,6 +4258,10 @@ Environment:
             // (Discord: SongRenShuo: two repos of one product mixed up).
             if (process.env.ALMA_THREAD_ID) body.contextThreadId = process.env.ALMA_THREAD_ID;
             if (project) body.projectId = project;
+            if (scope) body.scope = scope;
+            if (strictProject) body.strictProject = true;
+            if (includeCandidates) body.includeCandidates = true;
+            if (includeInvalidated) body.includeInvalidated = true;
             const response = await api('POST', '/api/memories/search', body);
             const results = Array.isArray(response) ? response : response?.results || [];
             if (results.length > 0) {
@@ -4261,14 +4277,90 @@ Environment:
         }
 
         if (subcmd === 'add') {
-            const content = args.slice(2).join(' ');
+            const rest = args.slice(2);
+            const popFlag = name => {
+                const i = rest.indexOf(name);
+                if (i < 0) return undefined;
+                const v = rest[i + 1];
+                rest.splice(i, 2);
+                return v;
+            };
+            const popFlags = name => {
+                const out = [];
+                for (let v = popFlag(name); v !== undefined; v = popFlag(name)) out.push(v);
+                return out;
+            };
+            const scope = popFlag('--scope');
+            const projectId = popFlag('--project');
+            const agentId = popFlag('--agent');
+            const visibility = popFlag('--visibility');
+            const derivedFrom = popFlags('--derived-from');
+            const supersedes = popFlags('--supersedes');
+            const contradicts = popFlags('--contradicts');
+            const content = rest.join(' ');
             if (!content) {
-                console.error('Usage: alma memory add <content>');
+                console.error('Usage: alma memory add <content> [--scope personal|project|avatar|candidate|team] [--project <id>] [--agent <id>] [--visibility private|project|shared] [--derived-from <kind:id>] [--supersedes <memId>] [--contradicts <memId>]');
                 process.exit(1);
             }
+            const parseRef = raw => {
+                const idx = raw.indexOf(':');
+                if (idx > 0 && ['task_node', 'memory', 'archive', 'evidence'].includes(raw.slice(0, idx))) {
+                    return { sourceKind: raw.slice(0, idx), sourceId: raw.slice(idx + 1) };
+                }
+                return { sourceKind: 'evidence', sourceId: raw };
+            };
+            const metadata = {};
+            if (scope) metadata.scope = scope;
+            if (projectId) metadata.projectId = projectId;
+            if (agentId) metadata.agentId = agentId;
+            if (visibility) metadata.visibility = visibility;
+            const lineage = [
+                ...derivedFrom.map(r => ({ ...parseRef(r), relation: 'derived_from' })),
+                ...supersedes.map(r => ({ sourceKind: 'memory', sourceId: r, relation: 'supersedes' })),
+                ...contradicts.map(r => ({ sourceKind: 'memory', sourceId: r, relation: 'contradicts' })),
+            ];
+            const payload = { content };
             // Tied to this thread, so it belongs to the thread's project.
-            const mem = await api('POST', '/api/memories', process.env.ALMA_THREAD_ID ? { content, threadId: process.env.ALMA_THREAD_ID } : { content });
+            if (process.env.ALMA_THREAD_ID) payload.threadId = process.env.ALMA_THREAD_ID;
+            if (Object.keys(metadata).length > 0) payload.metadata = metadata;
+            if (lineage.length > 0) payload.lineage = lineage;
+            const mem = await api('POST', '/api/memories', payload);
             console.log(`✅ Memory added: ${mem.id || '(ok)'}`);
+            return;
+        }
+
+        if (subcmd === 'lineage') {
+            const id = args[2];
+            if (!id) {
+                console.error('Usage: alma memory lineage <memoryId>');
+                process.exit(1);
+            }
+            const info = await api('GET', `/api/memories/${encodeURIComponent(id)}/lineage`);
+            prettyPrint(info);
+            return;
+        }
+
+        if (subcmd === 'invalidate') {
+            const rest = args.slice(2);
+            const ri = rest.indexOf('--reason');
+            let reason;
+            if (ri >= 0) {
+                reason = rest[ri + 1];
+                rest.splice(ri, 2);
+            }
+            const ref = rest[0];
+            if (!ref || !ref.includes(':')) {
+                console.error('Usage: alma memory invalidate <sourceKind:sourceId> [--reason "..."]');
+                process.exit(1);
+            }
+            const sep = ref.indexOf(':');
+            const res = await api('POST', '/api/memories/lineage', {
+                action: 'invalidate',
+                sourceKind: ref.slice(0, sep),
+                sourceId: ref.slice(sep + 1),
+                reason,
+            });
+            prettyPrint(res);
             return;
         }
 
@@ -8481,6 +8573,10 @@ Without --squad: the squad for this folder, or the only one.`;
   read [--since N] [--mentions]
   wait [--since N] [--all] [--timeout SECONDS]
   status
+  node <id> [--title "…"] [--type T] [--status S] [--depends-on A,B] [--derived-from A] [--contradicts A] [--supersedes A] [--verifies A]
+            [--expect "…"] [--actual "…"] [--summary "…"] [--evidence REF …] [--agent A] [--rev N]
+  graph [--since-rev N] [--mermaid] [--json]
+  evidence <nodeId>
   title "<title>"
   plan '<json {goal, tasks, threads}>'
   model <name> <model>
@@ -8572,6 +8668,58 @@ Without --squad: the squad for this folder, or the only one.`;
             console.log((await call('GET', `/api/herdr/swarm/status?${q({})}`)).text);
             return;
         }
+        if (sub === 'node') {
+            const id = rest.shift();
+            if (!id) {
+                console.error('Usage: alma swarm node <id> [--title "..."] [--type T] [--status S] [--depends-on A,B] [--expect "..."] [--actual "..."] [--evidence REF ...]');
+                process.exit(1);
+            }
+            const csv = v => (v ? String(v).split(',').map(x => x.trim()).filter(Boolean) : undefined);
+            const revStr = flag('--rev');
+            const body = {
+                id,
+                title: flag('--title'),
+                type: flag('--type'),
+                status: flag('--status'),
+                agentId: flag('--agent'),
+                expect: flag('--expect'),
+                actual: flag('--actual'),
+                summary: flag('--summary'),
+                dependsOn: csv(flag('--depends-on')),
+                derivedFrom: csv(flag('--derived-from')),
+                contradicts: csv(flag('--contradicts')),
+                supersedes: csv(flag('--supersedes')),
+                verifies: csv(flag('--verifies')),
+                evidence: flags('--evidence'),
+                expectedRevision: revStr !== undefined ? Number(revStr) : undefined,
+            };
+            if (!body.evidence.length) delete body.evidence;
+            for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
+            const o = await call('POST', '/api/herdr/swarm/node', body);
+            console.log(`✅ Node ${o.node.id} (${o.node.status}, rev ${o.revision})`);
+            if (o.reverifyNodes?.length) console.log(`⚠️ Needs re-verification: ${o.reverifyNodes.join(', ')}`);
+            return;
+        }
+        if (sub === 'graph') {
+            const sinceRev = flag('--since-rev');
+            const asMermaid = has('--mermaid');
+            const asJson = has('--json');
+            const o = await call('GET', `/api/herdr/swarm/graph?${q({ sinceRev })}`);
+            if (asJson) prettyPrint(o);
+            else if (asMermaid) console.log(o.mermaid || '');
+            else console.log(o.context || o.mermaid || '(empty task graph)');
+            return;
+        }
+        if (sub === 'evidence') {
+            const nodeId = rest[0];
+            if (!nodeId) {
+                console.error('Usage: alma swarm evidence <nodeId>');
+                process.exit(1);
+            }
+            const o = await call('GET', `/api/herdr/swarm/evidence?${q({ node: nodeId })}`);
+            prettyPrint(o);
+            return;
+        }
         if (sub === 'title') {
             const o = await call('POST', '/api/herdr/swarm/title', { title: text() });
             console.log(`✅ Swarm "${o.title}"`);
@@ -8605,6 +8753,104 @@ Without --squad: the squad for this folder, or the only one.`;
             const members = flags('--member');
             const o = await call('POST', '/api/herdr/swarm/channel', { op, name: rest[0], member: members[0], members });
             for (const c of o.channels) console.log(`#${c.name}${c.archived ? ' (archived)' : ''}${o.yours.includes(c.name) ? ' ✓' : ''}`);
+            return;
+        }
+        console.error(usage);
+        process.exit(1);
+    }
+
+    if (cmd === 'graph') {
+        const sub = args[1] || 'show';
+        const rest = args.slice(2);
+        const popFlag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return undefined;
+            const v = rest[i + 1];
+            rest.splice(i, 2);
+            return v;
+        };
+        const popFlags = name => {
+            const out = [];
+            for (let v = popFlag(name); v !== undefined; v = popFlag(name)) out.push(v);
+            return out;
+        };
+        const hasFlag = name => {
+            const i = rest.indexOf(name);
+            if (i < 0) return false;
+            rest.splice(i, 1);
+            return true;
+        };
+        const usage = `Usage: alma graph <command>
+  show [--graph <id> | --project <id>] [--since-rev N] [--mermaid] [--json]
+  node <nodeId> [--graph <id> | --project <id>] [--title "..."] [--type T] [--status S]
+       [--depends-on A,B] [--derived-from A] [--contradicts A] [--supersedes A] [--verifies A]
+       [--expect "..."] [--actual "..."] [--summary "..."] [--evidence REF ...] [--agent A] [--rev N]
+  evidence <nodeId> [--graph <id> | --project <id>]`;
+        const csv = v => (v ? String(v).split(',').map(x => x.trim()).filter(Boolean) : undefined);
+        const graphId = popFlag('--graph');
+        const projectId = popFlag('--project');
+        const resolvedGraphId = graphId || (projectId ? `proj_${projectId}` : '');
+        if (sub === 'show' || sub === 'get') {
+            const sinceRev = popFlag('--since-rev');
+            const asMermaid = hasFlag('--mermaid');
+            const asJson = hasFlag('--json');
+            const params = new URLSearchParams();
+            if (graphId) params.set('graphId', graphId);
+            if (projectId) params.set('projectId', projectId);
+            if (sinceRev) params.set('sinceRev', sinceRev);
+            if (!graphId && !projectId) {
+                console.error(usage);
+                process.exit(1);
+            }
+            const o = await api('GET', `/api/task-graph?${params.toString()}`);
+            if (asJson) prettyPrint(o);
+            else if (asMermaid) console.log(o.mermaid || '');
+            else console.log(o.context || o.mermaid || '(empty task graph)');
+            return;
+        }
+        if (sub === 'node') {
+            const id = rest.shift();
+            if (!id || !resolvedGraphId) {
+                console.error(usage);
+                process.exit(1);
+            }
+            const revStr = popFlag('--rev');
+            const body = {
+                graphId: resolvedGraphId,
+                id,
+                projectId: projectId || undefined,
+                title: popFlag('--title'),
+                type: popFlag('--type'),
+                status: popFlag('--status'),
+                agentId: popFlag('--agent'),
+                expect: popFlag('--expect'),
+                actual: popFlag('--actual'),
+                summary: popFlag('--summary'),
+                dependsOn: csv(popFlag('--depends-on')),
+                derivedFrom: csv(popFlag('--derived-from')),
+                contradicts: csv(popFlag('--contradicts')),
+                supersedes: csv(popFlag('--supersedes')),
+                verifies: csv(popFlag('--verifies')),
+                evidence: popFlags('--evidence'),
+                expectedRevision: revStr !== undefined ? Number(revStr) : undefined,
+            };
+            if (!body.evidence.length) delete body.evidence;
+            for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
+            const o = await api('POST', '/api/task-graph/node', body);
+            console.log(`✅ Node ${o.node.id} (${o.node.status}, rev ${o.revision})`);
+            if (o.reverifyNodes?.length) console.log(`⚠️ Needs re-verification: ${o.reverifyNodes.join(', ')}`);
+            if (o.invalidatedMemoryIds?.length) console.log(`⚠️ Invalidated memories: ${o.invalidatedMemoryIds.join(', ')}`);
+            return;
+        }
+        if (sub === 'evidence') {
+            const nodeId = rest[0];
+            if (!nodeId || !resolvedGraphId) {
+                console.error(usage);
+                process.exit(1);
+            }
+            const params = new URLSearchParams({ graphId: resolvedGraphId, nodeId });
+            const o = await api('GET', `/api/task-graph/evidence?${params.toString()}`);
+            prettyPrint(o);
             return;
         }
         console.error(usage);

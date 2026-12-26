@@ -144,6 +144,12 @@ type searchOpts struct {
 	skipActivity bool
 	// onlyActivity keeps to it (activityBeside).
 	onlyActivity bool
+	// P0 hard isolation & P2 lineage controls (scope.go).
+	scopeFilter        string
+	isolationMode      string // soft | strict | project_only
+	strictProject      bool
+	includeCandidates  bool
+	includeInvalidated bool
 }
 
 // memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
@@ -201,6 +207,21 @@ func parseSearchOpts(in *jsonx.Object) (o searchOpts, ok bool) {
 		if jsonx.Truthy(v) {
 			return o, false
 		}
+	}
+	if s, ok := in.Val("scope").(string); ok && strings.TrimSpace(s) != "" {
+		o.scopeFilter = strings.TrimSpace(s)
+	}
+	if m, ok := in.Val("isolationMode").(string); ok && strings.TrimSpace(m) != "" {
+		o.isolationMode = normalizeIsolationMode(m)
+	}
+	if b, ok := in.Val("strictProject").(bool); ok {
+		o.strictProject = b
+	}
+	if b, ok := in.Val("includeCandidates").(bool); ok {
+		o.includeCandidates = b
+	}
+	if b, ok := in.Val("includeInvalidated").(bool); ok {
+		o.includeInvalidated = b
 	}
 	return o, true
 }
@@ -276,11 +297,10 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		return nil, &errDimMismatch{stored: len(stored) / 4, query: len(vec)}
 	}
 	fetch := o.limit
-	narrowed := o.botScoped || o.byProject()
+	narrowed := memoryNeedsExpandedFetch(tx, o)
 	if narrowed && fetch > 0 {
-		// Other agents' memories are dropped below, or other projects'
-		// ranked down: look further.
-		fetch *= 4
+		// Apply the user limit only after scope filtering and project ranking.
+		fetch = math.MaxInt64
 	}
 	// As many more as could be left out, so the rest still fill the limit.
 	want := fetch
@@ -301,7 +321,7 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		if err != nil {
 			return nil, err
 		}
-		if fetch > 0 {
+		if fetch > 0 && !narrowed {
 			fetch += int64(len(left))
 		}
 		if len(left) > 0 {
@@ -358,18 +378,14 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 		return []any{}, nil
 	}
 	var ranker *projectRanker
-	if o.byProject() {
-		ranker = &projectRanker{q: tx, byThrd: map[string]memProject{}, current: o.project}
-	}
+	ranker = &projectRanker{q: tx, byThrd: map[string]memProject{}, current: o.project}
 	scores := make(map[string]float64, len(hits))
-	marks := make([]string, len(hits))
-	args := make([]any, len(hits))
+	ids := make([]any, len(hits))
 	for i, h := range hits {
 		scores[h.id] = h.score
-		marks[i] = "?"
-		args[i] = h.id
+		ids[i] = h.id
 	}
-	all, err := memoriesTable.All(tx, `WHERE "memories"."id" IN (`+strings.Join(marks, ", ")+`)`, args...)
+	all, err := memoriesTable.All(tx, `WHERE "memories"."id" IN (SELECT value FROM json_each(?))`, jsonx.MarshalString(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -413,9 +429,9 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 		var p memProject
 		if ranker != nil {
 			p = ranker.of(m)
-			if o.onlyProject != "" && p.id != o.onlyProject && !strings.EqualFold(p.name, o.onlyProject) {
-				continue
-			}
+		}
+		if !isMemoryObjectAllowed(m, p, o) {
+			continue
 		}
 		out := m.Clone()
 		score := scores[m.Val("id").(string)]
@@ -424,7 +440,11 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 			out.Set("projectName", p.name)
 			out.Set("projectSame", p.id == o.project.id)
 			out.Set("currentProject", o.project.name)
-			ranks[out] = score + ranker.adjust(p)
+			if o.isolationMode == "" || o.isolationMode == "soft" {
+				if !o.strictProject {
+					ranks[out] = score + ranker.adjust(p)
+				}
+			}
 		}
 		results = append(results, out)
 	}
@@ -510,6 +530,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 	// --project keeps to one project.
 	if t, isStr := in.Val("contextThreadId").(string); isStr && t != "" {
 		opts.project, _ = threadProject(db, t) // none on an error: ranked as before
+	}
+	if opts.isolationMode == "" {
+		opts.isolationMode = workspaceIsolationMode(db, opts.project.id)
 	}
 	if p, isStr := in.Val("projectId").(string); isStr {
 		opts.onlyProject = strings.TrimSpace(p)

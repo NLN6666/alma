@@ -128,6 +128,18 @@ export function buildSynthesisMetadata(cluster: Memory[], representative: Memory
         if ((meta.accessCount ?? 0) > maxAccess) maxAccess = meta.accessCount ?? 0;
     }
     return {
+        scope: repMeta.scope,
+        projectId: repMeta.projectId,
+        projectName: repMeta.projectName,
+        agentId: repMeta.agentId,
+        visibility: repMeta.visibility,
+        allowPromotion: repMeta.allowPromotion,
+        lineageStatus: repMeta.lineageStatus,
+        supersededBy: repMeta.supersededBy,
+        invalidatedBy: repMeta.invalidatedBy,
+        invalidatedAt: repMeta.invalidatedAt,
+        invalidationReason: repMeta.invalidationReason,
+        verifiedBy: repMeta.verifiedBy,
         source: 'auto',
         durability,
         tags: [...tagSet],

@@ -243,11 +243,34 @@ func (s *Service) retrieveMCP(ctx context.Context, db *sql.DB, req retrieveReque
 	toolName := ""
 	if tool != nil {
 		toolName, _ = tool.Val("name").(string)
+		proj, _ := threadProject(db, req.ThreadID)
+		isoMode := workspaceIsolationMode(db, proj.id)
+		pk, perr := mcpMemoryArgKey(tool, []string{"project_id", "projectId", "namespace"}, "")
+		if perr != nil {
+			return none, errDefer
+		}
+		// P0 confidential project guard: never pull unscoped external MCP
+		// memories into a project_only context.
+		if isoMode == "project_only" && proj.id != "" && pk == "" {
+			log.Printf("[Memory] Skipping MCP server %s in project_only mode: tool %s has no project filter", server, toolName)
+			progress("ready", "No memories found", []Memory{})
+			return none, nil
+		}
 		qk, err := mcpMemoryArgKey(tool, []string{"query", "q", "text", "search"}, "query")
 		if err != nil {
 			return none, errDefer
 		}
 		args = obj(qk, req.Message)
+		if pk != "" && proj.id != "" {
+			args.Set(pk, proj.id)
+		}
+		if s.ThreadBot != nil && req.ThreadID != "" {
+			if botID, _ := s.ThreadBot(ctx, req.ThreadID); botID != "" {
+				if ak, aerr := mcpMemoryArgKey(tool, []string{"agent_id", "agentId", "bot_id", "botId"}, ""); aerr == nil && ak != "" {
+					args.Set(ak, botID)
+				}
+			}
+		}
 		lk, err := mcpMemoryArgKey(tool, []string{"limit", "max_results", "maxResults", "top_k", "topK", "count"}, "")
 		if err != nil {
 			return none, errDefer

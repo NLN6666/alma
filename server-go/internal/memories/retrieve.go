@@ -310,6 +310,7 @@ func (s *Service) turnSearchOpts(ctx context.Context, db *sql.DB, req retrieveRe
 	if opts.project, err = threadProject(db, req.ThreadID); err != nil {
 		opts.project = memProject{} // ranked as before, not a failed turn
 	}
+	opts.isolationMode = workspaceIsolationMode(db, opts.project.id)
 	if s.ThreadBot != nil {
 		opts.botScoped = true
 		if req.ThreadID != "" {

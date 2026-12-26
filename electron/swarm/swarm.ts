@@ -18,6 +18,19 @@ import { execFile } from 'child_process';
 import type { BoardHerdrHost } from '../herdr';
 import { probeCodexNoDaemon } from '../herdr/codex-no-daemon';
 import {
+    formatTaskGraphContext,
+    renderTaskGraphMermaid,
+    VALID_EDGE_RELATIONS,
+    VALID_NODE_STATUSES,
+    VALID_NODE_TYPES,
+    type TaskEdgeRelation,
+    type TaskEvidenceRef,
+    type TaskGraphEdge,
+    type TaskGraphNode,
+    type TaskNodeStatus,
+    type TaskNodeType,
+} from '../../shared/lib/taskGraphMermaid';
+import {
     COORDINATOR,
     MAIN,
     MONITOR,
@@ -80,11 +93,18 @@ interface SnapPane {
     terminal_title_stripped?: string | null;
 }
 
+export interface SwarmGraphData {
+    revision: number;
+    nodes: TaskGraphNode[];
+    edges: TaskGraphEdge[];
+}
+
 export interface SwarmServiceOptions {
     dir: string;
     herdr: () => BoardHerdrHost | null;
     changed?: (id: string) => void;
     now?: () => number;
+    onGraphSync?: (swarm: SwarmState, graph: SwarmGraphData) => void;
 }
 
 const AGENTS = ['claude', 'codex', 'pi'];
@@ -116,6 +136,7 @@ export class SwarmService {
     private swarms = new Map<string, SwarmState>();
     private posts = new Map<string, Post[]>();
     private plans = new Map<string, SwarmPlan>();
+    private graphs = new Map<string, SwarmGraphData>();
     private live = new Map<string, Live>();
     private tick: NodeJS.Timeout | null = null;
     private leave: (() => void) | null = null;
@@ -170,6 +191,14 @@ export class SwarmService {
                     this.plans.set(s.id, JSON.parse(fs.readFileSync(path.join(this.dirOf(id), 'plan.json'), 'utf8')) as SwarmPlan);
                 } catch {
                     // no plan
+                }
+                try {
+                    const g = JSON.parse(fs.readFileSync(path.join(this.dirOf(id), 'graph.json'), 'utf8')) as SwarmGraphData;
+                    if (g && Array.isArray(g.nodes)) {
+                        this.graphs.set(s.id, { revision: Number(g.revision) || 0, nodes: g.nodes, edges: Array.isArray(g.edges) ? g.edges : [] });
+                    }
+                } catch {
+                    // no graph
                 }
             } catch (err) {
                 console.warn('[swarm] load', id, err instanceof Error ? err.message : err);
@@ -414,16 +443,26 @@ export class SwarmService {
         // Keep a wake readable: the newest posts, and say how many more there were.
         const shown = todo.slice(-8);
         let text = wakeText(m, shown, s.title);
+        const graph = this.graphs.get(s.id);
+        if (graph && graph.nodes.length > 0 && graph.revision > (m.lastGraphRev ?? 0)) {
+            const gctx = formatTaskGraphContext(
+                { graphId: s.id, swarmId: s.id, revision: graph.revision, nodes: graph.nodes, edges: graph.edges },
+                { sinceRevision: m.lastGraphRev ?? 0, cliPrefix: 'alma swarm' }
+            );
+            if (gctx) text += `\n\n${gctx}`;
+        }
         if (todo.length > shown.length) text += `\n(${todo.length - shown.length} earlier posts for you: \`alma swarm read --since ${todo[0].seq - 1}\`)`;
-        const before = { lastReadSeq: m.lastReadSeq, wokeAt: m.wokeAt };
+        const before = { lastReadSeq: m.lastReadSeq, wokeAt: m.wokeAt, lastGraphRev: m.lastGraphRev };
         m.lastReadSeq = Math.max(m.lastReadSeq, last);
         m.wokeAt = last;
+        if (graph) m.lastGraphRev = graph.revision;
         this.save(s);
         this.prompt(s, m, text, () => {
             // Not delivered (busy, waiting on the user): hand it again on a later sweep.
             if (m.wokeAt !== last) return;
             m.lastReadSeq = before.lastReadSeq;
             m.wokeAt = before.wokeAt;
+            m.lastGraphRev = before.lastGraphRev;
             this.save(s);
         });
     }
@@ -646,6 +685,15 @@ export class SwarmService {
                         ? `\n\nYou work in your own ${workspace === 'share' ? 'git worktree' : 'clone'} of the repository, ${m.workdir} (branch swarm/${m.name}). Commit your change there; @${adder.name} lands it.`
                         : '';
                     intro = workerPrompt(s, m, briefPost.seq, own + where, adder.name);
+                    const g = this.graphs.get(s.id);
+                    if (g && g.nodes.length > 0) {
+                        const gctx = formatTaskGraphContext(
+                            { graphId: s.id, swarmId: s.id, revision: g.revision, nodes: g.nodes, edges: g.edges },
+                            { cliPrefix: 'alma swarm' }
+                        );
+                        if (gctx) intro += `\n\n${gctx}`;
+                        m.lastGraphRev = g.revision;
+                    }
                     const args = memberArgs(agent, model, agent === 'codex' ? await probeCodexNoDaemon() : false);
                     const r = await host.start({
                         text: intro,
@@ -918,6 +966,178 @@ export class SwarmService {
         this.save(s);
     }
 
+    private writeGraph(s: SwarmState, g: SwarmGraphData): void {
+        this.graphs.set(s.id, g);
+        const dir = this.dirOf(s.id);
+        fs.mkdirSync(dir, { recursive: true });
+        const tmp = path.join(dir, `graph.json.${process.pid}.tmp`);
+        fs.writeFileSync(tmp, JSON.stringify(g, null, 2));
+        fs.renameSync(tmp, path.join(dir, 'graph.json'));
+        try {
+            this.options.onGraphSync?.(s, g);
+        } catch (err) {
+            console.warn('[swarm] graph sync', s.id, err instanceof Error ? err.message : err);
+        }
+        this.save(s);
+    }
+
+    private parseSwarmEvidence(raw: unknown): TaskEvidenceRef[] {
+        if (!Array.isArray(raw)) return [];
+        const out: TaskEvidenceRef[] = [];
+        raw.forEach((item, idx) => {
+            if (typeof item === 'string' && item.trim()) {
+                const ref = item.trim();
+                out.push({ id: `ev-${idx + 1}`, kind: ref.startsWith('#') ? 'post' : 'report', ref });
+            } else if (item && typeof item === 'object') {
+                const o = item as Record<string, unknown>;
+                const ref = typeof o.ref === 'string' ? o.ref.trim() : '';
+                if (!ref) return;
+                out.push({
+                    id: typeof o.id === 'string' && o.id.trim() ? o.id.trim() : `ev-${idx + 1}`,
+                    kind: typeof o.kind === 'string' ? (o.kind as TaskEvidenceRef['kind']) : undefined,
+                    ref,
+                    ...(typeof o.note === 'string' && o.note.trim() ? { note: o.note.trim() } : {}),
+                });
+            }
+        });
+        return out;
+    }
+
+    graph(q: Record<string, unknown>): Record<string, unknown> {
+        let s: SwarmState | undefined;
+        if (typeof q.id === 'string' && q.id) s = this.swarms.get(q.id);
+        else if (typeof q.pane === 'string' && q.pane) s = this.memberOf(q.pane)?.s;
+        if (!s) throw new SwarmError(404, 'not_found', 'no swarm found');
+        const g = this.graphs.get(s.id) ?? { revision: 0, nodes: [], edges: [] };
+        const sinceRaw = typeof q.sinceRev === 'string' || typeof q.sinceRev === 'number' ? Number(q.sinceRev) : undefined;
+        const since = sinceRaw !== undefined && Number.isFinite(sinceRaw) ? sinceRaw : undefined;
+        const changedNodes = since !== undefined ? g.nodes.filter(n => n.revision > since) : g.nodes;
+        const snap = { graphId: s.id, swarmId: s.id, revision: g.revision, nodes: g.nodes, edges: g.edges, changedNodes };
+        return {
+            swarm: s.id,
+            revision: g.revision,
+            nodes: g.nodes,
+            changedNodes,
+            edges: g.edges,
+            mermaid: renderTaskGraphMermaid(g.nodes, g.edges),
+            context: formatTaskGraphContext(snap, { sinceRevision: since, cliPrefix: 'alma swarm' }),
+        };
+    }
+
+    upsertNode(body: Record<string, unknown>): Record<string, unknown> {
+        const { s, by } = this.actor(body);
+        const id = String(body.id ?? '').trim();
+        if (!id) throw new SwarmError(400, 'bad_node', 'node id is required');
+        const type = typeof body.type === 'string' && body.type ? body.type : undefined;
+        const status = typeof body.status === 'string' && body.status ? body.status : undefined;
+        if (type && !VALID_NODE_TYPES.has(type)) throw new SwarmError(400, 'bad_type', `invalid node type: ${type}`);
+        if (status && !VALID_NODE_STATUSES.has(status)) throw new SwarmError(400, 'bad_status', `invalid node status: ${status}`);
+
+        const prevG = this.graphs.get(s.id) ?? { revision: 0, nodes: [], edges: [] };
+        const nodes = [...prevG.nodes];
+        let edges = [...prevG.edges];
+        const idx = nodes.findIndex(n => n.id === id);
+        const prev = idx >= 0 ? nodes[idx] : null;
+        const expected = body.expectedRevision !== undefined ? Number(body.expectedRevision) : undefined;
+        if (expected !== undefined && Number.isFinite(expected) && prev && prev.revision !== expected) {
+            throw new SwarmError(409, 'revision_conflict', `node ${id} is at revision ${prev.revision}, expected ${expected}`);
+        }
+        const now = new Date(this.now()).toISOString();
+        const rev = prevG.revision + 1;
+        const node: TaskGraphNode = {
+            graphId: s.id,
+            id,
+            scope: 'swarm',
+            swarmId: s.id,
+            agentId: typeof body.agentId === 'string' && body.agentId.trim() ? body.agentId.trim() : (prev?.agentId ?? by),
+            type: (type as TaskNodeType) ?? prev?.type ?? 'task',
+            title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : (prev?.title ?? id),
+            status: (status as TaskNodeStatus) ?? prev?.status ?? 'pending',
+            expect: body.expect !== undefined ? (typeof body.expect === 'string' ? body.expect : null) : (prev?.expect ?? null),
+            actual: body.actual !== undefined ? (typeof body.actual === 'string' ? body.actual : null) : (prev?.actual ?? null),
+            summary: body.summary !== undefined ? (typeof body.summary === 'string' ? body.summary : null) : (prev?.summary ?? null),
+            evidence: body.evidence !== undefined ? this.parseSwarmEvidence(body.evidence) : (prev?.evidence ?? []),
+            revision: rev,
+            allowPromotion: body.allowPromotion !== undefined ? Boolean(body.allowPromotion) : (prev?.allowPromotion ?? false),
+            needsReverify: body.needsReverify !== undefined ? Boolean(body.needsReverify) : (prev?.needsReverify ?? false),
+            updatedBy: by,
+            createdAt: prev?.createdAt ?? now,
+            updatedAt: now,
+        };
+        if (idx >= 0) nodes[idx] = node;
+        else nodes.push(node);
+
+        const replace = (rel: TaskEdgeRelation, list: unknown) => {
+            if (!Array.isArray(list)) return;
+            edges = edges.filter(e => !(e.fromNodeId === id && e.relation === rel));
+            for (const raw of list) {
+                const target = String(raw ?? '').trim();
+                if (target && target !== id) {
+                    edges.push({ graphId: s.id, fromNodeId: id, toNodeId: target, relation: rel, createdAt: now });
+                }
+            }
+        };
+        replace('depends_on', body.dependsOn);
+        replace('derived_from', body.derivedFrom);
+        replace('contradicts', body.contradicts);
+        replace('supersedes', body.supersedes);
+        replace('verifies', body.verifies);
+
+        const reverifyNodes: string[] = [];
+        if (node.status === 'rejected' || node.status === 'invalidated') {
+            const seen = new Set<string>([id]);
+            const queue = [id];
+            while (queue.length > 0) {
+                const cur = queue.shift()!;
+                for (const e of edges) {
+                    if (e.toNodeId === cur && (e.relation === 'depends_on' || e.relation === 'derived_from') && !seen.has(e.fromNodeId)) {
+                        seen.add(e.fromNodeId);
+                        queue.push(e.fromNodeId);
+                        const dn = nodes.find(x => x.id === e.fromNodeId);
+                        if (dn && (dn.status === 'done' || dn.status === 'in_progress')) {
+                            dn.needsReverify = true;
+                            dn.revision = rev;
+                            dn.updatedAt = now;
+                            reverifyNodes.push(dn.id);
+                        }
+                    }
+                }
+            }
+        }
+        const nextG: SwarmGraphData = { revision: rev, nodes, edges };
+        this.writeGraph(s, nextG);
+        return {
+            swarm: s.id,
+            node,
+            revision: rev,
+            reverifyNodes,
+            mermaid: renderTaskGraphMermaid(nodes, edges),
+        };
+    }
+
+    evidence(q: Record<string, unknown>): Record<string, unknown> {
+        let s: SwarmState | undefined;
+        if (typeof q.id === 'string' && q.id) s = this.swarms.get(q.id);
+        else if (typeof q.pane === 'string' && q.pane) s = this.memberOf(q.pane)?.s;
+        if (!s) throw new SwarmError(404, 'not_found', 'no swarm found');
+        const nodeId = String(q.node ?? '').trim();
+        if (!nodeId) throw new SwarmError(400, 'bad_node', 'node is required');
+        const g = this.graphs.get(s.id);
+        const node = g?.nodes.find(n => n.id === nodeId);
+        if (!node) throw new SwarmError(404, 'node_not_found', `no node ${nodeId} in swarm ${s.id}`);
+        const posts = this.posts.get(s.id) ?? [];
+        const resolvedEvidence = node.evidence.map(ev => {
+            const m = /^#(\d+)$/.exec(ev.ref);
+            if (m) {
+                const seq = Number(m[1]);
+                const post = posts.find(p => p.seq === seq);
+                if (post) return { ...ev, kind: 'post', exists: true, excerpt: postLine(post, 1500) };
+            }
+            return { ...ev };
+        });
+        return { swarm: s.id, node, resolvedEvidence };
+    }
+
     channel(body: Record<string, unknown>): { channels: Channel[]; yours: string[] } {
         const { s, by } = this.actor(body);
         const op = String(body.op ?? 'list');
@@ -1039,7 +1259,9 @@ export class SwarmService {
         const panes = this.panes();
         const states = this.states(s, panes);
         const posts = this.posts.get(s.id) ?? [];
-        const etag = `${s.updatedAt}|${posts.at(-1)?.seq ?? 0}|${Object.entries(states)
+        const g = this.graphs.get(s.id);
+        const gTag = g && g.revision > 0 ? `|g${g.revision}` : '';
+        const etag = `${s.updatedAt}|${posts.at(-1)?.seq ?? 0}${gTag}|${Object.entries(states)
             .map(([k, v]) => `${k}:${v}:${panes?.get(s!.members[k].paneId)?.turn_title ?? ''}`)
             .join(',')}`;
         if (q.etag === etag) return { unchanged: true, etag };
@@ -1089,6 +1311,7 @@ export class SwarmService {
             edges: edges(posts),
             channels: s.channels,
             plan: this.plans.get(s.id) ?? null,
+            graph: g && g.nodes.length > 0 ? { revision: g.revision, nodes: g.nodes, edges: g.edges, mermaid: renderTaskGraphMermaid(g.nodes, g.edges) } : null,
         };
     }
 }

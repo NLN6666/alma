@@ -749,6 +749,18 @@ func TestRoutes(t *testing.T) {
 	if code, out = do("GET", "/api/herdr/swarm/read?pane=w1:p2&since=0", ""); code != 200 || !strings.Contains(out["text"].(string), "@parser b") {
 		t.Fatal(code, out)
 	}
+	if code, out = do("POST", "/api/herdr/swarm/node", `{"pane":"w1:p1","id":"N03","title":"Reranker","type":"experiment","status":"rejected","actual":"worse recall","evidence":["#1"]}`); code != 200 || out["revision"] != float64(1) {
+		t.Fatal(code, out)
+	}
+	if code, out = do("GET", "/api/herdr/swarm/graph?pane=w1:p1", ""); code != 200 || !strings.Contains(out["mermaid"].(string), "N03") {
+		t.Fatal(code, out)
+	}
+	if code, out = do("GET", "/api/herdr/swarm/evidence?pane=w1:p1&node=N03", ""); code != 200 || len(out["resolvedEvidence"].([]any)) != 1 {
+		t.Fatal(code, out)
+	}
+	if code, out = do("GET", "/api/herdr/swarm?pane=w1:p1", ""); code != 200 || out["graph"] == nil || !strings.Contains(out["etag"].(string), "|g1|") {
+		t.Fatal(code, out)
+	}
 	if code, _ = do("POST", "/api/herdr/swarm/end", `{"pane":"w1:p1"}`); code != 200 {
 		t.Fatal(code)
 	}

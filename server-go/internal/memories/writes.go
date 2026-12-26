@@ -202,7 +202,19 @@ func insertMemory(tx *sql.Tx, content string, emb *nodebridge.MemoryEmbedding, o
 	}
 	id := generateID()
 	now := dbrow.Now()
-	meta := string(jsonx.Marshal(buildMetadata(o.metadata)))
+	builtMeta := buildMetadata(o.metadata)
+	if o.threadID != "" && metaStr(builtMeta, "projectId") == "" {
+		if p, err := threadProject(tx, o.threadID); err == nil && p.id != "" {
+			builtMeta.Set("projectId", p.id)
+			if p.name != "" {
+				builtMeta.Set("projectName", p.name)
+			}
+		}
+	}
+	if aid := normalizeAgentID(metaStr(builtMeta, "botId"), metaStr(builtMeta, "agentId")); aid != "" && metaStr(builtMeta, "agentId") == "" {
+		builtMeta.Set("agentId", aid)
+	}
+	meta := string(jsonx.Marshal(builtMeta))
 	if emb != nil {
 		if err := ensureVectorTableDimensions(tx, emb.Dims); err != nil {
 			return nil, err
@@ -313,9 +325,34 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	var row *jsonx.Object
+	lineageVal, _ := in.Get("lineage")
 	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
 		row, err = insertMemory(tx, content, emb, addOpts{threadID: threadID, messageID: messageID, metadata: meta})
-		return err
+		if err != nil || row == nil {
+			return err
+		}
+		if items, ok := lineageVal.([]any); ok && len(items) > 0 {
+			memID, _ := row.Val("id").(string)
+			rm, _ := jsonx.AsObject(row.Val("metadata"))
+			projID := metaStr(rm, "projectId")
+			for _, it := range items {
+				eo, ok := jsonx.AsObject(it)
+				if !ok || eo == nil {
+					continue
+				}
+				sk, _ := eo.Val("sourceKind").(string)
+				sid, _ := eo.Val("sourceId").(string)
+				rel, _ := eo.Val("relation").(string)
+				note, _ := eo.Val("note").(string)
+				if rel == "" {
+					rel = "derived_from"
+				}
+				if _, lerr := addLineageEdgeTx(ctx, tx, memID, sk, sid, rel, projID, note); lerr != nil {
+					return lerr
+				}
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}

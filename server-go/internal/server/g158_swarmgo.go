@@ -10,6 +10,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/swarm"
+	"github.com/yetone/alma/server-go/internal/taskgraph"
 )
 
 const (
@@ -48,6 +50,89 @@ func (s *Server) swarmGoRegister(r *router.Registry) {
 			data.Set("swarmId", id)
 			if err := s.Threads.Broadcast(context.Background(), "swarm_changed", data, nil); err != nil {
 				log.Printf("[swarm] broadcast %v", err)
+			}
+		},
+		OnGraphSync: func(st *swarm.State, rev int, nodes []taskgraph.Node, edges []taskgraph.Edge) {
+			db := s.DB()
+			if db == nil {
+				return
+			}
+			ctx := context.Background()
+			if err := taskgraph.EnsureTables(ctx, db); err != nil {
+				log.Printf("[swarm] graph sync ensure: %v", err)
+				return
+			}
+			var projID any
+			if st.WorkspaceID != "" && st.WorkspaceID != "default" {
+				projID = st.WorkspaceID
+			}
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				log.Printf("[swarm] graph sync tx: %v", err)
+				return
+			}
+			defer tx.Rollback() //nolint:errcheck
+			_, _ = tx.ExecContext(ctx, `
+				INSERT INTO task_graph_meta (graph_id, scope, project_id, swarm_id, revision, updated_at)
+				VALUES (?, 'swarm', ?, ?, ?, ?)
+				ON CONFLICT(graph_id) DO UPDATE SET project_id = COALESCE(excluded.project_id, project_id), revision = excluded.revision, updated_at = excluded.updated_at`,
+				st.ID, projID, st.ID, rev, st.UpdatedAt)
+			for _, n := range nodes {
+				evBytes, _ := json.Marshal(n.Evidence)
+				allow, revFlag := 0, 0
+				if n.AllowPromotion {
+					allow = 1
+				}
+				if n.NeedsReverify {
+					revFlag = 1
+				}
+				_, _ = tx.ExecContext(ctx, `
+					INSERT INTO task_graph_nodes (
+						graph_id, id, scope, project_id, swarm_id, thread_id, agent_id,
+						type, title, status, expect_text, actual_text, summary_text,
+						evidence_json, revision, allow_promotion, needs_reverify, updated_by,
+						created_at, updated_at
+					) VALUES (?, ?, 'swarm', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT(graph_id, id) DO UPDATE SET
+						project_id = excluded.project_id,
+						agent_id = excluded.agent_id,
+						type = excluded.type,
+						title = excluded.title,
+						status = excluded.status,
+						expect_text = excluded.expect_text,
+						actual_text = excluded.actual_text,
+						summary_text = excluded.summary_text,
+						evidence_json = excluded.evidence_json,
+						revision = excluded.revision,
+						allow_promotion = excluded.allow_promotion,
+						needs_reverify = excluded.needs_reverify,
+						updated_by = excluded.updated_by,
+						updated_at = excluded.updated_at`,
+					st.ID, n.ID, projID, st.ID, n.ThreadID, n.AgentID,
+					n.Type, n.Title, n.Status, n.Expect, n.Actual, n.Summary,
+					string(evBytes), n.Revision, allow, revFlag, n.UpdatedBy, n.CreatedAt, n.UpdatedAt)
+			}
+			_, _ = tx.ExecContext(ctx, `DELETE FROM task_graph_edges WHERE graph_id = ?`, st.ID)
+			for _, e := range edges {
+				_, _ = tx.ExecContext(ctx, `INSERT OR IGNORE INTO task_graph_edges (graph_id, from_node_id, to_node_id, relation, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+					st.ID, e.FromNodeID, e.ToNodeID, e.Relation, e.Note, e.CreatedAt)
+			}
+			if err := tx.Commit(); err != nil {
+				log.Printf("[swarm] graph sync commit: %v", err)
+				return
+			}
+			if s.memories != nil {
+				for _, n := range nodes {
+					if n.Status == "rejected" || n.Status == "invalidated" {
+						reason := "Swarm node " + n.ID + " " + n.Status
+						if n.Actual != nil && *n.Actual != "" {
+							reason = *n.Actual
+						} else if n.Summary != nil && *n.Summary != "" {
+							reason = *n.Summary
+						}
+						_, _ = s.memories.PropagateNodeInvalidation(ctx, st.ID, n.ID, reason)
+					}
+				}
 			}
 		},
 	})

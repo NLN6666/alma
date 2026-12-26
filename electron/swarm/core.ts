@@ -36,6 +36,8 @@ export interface Member {
     brief?: number;
     /** The newest post delivered to it (or written by it). */
     lastReadSeq: number;
+    /** The newest task-graph revision delivered to this member (delta wakes). */
+    lastGraphRev?: number;
     /** The seq it was last woken for: a turn that ends with no post since is nudged once. */
     wokeAt?: number;
     nudgedAt?: number;
