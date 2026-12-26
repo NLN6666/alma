@@ -49,9 +49,6 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
-			if runtime.GOOS == "windows" && mgBtn(c.Key("collab"), p, btnOpt{V: btnGhost, Label: "项目协作"}).Clicked() {
-				a.collab.shown = true
-			}
 		}
 		a.threadListView(c, p, collapsed)
 		if !collapsed {
@@ -72,6 +69,9 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // sbFooterPad is the footer with its mode's padding and top border (a
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
+	if runtime.GOOS == "windows" && sButton(c.Key("collab"), p, btnGhost, "项目协作", false).Clicked() {
+		a.collab.shown = true
+	}
 	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	if border != (ui.Color{}) {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(border)

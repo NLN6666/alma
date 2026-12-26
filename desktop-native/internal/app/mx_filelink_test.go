@@ -65,8 +65,8 @@ func TestMxDirLink(t *testing.T) {
 	if got := a.mxLocalDirLink(dir); got != dir {
 		t.Errorf("mxLocalDirLink(dir) = %q, want %q", got, dir)
 	}
-	if got := a.mxLocalDirLink("file://" + dir + "/"); got != dir+"/" {
-		t.Errorf("mxLocalDirLink(file URL) = %q, want %q", got, dir+"/")
+	if got := a.mxLocalDirLink(localTestFileURL(dir + "/")); got != filepath.ToSlash(dir)+"/" {
+		t.Errorf("mxLocalDirLink(file URL) = %q, want %q", got, filepath.ToSlash(dir)+"/")
 	}
 	if got := a.mxLocalDirLink(file); got != "" {
 		t.Errorf("a file is no folder link: %q", got)

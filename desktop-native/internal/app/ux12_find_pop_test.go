@@ -33,23 +33,26 @@ func findMarkPixels(img *image.RGBA, c ui.Color) int {
 	return n
 }
 
-// findMarkWidth is the width of the box around the pixels of img in the
-// color c: a mark drawn bigger is wider, though its scaled letters may
-// cover more of it.
+// Measure the longest solid run along the mark's padding. Other glyphs
+// elsewhere in the window can have individual pixels of the same colour.
 func findMarkWidth(img *image.RGBA, c ui.Color) int {
 	b := img.Bounds()
-	x0, x1 := b.Max.X, b.Min.X-1
+	width := 0
 	near := func(x, y uint8) bool { d := int(x) - int(y); return d >= -6 && d <= 6 }
 	for y := b.Min.Y; y < b.Max.Y; y++ {
+		run := 0
 		for x := b.Min.X; x < b.Max.X; x++ {
 			o := img.PixOffset(x, y)
 			p := img.Pix[o : o+4]
 			if near(p[0], c.R) && near(p[1], c.G) && near(p[2], c.B) {
-				x0, x1 = min(x0, x), max(x1, x)
+				run++
+				width = max(width, run)
+			} else {
+				run = 0
 			}
 		}
 	}
-	return max(0, x1-x0+1)
+	return width
 }
 
 func TestFindCurrentMatchPops(t *testing.T) {

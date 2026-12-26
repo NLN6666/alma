@@ -210,9 +210,9 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		"settings.bots.dm":                true,
 	}
 
-	defer i18n.SetLanguage("en")
+	// Restore after the nested settings harness's cleanup, not before it.
+	fxWithLang(t, "en")
 	enVals := map[string]string{}
-	i18n.SetLanguage("en")
 	for _, k := range keys {
 		if !i18n.Has(k) {
 			t.Errorf("missing English key %q", k)

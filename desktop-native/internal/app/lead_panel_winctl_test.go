@@ -15,8 +15,8 @@ import (
 // its X under the window's own close, so a click on it closed Alma and
 // the panel stayed. Its X ends before the window's Minimize.
 func TestLeadPanelCloseClearsWindowControls(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
 	gwmGOOS = "windows"
-	defer func() { gwmGOOS = "darwin" }()
 	if gwmHideWindowControls() {
 		t.Skip("window controls hidden here (ALMA_WINDOW_CONTROLS)")
 	}

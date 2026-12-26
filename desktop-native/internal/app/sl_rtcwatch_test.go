@@ -648,7 +648,22 @@ func TestSlWatchHiddenViewerParks(t *testing.T) {
 	c1.mu.Lock()
 	c1.answer = true
 	c1.mu.Unlock()
-	tick(slHiddenPark * 2)
+	// Refresh answers asynchronously. Don't advance the manual clock
+	// through its timeout while the answer is still waiting to run.
+	for left := 2 * slHiddenPark; left > 0; left -= slWatchTick {
+		tick(slWatchTick)
+		now := w.b.clock()
+		s.mu.Lock()
+		asked := s.w.askedAt.Equal(now)
+		s.mu.Unlock()
+		if asked {
+			slWaitFor(t, "the resumed capture's answer", func() bool {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return s.w.frameAt.Equal(now)
+			})
+		}
+	}
 	if w.ncaps() != 2 {
 		t.Fatalf("%d captures", w.ncaps())
 	}

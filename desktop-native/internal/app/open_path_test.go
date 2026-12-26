@@ -492,6 +492,11 @@ func TestOpenPathDeepLinkAndErrors(t *testing.T) {
 	}
 }
 
+func localTestFileURL(path string) string {
+	// A Windows drive belongs in the URL path (file:///C:/...), not the host.
+	return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}).String()
+}
+
 func TestOpenPathsFromArgs(t *testing.T) {
 	root := t.TempDir()
 	subDir := filepath.Join(root, "proj")
@@ -507,7 +512,7 @@ func TestOpenPathsFromArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fileURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(fileA)}).String()
+	fileURL := localTestFileURL(fileA)
 	args := []string{
 		"-psn_0_12345",
 		"--client-only",

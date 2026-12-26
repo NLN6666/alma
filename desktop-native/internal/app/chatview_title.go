@@ -176,6 +176,13 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 		// The title strip (tb_strip.go) has the breadcrumb and the meta at
 		// its ends; only Alma's Chat | Today stays in the middle.
 		if a.tdPersonal() {
+			// Even when all tools fold, the overflow button remains beside
+			// the window controls. Keep the switch centred until it would overlap.
+			if !a.artS().open && a.td.switchR.W > 0 {
+				if w := col.Bounds().W; w > 0 {
+					col.PaddingEnd(max(0, a.td.switchR.W+2*(a.tbStripEnd()+tbToolW+8)-w))
+				}
+			}
 			col.Children(func() { a.tdSwitch(c, p) }) // td_today.go
 		}
 		return

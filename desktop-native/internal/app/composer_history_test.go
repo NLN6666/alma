@@ -156,7 +156,7 @@ func TestComposerHistoryKeys(t *testing.T) {
 		t.Fatalf("typed after recall: %q (caret not at the end?)", got)
 	}
 	step(ui.KeyUp, "second!") // edited: the arrow is the editor's
-	tt.Key(ui.Super, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
 	step(ui.KeyUp, "second")

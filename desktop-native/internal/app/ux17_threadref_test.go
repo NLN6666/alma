@@ -20,7 +20,11 @@ func TestUx17CopyThreadRef(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyC)
+	mods := ui.Alt | ui.Shift
+	if ui.Cmd == ui.Super {
+		mods = ui.Cmd | ui.Alt
+	}
+	tt.Key(mods, ui.KeyC)
 	for i := 0; i < 3; i++ {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()

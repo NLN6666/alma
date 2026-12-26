@@ -38,7 +38,7 @@ func TestUx20MenuKeys(t *testing.T) {
 	if a.sb.menu == nil || !a.sb.menu.key || a.sb.menu.threadID != a.current {
 		t.Fatalf("Shift+F10: menu %+v", a.sb.menu)
 	}
-	if !tt.Focused("Find in thread") { // ux43: Find leads, as in T3Code
+	if !tt.Focused("Find in chat") { // ux43: Find leads, as in T3Code
 		t.Fatal("the first item hasn't the focus")
 	}
 	tt.Key(0, ui.KeyDown)
@@ -54,7 +54,7 @@ func TestUx20MenuKeys(t *testing.T) {
 
 	tt.Key(ui.Shift, ui.KeyF10)
 	frames()
-	for range 4 {
+	for range 6 {
 		tt.Key(0, ui.KeyDown)
 		frames()
 	}
@@ -66,12 +66,12 @@ func TestUx20MenuKeys(t *testing.T) {
 
 	a.sbOpenMenu(a.current, 100, 100)
 	frames()
-	if tt.Focused("Find in thread") {
+	if tt.Focused("Find in chat") {
 		t.Fatal("a pointer menu focused an item by itself")
 	}
 	tt.Key(0, ui.KeyDown)
 	frames()
-	if !tt.Focused("Find in thread") {
+	if !tt.Focused("Find in chat") {
 		t.Fatal("↓ in a pointer menu didn't focus the first item")
 	}
 	tt.Key(0, ui.KeyEscape)

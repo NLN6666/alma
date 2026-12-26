@@ -127,7 +127,7 @@ func TestSlVDChangesOnlyItsOwnDisplay(t *testing.T) {
 	}
 	// And only from the guarded methods.
 	for _, fn := range []string{"pick2x", "place"} {
-		body := regexp.MustCompile(`(?s)func \(d \*slVDisplay\) ` + fn + `\(.*?\n}\n`).Find(src)
+		body := regexp.MustCompile(`(?s)func \(d \*slVDisplay\) ` + fn + `\(.*?\n}\r?\n`).Find(src)
 		if !strings.Contains(string(body), "if !d.ours() {") {
 			t.Errorf("%s does not ask d.ours() first", fn)
 		}

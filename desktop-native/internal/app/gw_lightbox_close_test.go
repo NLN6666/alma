@@ -23,6 +23,10 @@ func gwLbCloseCounter(t *testing.T) *int {
 // does not, and the header has a close button — the web UI and a phone's
 // browser have no window controls and no Esc (Discord: yuancjun).
 func TestGwLightboxBackdropCloses(t *testing.T) {
+	// Exercise the viewer's own close button, not the native window's X.
+	saved := gwmHideWindowControls()
+	t.Cleanup(func() { gwmHide = saved })
+	gwmHide = true
 	a, tt := gwAnnoTestLightbox(t)
 	n := gwLbCloseCounter(t)
 	a.gw().lb.scale = 1 // as gwOpenLightboxFull opens it

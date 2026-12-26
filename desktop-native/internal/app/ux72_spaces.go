@@ -15,10 +15,9 @@ package app
 // there (Discord: jym).
 
 import (
+	"crypto/rand"
 	"fmt"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -131,7 +130,8 @@ func (a *App) ux72Create(name string) string {
 	if name == "" {
 		return ""
 	}
-	id := "sp" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	// Consecutive creations can share a clock tick, but never a scope.
+	id := "sp" + rand.Text()
 	a.ux72Save(append(a.ux72Spaces(), ux72Space{ID: id, Name: name}))
 	a.ux72Select(id)
 	return id

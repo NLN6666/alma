@@ -68,7 +68,7 @@ Order of trust when answering:
     next request carries. Click one to take it out of what the model is sent
     (the chat still shows it; click again to put it back), or "Keep latest"
     1 / 3 / 5; "Put all back" undoes it. Remembered per chat.
-  - Voice input: Cmd/Ctrl+Shift+V (set up in Settings › Speech).
+  - Voice input: Cmd/Ctrl+Shift+V (set up in Settings › Voice).
 - **Workspace panel** (right, Cmd/Ctrl+Alt+B) for chats in a project, with
   tabs **Terminal** (Cmd/Ctrl+J), **Changes** — the git diff
   (Cmd/Ctrl+D), **Files** (Cmd/Ctrl+P finds a file), and **Browser**;
@@ -128,6 +128,7 @@ Sections, top to bottom, with what each holds:
   backend `coder` subagents use (Coding Agent).
 - **Channels** — connect Alma to Telegram, Discord, Feishu, DingTalk, WeChat, email and
   others so people can talk to her there; bind a channel to a project.
+- **Bots & Rooms** — manage bots, the chats they answer in, and rooms with multiple bots.
 - **Projects** — folders Alma works in (chats in a project get the workspace
   panel, worktrees and git).
 - **Git** — commit-message generation and its output language.
@@ -148,7 +149,7 @@ Sections, top to bottom, with what each holds:
 - **Plugins** — installed plugins, marketplace, and **Create with AI** (or use the bundled `plugin-creator` skill in chat to build custom plugins from natural language).
 - **Hooks** — shell commands that run at lifecycle events.
 - **Scheduled Tasks** — prompts Alma runs on a schedule.
-- **Speech** — voice input engine and models.
+- **Voice** — voice input engine and models.
 - **Text-to-Speech** — the voice Alma reads replies aloud with.
 - **People** — profiles that match one person across Telegram, Discord,
   Feishu and others.
@@ -217,6 +218,8 @@ The search field at the top of Settings filters sections by name.
 | Choose Model | Cmd+Shift+M |
 | Reasoning Effort | Cmd+Shift+E |
 | Favorite Thread | Cmd+Shift+P |
+| Archive Conversation | Cmd+Shift+Backspace |
+| Delete Conversation | Cmd+Alt+Backspace |
 | Choose Theme | Cmd+Alt+A |
 | Cycle Theme | Cmd+Alt+Shift+A |
 | Open in Editor | Cmd+O |

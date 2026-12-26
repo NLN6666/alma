@@ -271,7 +271,9 @@ func (c *RemoteClient) dial(epoch int) {
 	}
 	c.conn, c.sess, c.state, c.lastErr = conn, sess, RemoteReady, ""
 	c.unacked = 0
-	c.rtt = sess.rtt
+	// A loopback handshake can finish within one clock tick. Zero is
+	// reserved for an unmeasured route, which would bypass comparison.
+	c.rtt = max(time.Nanosecond, sess.rtt)
 	close(c.ready)
 	c.mu.Unlock()
 	c.emit(RemoteReady, "")

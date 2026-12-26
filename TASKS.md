@@ -1,13 +1,13 @@
 # Alma 项目协作与代码工作区 · 实施任务与验收
 
-[PRD](PRD.md)定义交付体验及验收编号，[ARC](ARC.md)定义技术边界。本文按依赖安排实施，供创建工作项、开发、联调和验收使用。**P0 性能预算复测达标，P1 专项通过，V1 全量未通过，暂不放行。P2–P5 未启动。**
+[PRD](PRD.md)定义交付体验及验收编号，[ARC](ARC.md)定义技术边界。本文按依赖安排实施，供创建工作项、开发、联调和验收使用。**P0 性能预算复测达标，P1 按全量执行加失败项补测完成验收，未发布。P2–P5 未启动。**
 
 ## 1. 执行约定
 
 | 阶段 | 主要交付 | 前置条件 | 主责与协作 | 当前状态 |
 | --- | --- | --- | --- | --- |
 | P0 | 可运行的协作视图、可信通信和登录验证 | 本地工具链、隔离夹具与联调授权 | Alma 桌面主责，CollabPanel 前端协作 | [预算复测达标](#32-p1-二轮验收) |
-| P1 | 完整双模式 CollabPanel | P0 通过 | CollabPanel 前端主责，桌面和服务端协作 | [专项通过，V1 全量未通过，未开放](#32-p1-二轮验收) |
+| P1 | 完整双模式 CollabPanel | P0 通过 | CollabPanel 前端主责，桌面和服务端协作 | [验收完成，V1 失败项补测通过](#33-p1-验收结论) |
 | P2 | 工作区、项目、任务、仓库与对话关联 | P1 路由、登录和失权行为通过 | Alma 工作区主责，CollabPanel 契约协作 | 待 P1 |
 | P3 | Gitea 日常开发视图 | P2 关联可验证 | Alma 服务端及桌面主责，Gitea 协作 | 待 P2 |
 | P4 | 从 AI 辅助开发到人工审核 | P3 读路径通过，受控模型和写测试环境就绪 | Alma 对话与 Agent 主责，三方联合验收 | 待 P3 |
@@ -80,7 +80,7 @@ Windows amd64，Go 1.27.3，Edge 和 WebView2 159.0.4402.78，PostgreSQL 19，.N
 
 **复核入口**　V1 定向回归、`go -C desktop-native test -tags collabreal ./internal/app -run TestCollab`、V3 及 CollabPanel 的 `node --test scripts/check-alma.mjs`。实机测试用 `ALMA_COLLAB_JS` 指向 `alma.ts` 编译出的独立 ES 模块，`TestCollabLive` 仅在隔离登录夹具下运行，停服后单独设置 `ALMA_COLLAB_OFFLINE=1`。Web 打包直接执行 `go -C desktop-native run ./cmd/almapack -web-only <临时输出目录>`。
 
-**未关闭项**　V1 的 `TestEntryMotionIsEarnedNotDrawn` 在现有 CRLF 工作区切片越界，仅对临时副本转 LF 后通过；未改无关代码，未宣称全量 V1 通过。独立复核未完成，P1 仍限隔离验证。
+**当时未关闭项**　V1 的 `TestEntryMotionIsEarnedNotDrawn` 在 CRLF 工作区切片越界，仅对临时副本转 LF 后通过。独立复核与原工作区回归结果见 3.2、3.3。
 
 ## 3. P1 · CollabPanel 完整集成
 
@@ -138,10 +138,22 @@ Windows、Go 1.27.3、Node 24.22.2、.NET SDK 11.0.101、PostgreSQL 19。使用�
 **验收门禁**
 
 - V1 定向：桌面构建、协作与面板、项目归属、看板、引用、发送和到达动效回归通过。真实 WebView 通信、离线恢复和 `TestE2EK1Download` 通过。Windows 保存对话框和下载回调对应的两段 MyGo 补丁对 v0.7.4 零模糊重放一致。
-- V1 全量：`go -C desktop-native test ./...` 未通过。`internal/app`、`internal/daemon`、`internal/herdr`、`internal/nupdate` 共记录 24 个顶层失败，涉及 Safari、系统服务、终端布局及更新下载等；`internal/app` 在 10 分钟时超时。未改动这些范围外的用例。2.1 的换行问题仍只在临时 LF 副本上验证通过。
+- V1 初次全量：`go -C desktop-native test ./...` 记录 24 个顶层失败，`internal/app` 在 10 分钟时超时。后续结果见 3.3。
 - V3：架构检查、类型检查、生产构建、`check-alma`、`check-m05-sync`、`check-m05-draft` 通过。独立版与内嵌版使用同一构建；通知样式由站内样式表提供，不放宽 CSP。
 - V4：Release 解决方案构建零警告、零错误，默认契约、预览、任务文件、安全工作台和角色模板专项通过。专项均使用隔离的真实数据库、文件及浏览器。
 - `--workbench-pg` 全流程约 184 秒，68 条浏览器检查通过，未延长 210 秒期限。批量密码确认使用已有的测试限流时钟，避免自动化操作集中触发 429；不改变生产限流、授权或预览期限。该结果不用于证明真实时间下的请求限额。
+
+### 3.3 P1 验收结论
+
+Windows 上简单、项目、GTD 三种侧栏均可点击“项目协作”进入，项目与简单侧栏首行间距一致。V1 定向回归在原 CRLF 工作区通过，含消息入场动效检查。Web 版通过 `go -C desktop-native run ./cmd/almapack -web-only <临时输出目录>` 构建。
+
+V1 使用 `go -C desktop-native test -json -timeout=60m ./...` 完整跑到结束。60 分钟是每个包的累计时限；`internal/app` 用时约 42 分钟。顶层结果为 2749 项通过、89 项跳过、4 项失败。修复后只重跑以下四项，全部通过：
+
+- `TestSbGroupUIProjectAndSimple`、`TestSbMarksTakeAClick`：分组与收藏操作；项目筛选测试改用独立存储，不再把筛选条件留给后续用例。
+- `TestSbStatusClickFollowsWorkspace`：连续创建的工作区拥有不同标识，点击运行中的会话后切换到对应工作区。
+- `TestSlWatchHiddenViewerParks`：隐藏时停止采集，恢复后等待异步画面再推进测试时钟，不误触发重启。
+
+结合 3.1、3.2 的双端实测、性能预算、独立复核和 V3、V4 结果，P1 验收完成。V1 为全量执行加失败项补测，非修复后整套一次通过；未重放跨用例顺序，跳过项不计为通过。
 
 ## 4. P2 · 项目上下文与本地关联
 

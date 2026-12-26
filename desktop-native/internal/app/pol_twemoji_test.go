@@ -162,7 +162,7 @@ func TestMessageEmojiTwemoji(t *testing.T) {
 	if got := strings.Join(parts, ""); !strings.Contains(got, "🚀 now 👍🏽, the 🇯🇵 build") || strings.ContainsRune(got, '\uFFFC') {
 		t.Errorf("selected text %q", got)
 	}
-	tt.Key(ui.Super, ui.KeyC)
+	tt.Key(ui.Cmd, ui.KeyC)
 	tt.Frame()
 	if got := tt.Clipboard(); !strings.Contains(got, "🚀 now 👍🏽, the 🇯🇵 build") || strings.ContainsRune(got, '\uFFFC') {
 		t.Errorf("copied %q", got)

@@ -422,16 +422,12 @@ func TestSafariReadCookiesAndDispatch(t *testing.T) {
 		t.Fatalf("bpReadSafariCookies(dir) = %+v, %v", gotDir, err)
 	}
 
-	// Permission denied yields a clear Full Disk Access message.
-	if os.Getuid() != 0 {
-		if err := os.Chmod(cookieFile, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(cookieFile, 0o600) })
-		_, err := bpReadSafariCookies(api.BpProfile{Source: "safari", ProfilePath: cookieFile})
-		if err == nil || !strings.Contains(err.Error(), "Full Disk Access") {
-			t.Fatalf("expected Full Disk Access error, got: %v", err)
-		}
+	// TCC can deny a readable file. Chmod(0) doesn't deny reads on Windows or as root.
+	_, err = bpReadSafariCookiesWith(api.BpProfile{Source: "safari", ProfilePath: cookieFile}, func(p string) ([]byte, error) {
+		return nil, &os.PathError{Op: "open", Path: p, Err: os.ErrPermission}
+	})
+	if err == nil || !strings.Contains(err.Error(), "Full Disk Access") {
+		t.Fatalf("expected Full Disk Access error, got: %v", err)
 	}
 }
 
@@ -472,51 +468,24 @@ func TestBpScanSafariStates(t *testing.T) {
 		}
 	})
 
-	t.Run("unreadable file reports Full Disk Access", func(t *testing.T) {
-		if os.Getuid() == 0 {
-			t.Skip("root reads mode-0 files")
-		}
-		home := t.TempDir()
-		primary := filepath.Join(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies", "Cookies.binarycookies")
-		if err := os.MkdirAll(filepath.Dir(primary), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(primary, []byte("cook\x00\x00\x00\x00"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(primary, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(primary, 0o600) })
-
-		got, missing := bpScanSafari(home, func(app string) bool { return app == "Safari" })
-		if len(got) != 0 {
-			t.Fatalf("expected no readable profiles, got %+v", got)
-		}
-		if len(missing) != 1 || missing[0] != (bpMissing{AppName: "Safari", Why: bpUnreadable}) {
-			t.Fatalf("missing = %+v, want Safari bpUnreadable", missing)
-		}
-	})
-
-	t.Run("unreadable parent dir reports Full Disk Access", func(t *testing.T) {
-		if os.Getuid() == 0 {
-			t.Skip("root traverses mode-0 dirs")
-		}
-		home := t.TempDir()
-		cookiesDir := filepath.Join(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies")
-		if err := os.MkdirAll(cookiesDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(cookiesDir, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(cookiesDir, 0o755) })
-
-		got, missing := bpScanSafari(home, func(app string) bool { return app == "Safari" })
-		if len(got) != 0 || len(missing) != 1 || missing[0] != (bpMissing{AppName: "Safari", Why: bpUnreadable}) {
-			t.Fatalf("got %+v missing %+v, want Safari bpUnreadable", got, missing)
-		}
-	})
+	for _, denied := range []string{"file", "parent dir"} {
+		t.Run("unreadable "+denied+" reports Full Disk Access", func(t *testing.T) {
+			home := t.TempDir()
+			primary := filepath.Join(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies", "Cookies.binarycookies")
+			got, missing := bpScanSafariWith(home, func(app string) bool { return app == "Safari" }, func(p string) (*os.File, error) {
+				if p != primary {
+					return os.Open(p)
+				}
+				if denied == "parent dir" {
+					p = filepath.Dir(p)
+				}
+				return nil, &os.PathError{Op: "open", Path: p, Err: os.ErrPermission}
+			})
+			if len(got) != 0 || len(missing) != 1 || missing[0] != (bpMissing{AppName: "Safari", Why: bpUnreadable}) {
+				t.Fatalf("got %+v missing %+v, want Safari bpUnreadable", got, missing)
+			}
+		})
+	}
 
 	t.Run("missing when installed reports never opened", func(t *testing.T) {
 		home := t.TempDir()

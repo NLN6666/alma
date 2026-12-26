@@ -52,10 +52,14 @@ var bpSafariCookiePaths = []string{
 // container is TCC-protected and requires Full Disk Access; permission errors
 // surface as bpUnreadable so the UI shows the 1-click Full Disk Access row.
 func bpScanSafari(home string, installed func(app string) bool) ([]api.BpProfile, []bpMissing) {
+	return bpScanSafariWith(home, installed, os.Open)
+}
+
+func bpScanSafariWith(home string, installed func(string) bool, open func(string) (*os.File, error)) ([]api.BpProfile, []bpMissing) {
 	unreadable := false
 	for _, rel := range bpSafariCookiePaths {
 		p := filepath.Join(home, filepath.FromSlash(rel))
-		f, err := os.Open(p)
+		f, err := open(p)
 		if err == nil {
 			st, statErr := f.Stat()
 			_ = f.Close()
@@ -100,6 +104,10 @@ func bpReadProfileCookies(pr api.BpProfile) ([]mygo.Cookie, error) {
 
 // bpReadSafariCookies reads and parses Safari's Cookies.binarycookies file.
 func bpReadSafariCookies(pr api.BpProfile) ([]mygo.Cookie, error) {
+	return bpReadSafariCookiesWith(pr, os.ReadFile)
+}
+
+func bpReadSafariCookiesWith(pr api.BpProfile, read func(string) ([]byte, error)) ([]mygo.Cookie, error) {
 	path := pr.ProfilePath
 	if path == "" {
 		return nil, errors.New("no Safari cookie path specified")
@@ -107,7 +115,7 @@ func bpReadSafariCookies(pr api.BpProfile) ([]mygo.Cookie, error) {
 	if st, err := os.Stat(path); err == nil && st.IsDir() {
 		path = filepath.Join(path, "Cookies.binarycookies")
 	}
-	data, err := os.ReadFile(path)
+	data, err := read(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			return nil, fmt.Errorf("permission denied reading Safari cookies (allow Full Disk Access in System Settings): %w", err)

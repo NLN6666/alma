@@ -130,6 +130,9 @@ func TestLeadChildUnreadHiddenByDefaultAndOptIn(t *testing.T) {
 }
 
 func TestLeadChildDesktopNotificationSuppressedByDefault(t *testing.T) {
+	prev := qwNt.owner
+	qwNt.owner = nil
+	t.Cleanup(func() { qwNt.owner = prev })
 	a := &App{
 		unread:       map[string]bool{},
 		generating:   map[string]bool{},

@@ -248,6 +248,9 @@ func TestSbStatusClickFollowsWorkspace(t *testing.T) {
 	wa := a.ux72Create("Web")
 	a.ux72Move("p1", wa)
 	wb := a.ux72Create("Server")
+	if wa == wb {
+		t.Fatal("Web and Server must have distinct workspace IDs")
+	}
 	a.ux72Move("p2", wb)
 	a.ux72Select(wa)
 	a.generating = map[string]bool{"c5": true}

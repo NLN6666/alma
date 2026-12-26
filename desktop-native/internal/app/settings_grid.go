@@ -69,8 +69,10 @@ const (
 // and previews (a chip's sides, a menu's items): every small inset there
 // is one of these, never a number of its own.
 const (
+	sgStep1  = 1
 	sgStep2  = 2
 	sgStep4  = 4
+	sgStep5  = 5
 	sgStep6  = 6
 	sgStep8  = 8
 	sgStep10 = 10
@@ -78,6 +80,13 @@ const (
 	sgStep16 = 16
 	sgStep20 = 20
 	sgStep24 = 24
+
+	sgEm           = 13.0 // base settings type size
+	sgQuarterEm    = sgEm / 4
+	sgHalfEm       = sgEm / 2
+	sgLine         = 1.5 * sgEm
+	sgCompactTextY = 1.5
+	sgAppIcon      = 14
 )
 
 // sgCardBG is a settings card's fill: Magpie's .list, --card (white in

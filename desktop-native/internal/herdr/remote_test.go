@@ -64,6 +64,18 @@ func newRmtFake(t *testing.T, code string) *rmtFake {
 	return f
 }
 
+// Delay the reply, not the WebSocket upgrade: the client starts its RTT
+// clock only when it sends hello, after the upgrade has completed.
+type delayedHello struct {
+	rmtConn
+	delay time.Duration
+}
+
+func (c delayedHello) Write(ctx context.Context, typ websocket.MessageType, p []byte) error {
+	time.Sleep(c.delay)
+	return c.rmtConn.Write(ctx, typ, p)
+}
+
 func (f *rmtFake) dialled() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -91,8 +103,7 @@ func (f *rmtFake) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	time.Sleep(helloDelay)
-	sess, err := rmtRespond(ctx, conn, f.code, retired)
+	sess, err := rmtRespond(ctx, delayedHello{conn, helloDelay}, f.code, retired)
 	if err != nil {
 		conn.Close(websocket.StatusPolicyViolation, "handshake")
 		return

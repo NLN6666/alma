@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,12 +15,20 @@ import (
 // ticked together they narrow, and Show all chats brings every one back
 // (Discord: Been).
 func TestSbProjectFilter(t *testing.T) {
+	// The last selection is persisted. Other sidebar fixtures also use p1.
+	old := cvLocalPath
+	local := filepath.Join(t.TempDir(), "filters.json")
+	cvLocalPath = func() string { return local }
+	t.Cleanup(func() { cvLocalPath = old })
 	defer func(w func(*App, string) (int, int)) { sbWaitingCounts = w }(sbWaitingCounts)
 	s := func(v string) *string { return &v }
 	a, _ := liveApp()
 	a.settingsTree = map[string]any{}
 	a.sidebarMode = "project"
 	a.sb.projFilter = map[string]uint8{}
+	// Only the project list is filtered, not the independent Unread section.
+	a.sb.proj.statusFold.read = true
+	a.sb.proj.statusFold.on[sbStUnread] = true
 	a.sb.workspaces = []api.Workspace{{ID: "p1", Name: "Website"}}
 	now := time.Now().UTC()
 	at := func(m int) string { return now.Add(-time.Duration(m) * time.Minute).Format(time.RFC3339) }
@@ -65,9 +74,14 @@ func TestSbProjectFilter(t *testing.T) {
 
 	menu := func() {
 		t.Helper()
-		if err := tt.RightClick("Website"); err != nil {
-			t.Fatal(err)
+		// The Unread section also shows the project name on each chat.
+		var header ui.Rect
+		for _, r := range tt.FindAll("Website") {
+			if r.W > header.W {
+				header = r
+			}
 		}
+		tt.RightClickAt(header.X+header.W/2, header.Y+header.H/2)
 		frames()
 		if !tt.HasText("Filter chats") {
 			t.Fatal("the project menu has no filters")
@@ -79,12 +93,16 @@ func TestSbProjectFilter(t *testing.T) {
 	}
 	frames()
 	want("not renamed", "Asking chat", "Unread chat", "Plain chat")
-	if !tt.HasText("Unread replies") {
+	if !tt.HasText("Filter chats") {
 		t.Fatal("ticking a filter closed the menu")
 	}
-	if err := tt.Click("Unread replies"); err != nil {
-		t.Fatal(err)
+	// The popup is drawn after the identically named status header.
+	unread := tt.FindAll("Unread replies")
+	if len(unread) == 0 {
+		t.Fatal("missing Unread replies filter")
 	}
+	item := unread[len(unread)-1]
+	tt.ClickAt(item.X+item.W/2, item.Y+item.H/2)
 	frames()
 	want("not renamed + unread", "Unread chat")
 	revealShot(tt, "filter-menu")

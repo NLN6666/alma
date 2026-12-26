@@ -17,7 +17,7 @@ func screenFixture(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
 func fixtureCommand(t *testing.T, name string) string {

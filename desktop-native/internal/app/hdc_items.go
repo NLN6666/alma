@@ -8,7 +8,6 @@ import (
 	"context"
 	"math"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -350,11 +349,8 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 // written, on this computer: an agent that makes a picture again under the
 // same name shows the new one, not the one it showed before (Discord: edc).
 func hdcImageVersioned(url, src, home string) string {
-	p := src
-	if strings.HasPrefix(p, "~/") && home != "" {
-		p = home + p[1:]
-	}
-	if !filepath.IsAbs(p) || strings.Contains(url, "://") && !strings.Contains(url, "/api/herdr/file?") {
+	p := hdcResolvePath(src, "", home)
+	if p == "" || strings.Contains(url, "://") && !strings.Contains(url, "/api/herdr/file?") {
 		return url
 	}
 	if v := hdcFileVer(p); v != 0 {

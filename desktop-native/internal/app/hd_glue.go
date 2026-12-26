@@ -183,15 +183,7 @@ func (a *App) hdsScreenOff(c *ui.Context, p *theme.Palette, name string, connect
 		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Icon(c, hdsIMonitor).Size(19.5, 19.5).TextColor(p.MutedForeground.Alpha(0.7))
 			ui.Text(c, i18n.T("herdr.remoteScreen.disconnected", "Disconnected")).FontSize(14).FontWeight(500).TextColor(p.Foreground)
-			b := ui.ButtonBase(c.Key("connect")).Height(28).Padding(0, 14).Radius(radiusMd).AlignItems(ui.Center).
-				Background(p.Primary).Label(i18n.T("herdr.remoteScreen.connect", "Connect"))
-			if b.Pressed() {
-				b.TransformOrigin(.5, .5).Scale(.97, .97)
-			}
-			b.Children(func() {
-				ui.Text(c, i18n.T("herdr.remoteScreen.connect", "Connect")).FontSize(12.5).FontWeight(500).TextColor(p.PrimaryForeground)
-			})
-			if b.Clicked() {
+			if sButton(c.Key("connect"), p, btnPrimary, i18n.T("herdr.remoteScreen.connect", "Connect"), false).Clicked() {
 				connect()
 			}
 		})

@@ -80,8 +80,8 @@ func frE2ESetup(t *testing.T) (*App, *ui.Tester, *pump) {
 // composer at 1100ms after the start, each fading over 300ms; on Windows
 // the window controls fade with the buttons.
 func TestE2EFrReveal(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
 	gwmGOOS = "windows"
-	defer func() { gwmGOOS = "darwin" }()
 	a, tt, _ := frE2ESetup(t)
 	defer a.Close()
 	tt.Move(1200, 700)

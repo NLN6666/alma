@@ -14,8 +14,8 @@ import (
 // closed the window. The panel's close now keeps a divider's room from
 // the window's controls.
 func TestDockCloseApartFromWindowControls(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
 	gwmGOOS = "windows"
-	defer func() { gwmGOOS = "darwin" }()
 	if gwmHideWindowControls() {
 		t.Skip("window controls hidden here (ALMA_WINDOW_CONTROLS)")
 	}

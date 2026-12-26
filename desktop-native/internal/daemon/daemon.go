@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -120,7 +121,7 @@ func defaultDataDirFor(goos, home string, getenv func(string) string) string {
 	}
 	switch goos {
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "alma")
+		return path.Join(home, "Library", "Application Support", "alma")
 	case "windows":
 		if a := getenv("APPDATA"); a != "" {
 			return filepath.Join(a, "alma")
@@ -128,9 +129,9 @@ func defaultDataDirFor(goos, home string, getenv func(string) string) string {
 		return filepath.Join(home, "AppData", "Roaming", "alma")
 	default:
 		if x := getenv("XDG_CONFIG_HOME"); x != "" {
-			return filepath.Join(x, "alma")
+			return path.Join(x, "alma")
 		}
-		return filepath.Join(home, ".config", "alma")
+		return path.Join(home, ".config", "alma")
 	}
 }
 
@@ -186,9 +187,9 @@ func MergePath(goos, home string, lists ...string) string {
 		}
 		if home != "" {
 			defaults = append(defaults,
-				filepath.Join(home, ".local", "bin"),
-				filepath.Join(home, ".bun", "bin"),
-				filepath.Join(home, ".cargo", "bin"),
+				path.Join(home, ".local", "bin"),
+				path.Join(home, ".bun", "bin"),
+				path.Join(home, ".cargo", "bin"),
 			)
 		}
 		defaults = append(defaults, "/usr/bin", "/bin", "/usr/sbin", "/sbin")
@@ -197,9 +198,9 @@ func MergePath(goos, home string, lists ...string) string {
 		var defaults []string
 		if home != "" {
 			defaults = append(defaults,
-				filepath.Join(home, ".local", "bin"),
-				filepath.Join(home, ".bun", "bin"),
-				filepath.Join(home, ".cargo", "bin"),
+				path.Join(home, ".local", "bin"),
+				path.Join(home, ".bun", "bin"),
+				path.Join(home, ".cargo", "bin"),
 			)
 		}
 		defaults = append(defaults, "/usr/local/bin", "/usr/bin", "/bin")
@@ -235,7 +236,8 @@ func normalizeSpec(spec Spec, goos, home string) (Spec, error) {
 		return spec, errors.New("daemon: DataDir is required")
 	}
 	if strings.TrimSpace(spec.LogPath) == "" {
-		spec.LogPath = filepath.Join(spec.DataDir, "logs", "daemon.log")
+		// Both service formats use POSIX paths, even when rendered on Windows.
+		spec.LogPath = path.Join(spec.DataDir, "logs", "daemon.log")
 	}
 	spec.WorkingDir = strings.TrimSpace(spec.WorkingDir)
 	if spec.WorkingDir == "" {
@@ -276,7 +278,11 @@ func SanitizeEnv(spec Spec, goos, home string) map[string]string {
 	}
 	var pathLists []string
 	if nb := out["ALMA_NODE_BIN"]; nb != "" {
-		pathLists = append(pathLists, filepath.Dir(nb))
+		dir := path.Dir(nb)
+		if goos == "windows" {
+			dir = filepath.Dir(nb)
+		}
+		pathLists = append(pathLists, dir)
 	}
 	if cur := out["PATH"]; cur != "" {
 		pathLists = append(pathLists, cur)

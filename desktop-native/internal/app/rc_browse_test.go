@@ -86,8 +86,8 @@ func rcbBrowsing(t *testing.T, k *App, tt *ui.Tester, p *rcbPump) {
 // folder browser of that computer.
 func TestRcAddProjectBrowsesTheRemoteComputer(t *testing.T) {
 	_, k, tt, p := rcBrowseApp(t)
-	// The PROJECTS header's folder-plus.
-	if err := tt.Click(i18n.T("workspace.selectDirectory", "Add Project")); err != nil {
+	// The Add Project row at the end of the project list.
+	if err := tt.Click(i18n.T("workspace.addWorkspace", "Add Project")); err != nil {
 		t.Fatalf("click Add Project: %v (%v)", err, tt.Texts())
 	}
 	rcbBrowsing(t, k, tt, p)

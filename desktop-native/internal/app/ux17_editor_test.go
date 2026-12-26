@@ -37,12 +37,6 @@ func TestUx17OpenEditor(t *testing.T) {
 		}
 	}
 	frames()
-	tt.Key(ui.Cmd, ui.KeyO)
-	frames()
-	if len(ran) != 0 {
-		t.Fatalf("opened %q with no workspace", ran)
-	}
-
 	dir := t.TempDir()
 	a.cmpWs().list = []api.CmpWorkspace{{ID: "w1", Path: dir, Name: "proj"}}
 	w1 := "w1"
@@ -106,5 +100,17 @@ func TestUx17OpenEditor(t *testing.T) {
 	a.ux17OpenEditor()
 	if len(ran) != 0 {
 		t.Fatalf("opened a remote workspace: %q", ran)
+	}
+
+	// The no-workspace toast can cover the editor icon as it enters.
+	// Exercise this shortcut on a fresh chat, separate from the pointer tests.
+	empty, _ := liveApp()
+	empty.cmpInit()
+	tt = ui.NewTester(empty.View, 1100, 760)
+	frames()
+	tt.Key(ui.Cmd, ui.KeyO)
+	frames()
+	if len(ran) != 0 || len(empty.toasts) == 0 {
+		t.Fatalf("no workspace: ran %q, toasts %d", ran, len(empty.toasts))
 	}
 }

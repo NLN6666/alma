@@ -40,6 +40,14 @@ func TestUx25TitleInstructions(t *testing.T) {
 	if !ok || !tt.HasText("Title instructions") {
 		t.Fatalf("no box after opening Advanced: %q", tt.Texts())
 	}
+	if r.Y >= 2400 {
+		tt.Wheel(600, 1200, 0, r.Y-1200)
+		frames(tt)
+		r, ok = tt.Find("Resize")
+		if !ok || r.H == 0 {
+			t.Fatal("title instructions did not scroll into view")
+		}
+	}
 	tt.ClickAt(r.X-100, r.Y)
 	frames(tt)
 	tt.Type("Short")

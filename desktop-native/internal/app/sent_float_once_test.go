@@ -200,9 +200,15 @@ func TestEntryMotionIsEarnedNotDrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := string(b)
+	src := strings.ReplaceAll(string(b), "\r\n", "\n")
 	i := strings.Index(src, "func (a *App) mpEntryOf(")
+	if i < 0 {
+		t.Fatal("mpEntryOf declaration not found")
+	}
 	j := strings.Index(src[i:], "\n}\n")
+	if j < 0 {
+		t.Fatal("mpEntryOf closing brace not found")
+	}
 	body := src[i : i+j]
 	for _, bad := range []string{"mpEntryFull", "mpEntrySheen", "msgSentAt", "m.ID"} {
 		if strings.Contains(body, bad) {

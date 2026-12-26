@@ -38,10 +38,11 @@ func TestTipsNameTheirKeys(t *testing.T) {
 			tt.Frame()
 		}
 	}
-	hover("Collapse Sidebar", kbLabel("Cmd+B"))
-	hover("Search", kbLabel("Cmd+K"))
+	hover("Collapse Sidebar", kbLabel(kbSFormat(ui.Cmd, ui.KeyB)))
+	hover("Search", kbLabel(kbSFormat(ui.Cmd, ui.KeyK)))
 
-	for id, want := range map[string]string{"goBack": "Cmd+[", "goForward": "Cmd+]", "toggleTerminal": "Cmd+J", "toggleDiff": "Cmd+D"} {
+	for id, key := range map[string]ui.Key{"goBack": ui.KeyBracketLeft, "goForward": ui.KeyBracketRight, "toggleTerminal": ui.KeyJ, "toggleDiff": ui.KeyD} {
+		want := kbSFormat(ui.Cmd, key)
 		if got := a.kbTipKeys(id); got != kbLabel(want) {
 			t.Fatalf("%s's tip keys %q, want %q", id, got, kbLabel(want))
 		}

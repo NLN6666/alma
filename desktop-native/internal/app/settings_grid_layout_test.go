@@ -39,6 +39,9 @@ func TestSettingsPagesShareOneGrid(t *testing.T) {
 			a.themeSetting = mode
 			a.showSettings("general", "")
 			tt := ui.NewTester(a.SettingsView, w, 1400)
+			// sgMeasure reads layout bounds, not pixels. Keep every layout
+			// frame without rasterizing 1,920 high-DPI images.
+			tt.SetRendering(false)
 			tt.SetScale(2)
 			tt.SetDark(mode == "dark")
 			var left, right float32 = -1, -1

@@ -69,14 +69,7 @@ func (a *App) ux4ConnBanner(c *ui.Context, p *theme.Palette) {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(p.MutedForeground)
 			if escalated && a.socket != nil {
 				retryLbl := i18n.T("chat.loadRetry", "Retry")
-				btn := ui.ButtonBase(c.Key("ux4-retry")).Padding(1, 6).Radius(999).Border(1, p.Border).Label(retryLbl)
-				if btn.Hovered() {
-					btn.Background(p.Muted)
-				}
-				btn.Children(func() {
-					ui.Text(c, retryLbl).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
-				})
-				if btn.Clicked() {
+				if sButton(c.Key("ux4-retry"), p, btnOutlineSm, retryLbl, false).Clicked() {
 					a.socket.Kick()
 				}
 			}

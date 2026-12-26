@@ -16,8 +16,8 @@ import (
 // the "…" must end before the Outputs & Sources button and the window's
 // Minimize, at every width.
 func TestStripToolsClearWindowControls(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
 	gwmGOOS = "windows"
-	defer func() { gwmGOOS = "darwin" }()
 	if gwmHideWindowControls() {
 		t.Skip("window controls hidden here (ALMA_WINDOW_CONTROLS)")
 	}
@@ -64,8 +64,8 @@ func TestStripToolsClearWindowControls(t *testing.T) {
 // share their centre, with the dock closed (the title strip) or open (its
 // header's Close panel).
 func TestWindowControlsLineUpWithTitleRow(t *testing.T) {
+	defer func(g string) { gwmGOOS = g }(gwmGOOS)
 	gwmGOOS = "windows"
-	defer func() { gwmGOOS = "darwin" }()
 	if gwmHideWindowControls() {
 		t.Skip("window controls hidden here (ALMA_WINDOW_CONTROLS)")
 	}

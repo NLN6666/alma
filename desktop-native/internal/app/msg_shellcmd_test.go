@@ -8,6 +8,15 @@ import (
 
 // Discord (xiaoyumuxi): a BashOutput row names the shell it reads.
 func TestMsgShellCmdNamesTheShell(t *testing.T) {
+	msgShells.Lock()
+	seen, byID := msgShells.seen, msgShells.byID
+	msgShells.seen, msgShells.byID = nil, nil
+	msgShells.Unlock()
+	t.Cleanup(func() {
+		msgShells.Lock()
+		msgShells.seen, msgShells.byID = seen, byID
+		msgShells.Unlock()
+	})
 	m := &api.Message{}
 	m.Message.Parts = []api.Part{
 		{Type: "tool-Bash", ToolCallID: "c1", State: "output-available",

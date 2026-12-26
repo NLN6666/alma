@@ -95,7 +95,7 @@ var (
 // reply that names none is read again after a few seconds, as the agent
 // may be about to write the file.
 func hdcReplyFiles(text, cwd, home string) []string {
-	if cwd == "" || !strings.Contains(text, "/") {
+	if cwd == "" || !strings.ContainsAny(text, `/\`) {
 		return nil
 	}
 	key := hdcReplyFilesKey{cwd: cwd, home: home, text: text}
@@ -278,11 +278,11 @@ func hdcSentOutput(out string) []hdcSent {
 	}
 	var sent []hdcSent
 	for _, m := range hdcSentLine.FindAllStringSubmatch(out, -1) {
-		p := strings.TrimSpace(m[1])
-		if !filepath.IsAbs(p) { // an older CLI's bare file name
+		p := hdcResolvePath(strings.TrimSpace(m[1]), "", "")
+		if p == "" { // an older CLI's bare file name
 			continue
 		}
-		sent = append(sent, hdcSent{path: filepath.Clean(p), widget: strings.HasSuffix(m[2], "live widget")})
+		sent = append(sent, hdcSent{path: p, widget: strings.HasSuffix(m[2], "live widget")})
 	}
 	return sent
 }
@@ -330,8 +330,8 @@ func hdcSentCmd(t *herdr.ToolCall) []hdcSent {
 					a = filepath.Join(h, a[2:])
 				}
 			}
-			if filepath.IsAbs(a) {
-				s := hdcSent{path: filepath.Clean(a), widget: widget}
+			if abs := hdcResolvePath(a, "", ""); abs != "" {
+				s := hdcSent{path: abs, widget: widget}
 				if widget {
 					var title []string
 					for k := j + 1; k < len(words) && !hdcShellOp(words[k]); k++ {

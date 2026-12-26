@@ -130,6 +130,10 @@ func TestHerdrSleepRow(t *testing.T) {
 		}
 	}
 	until("the row", func() bool { return tt.HasText("Put idle agents to sleep") && tt.HasText("30 min") })
+	if row, ok := tt.Find("30 min"); ok && row.Y > 2200 {
+		tt.Wheel(row.X, 1300, 0, row.Y-1300)
+		frames(40)
+	}
 	if err := tt.Click("30 min"); err != nil {
 		t.Fatal(err)
 	}

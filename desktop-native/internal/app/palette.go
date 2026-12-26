@@ -1045,6 +1045,12 @@ func (a *App) paletteInput(c *ui.Context, p *theme.Palette) {
 		s.set.refocus = false
 		in.OnTextKey(func(k ui.TextKey) bool {
 			ctrl := k.Mods == ui.Ctrl
+			// The configured toggle takes precedence over the input's
+			// Ctrl+K (previous row) on Windows and Linux.
+			if binding, ok := a.palBinding("commandPalette"); ok && kbSFormat(k.Mods, k.Key) == binding {
+				a.closePalette()
+				return true
+			}
 			if a.palMenuKey(k) {
 				return true
 			}
