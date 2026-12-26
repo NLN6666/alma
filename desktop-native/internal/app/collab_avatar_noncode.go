@@ -89,7 +89,9 @@ func (r *avatarRunner) stepNonCodeDeliverable(ctx context.Context, call avatarCa
 					BranchName:  sf.Name,
 					CreatedAt:   r.now().Format(time.RFC3339),
 				}
-				_ = saveAvatarRun(runPath, *rec)
+				if err := saveAvatarRun(runPath, *rec); err != nil {
+					return false, err
+				}
 				var uploaded struct {
 					FileID      string `json:"fileId"`
 					Name        string `json:"name"`
@@ -219,7 +221,9 @@ func (r *avatarRunner) submitNonCodeExecution(ctx context.Context, call avatarCa
 	rec.PendingOp = &avatarPendingOp{
 		OperationID: opID, OpType: "task.execution.submit", CreatedAt: r.now().Format(time.RFC3339),
 	}
-	_ = saveAvatarRun(runPath, *rec)
+	if err := saveAvatarRun(runPath, *rec); err != nil {
+		return false, err
+	}
 	args := map[string]any{
 		"projectId":                 i.Project,
 		"taskId":                    i.Task,

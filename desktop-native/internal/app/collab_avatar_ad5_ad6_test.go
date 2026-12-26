@@ -118,6 +118,12 @@ func TestCollabAvatarNonCodeFilesStagesSubmissionOnly(t *testing.T) {
 		}
 		return nil
 	}
+	// An upload with an existing staging record still needs a durable intent.
+	failed := rec
+	failed.StagedFiles = []avatarStagedFile{{RelPath: "design.png", Name: "design.png", UploadID: qwPaUUID()}}
+	if _, err := r.stepNonCodeDeliverable(t.Context(), call, i, g, policy, execDetail, &failed, filepath.Join(asset, "run.json"), true); err == nil || len(destinations) != 0 || submittedArgs != nil {
+		t.Fatal("a failed intent write must stop before upload or submission")
+	}
 	submitted, err := r.stepNonCodeDeliverable(context.Background(), call, i, g, policy, execDetail, &rec, r.runPath("https://panel.local/", i), true)
 	if err != nil || !submitted {
 		t.Fatalf("stepNonCodeDeliverable failed: submitted=%v err=%v", submitted, err)

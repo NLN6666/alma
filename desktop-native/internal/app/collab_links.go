@@ -123,6 +123,9 @@ func (s *collabState) contextEvent(source string, m collabMessage) {
 		s.designDrafts = nil
 	}
 	s.links.selection = next
+	if s.host != nil {
+		s.host.wakeAvatar()
+	}
 	if next.Project != "" && s.shown && !s.blocked && !s.confirmClose && s.pending.ID == "" {
 		s.links.flow = &linkFlow{target: linkIdentity{Project: next.Project, Task: next.Task, User: next.User, Version: next.Version}}
 		s.links.flow.assist = m.Type == "assist"

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -38,6 +39,7 @@ var (
 // avatarGrant stores local project-avatar configuration and pre-authorizations.
 // No API keys or MCP tokens are ever written to this file.
 type avatarGrant struct {
+	Automatic              bool            `json:"automatic,omitempty"`
 	GrantID                string          `json:"grantId"`
 	GrantVersion           int64           `json:"grantVersion"`
 	AgentID                string          `json:"agentId"`
@@ -107,6 +109,7 @@ type avatarAuthorityVerdict struct {
 }
 
 type avatarDesk struct {
+	stepping     bool
 	grant        avatarGrant
 	loaded       bool
 	remotePolicy *deliveryPolicyEnvelope
@@ -176,7 +179,9 @@ func loadOrCreateDeviceID(dir string) (string, error) {
 	}
 	path := filepath.Join(dir, "device.json")
 	if b, err := os.ReadFile(path); err == nil {
-		var doc struct{ DeviceID string `json:"deviceId"` }
+		var doc struct {
+			DeviceID string `json:"deviceId"`
+		}
 		if json.Unmarshal(b, &doc) == nil && validLinkID.MatchString(doc.DeviceID) {
 			return doc.DeviceID, nil
 		}
@@ -220,7 +225,16 @@ func loadAvatarGrant(path string) (avatarGrant, bool, error) {
 	return g, true, nil
 }
 
+// Serialize usage accounting with pause, revoke and grant replacement.
+var avatarGrantMu sync.Mutex
+
 func saveAvatarGrant(path string, g avatarGrant) error {
+	avatarGrantMu.Lock()
+	defer avatarGrantMu.Unlock()
+	return writeAvatarGrant(path, g)
+}
+
+func writeAvatarGrant(path string, g avatarGrant) error {
 	if path == "" {
 		return errors.New("授权文件路径不可用。")
 	}
@@ -482,6 +496,17 @@ func syncBindAvatarGrant(ctx context.Context, call avatarCallFn, path string, g 
 	if err := verifyAvatarToken(ctx, call, i); err != nil {
 		return g, err
 	}
+	g.Task = i.Task
+	if current, exists, err := loadAvatarGrant(path); err != nil {
+		return g, err
+	} else if exists {
+		if current.GrantID != g.GrantID || current.GrantVersion != g.GrantVersion || current.PendingSyncOp == "revoke" || current.BudgetUnknown {
+			return g, errors.New("授权或预算待核对，请勿重复绑定。")
+		}
+		g.UsedModelRequests = current.UsedModelRequests
+		g.UsedTotalTokens = current.UsedTotalTokens
+		g.UsedCostUSDMicros = current.UsedCostUSDMicros
+	}
 	actions := g.enabledActions()
 	if len(actions) == 0 {
 		return g, errors.New("请至少预授权一项操作。")
@@ -489,6 +514,7 @@ func syncBindAvatarGrant(ctx context.Context, call avatarCallFn, path string, g 
 	opID := g.PendingOperationID
 	if g.PendingSyncOp != "bind" || !validLinkID.MatchString(opID) {
 		opID = qwPaUUID()
+		g.Status = "Draft"
 		g.PendingSyncOp = "bind"
 		g.PendingOperationID = opID
 		if err := saveAvatarGrant(path, g); err != nil {
@@ -559,6 +585,27 @@ func syncBindAvatarGrant(ctx context.Context, call avatarCallFn, path string, g 
 
 // revokeAvatarGrantLocal stops the avatar offline immediately before trying remote sync.
 func revokeAvatarGrantLocal(path string, g avatarGrant, reason string) (avatarGrant, error) {
+	return stopAvatarGrant(path, g, "Revoked", reason)
+}
+
+func stopAvatarGrant(path string, g avatarGrant, status, reason string) (avatarGrant, error) {
+	avatarGrantMu.Lock()
+	defer avatarGrantMu.Unlock()
+	if live, ok, err := loadAvatarGrant(path); err != nil {
+		return g, err
+	} else if ok {
+		if live.GrantID != g.GrantID || live.GrantVersion != g.GrantVersion {
+			return g, errors.New("授权版本已变更，请重新打开设置。")
+		}
+		g = live
+	}
+	if status == "Paused" {
+		if g.Status != "Active" {
+			return g, errAvatarAuth
+		}
+		g.Status = status
+		return g, writeAvatarGrant(path, g)
+	}
 	if reason == "" {
 		reason = "member_revoked_local"
 	}
@@ -569,7 +616,7 @@ func revokeAvatarGrantLocal(path string, g avatarGrant, reason string) (avatarGr
 	g.PendingSyncOp = "revoke"
 	g.RevokedAt = time.Now().UTC().Format(time.RFC3339)
 	g.RevokeReason = reason
-	if err := saveAvatarGrant(path, g); err != nil {
+	if err := writeAvatarGrant(path, g); err != nil {
 		return g, err
 	}
 	return g, nil

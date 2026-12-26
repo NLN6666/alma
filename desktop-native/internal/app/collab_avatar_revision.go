@@ -59,7 +59,9 @@ func (r *avatarRunner) tryBeginFormalRejectionRevision(ctx context.Context, call
 	rec.PendingOp = &avatarPendingOp{
 		OperationID: opID, OpType: "task.execution.revision.begin", CreatedAt: r.now().Format(time.RFC3339),
 	}
-	_ = saveAvatarRun(runPath, *rec)
+	if err := saveAvatarRun(runPath, *rec); err != nil {
+		return false, err
+	}
 
 	var started startedExecutionRevisionPayload
 	err = call(ctx, "begin_revision", map[string]any{
@@ -167,7 +169,9 @@ func (r *avatarRunner) tryDiagnoseCiFailure(ctx context.Context, call avatarCall
 	rec.PendingOp = &avatarPendingOp{
 		OperationID: opID, OpType: "task.execution.revision.begin", CreatedAt: r.now().Format(time.RFC3339),
 	}
-	_ = saveAvatarRun(runPath, *rec)
+	if err := saveAvatarRun(runPath, *rec); err != nil {
+		return false, err
+	}
 
 	var started startedExecutionRevisionPayload
 	err := call(ctx, "begin_revision", map[string]any{

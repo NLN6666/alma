@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -46,9 +45,8 @@ func (a *App) avatarInitDesk(f *linkFlow) *avatarDesk {
 	if !exists {
 		g = defaultAvatarGrant(a.collab.panel, f.target, deviceID)
 	} else {
-		g.DeviceID = deviceID
-		if f.target.Task != "" && g.Task == "" {
-			g.Task = f.target.Task
+		if g.DeviceID != deviceID {
+			d.notice = "此授权属于另一台设备，请重新授权。"
 		}
 	}
 	if f.tree.Root != "" {
@@ -86,12 +84,21 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 	}
 	f.busy = true
 	d.notice = ""
-	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	d.stepping = op == "run_step"
+	timeout := 15 * time.Second
+	if d.stepping {
+		timeout = 5 * time.Minute
+	}
+	if op == "bind" || d.stepping || op == "revoke_sync" {
+		a.collab.stopAvatar()
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, timeout)
 	f.cancel = cancel
 	panel := a.collab.panel
 	target := f.target
 	path := avatarGrantPath(avatarStoreDir(), f.key, target.Project)
 	g := d.grant
+	runner := a.newAvatarRunner(ctx, g.DeviceID)
 	policy := d.remotePolicy
 	client := a.client
 	go func() {
@@ -133,29 +140,10 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 			}
 			switch op {
 			case "run_step":
-				runner := &avatarRunner{
-					StoreDir:     avatarStoreDir(),
-					DeviceID:     g.DeviceID,
-					MCPFile:      "",
-					GitCredFile:  "",
-					TrustChecker: func(rootID string) bool { return rootID != "" && a.tpTrusted(rootID) },
-					ProviderLookup: func(c context.Context, providerID string) (api.ProvConfig, bool) {
-						ps, e := client.ProvList(c)
-						if e != nil {
-							return api.ProvConfig{}, false
-						}
-						for _, p := range ps {
-							if p.ID == providerID {
-								return p, true
-							}
-						}
-						return api.ProvConfig{}, false
-					},
-				}
 				summary, e := runner.ReconcileAndStep(ctx, panel, target, path)
 				err = e
 				a.update(func() {
-					if !a.linkActive(f) || f.avatar != d {
+					if !a.linkActive(f) || f.avatar != d || !d.stepping {
 						return
 					}
 					d.run = summary.Run
@@ -184,7 +172,7 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 			case "bind":
 				nextGrant, err = syncBindAvatarGrant(ctx, call, path, g, target, policy)
 				if err == nil {
-					outNotice = "已保存并同步授权引用 v" + fmt.Sprint(nextGrant.GrantVersion) + "（执行入口仍关闭）。"
+					outNotice = "已保存并同步授权引用 v" + fmt.Sprint(nextGrant.GrantVersion) + "。"
 				}
 			case "revoke_sync":
 				var synced bool
@@ -201,8 +189,20 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 			if !a.linkActive(f) || f.avatar != d {
 				return
 			}
+			if op == "run_step" && !d.stepping {
+				return
+			}
 			f.busy = false
+			d.stepping = false
+			if op == "run_step" {
+				if live, ok, e := loadAvatarGrant(path); e == nil && ok {
+					nextGrant = live
+				}
+			}
 			d.grant = nextGrant
+			if op == "bind" || op == "run_step" || op == "revoke_sync" {
+				a.wakeAvatar()
+			}
 			if nextPolicy != nil {
 				d.remotePolicy = nextPolicy
 			}
@@ -238,7 +238,7 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 
 	ui.Scroll(c.Key("avatar-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Column(c).Padding(20).Gap(10).FillWidth().Children(func() {
-			if sButton(c.Key("avatar-back"), p, btnGhost, "返回关联页面", false).Clicked() {
+			if sButton(c.Key("avatar-back"), p, btnGhost, "返回关联页面", f.busy).Clicked() {
 				f.avatar = nil
 				return
 			}
@@ -251,6 +251,36 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			if d.notice != "" {
 				text(d.notice)
+			}
+			if g.Status == "Active" && (!f.busy || d.stepping) {
+				pause := sButton(c.Key("avatar-pause"), p, btnOutline, "暂停分身", false).Clicked()
+				revoke := sButton(c.Key("avatar-revoke"), p, btnOutline, "立即撤销本机授权", false).Clicked()
+				if pause || revoke {
+					a.collab.stopAvatar()
+					if d.stepping {
+						f.cancel()
+						d.stepping = false
+						f.busy = false
+					}
+					path := avatarGrantPath(avatarStoreDir(), f.key, f.target.Project)
+					status := "Paused"
+					if revoke {
+						status = "Revoked"
+					}
+					updated, err := stopAvatarGrant(path, *g, status, "member_revoked_local")
+					if err != nil {
+						d.notice = err.Error()
+						return
+					}
+					d.grant = updated
+					d.confirmOp = ""
+					d.notice = "已在本机暂停分身，保留所有进度与工作树。"
+					if revoke {
+						d.notice = "本机已停用 · 正在尝试同步远端撤权…"
+						a.avatarRunRemote(f, "revoke_sync")
+					}
+					return
+				}
 			}
 			if f.busy {
 				text("正在核对单项目非管理分身凭据与服务端策略…")
@@ -366,10 +396,10 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				muted("Gitea：" + f.target.URL + "（仅在预授权 Git/PR 时由本机成员凭据推送开发分支）")
 			}
 
-			text("可读资料范围")
+			text("允许发送给模型的任务资料（另含可写文件内容）")
 			for _, ref := range []struct{ key, label string }{
-				{"title", "任务标题"}, {"description", "任务说明"}, {"checklist", "检查清单"},
-				{"dependencies", "依赖摘要"}, {"attachments", "任务附件"},
+				{"title", "任务标题"}, {"description", "任务说明及验收条件"}, {"checklist", "检查清单"},
+				{"dependencies", "依赖摘要"}, {"attachments", "任务附件名称与大小"},
 			} {
 				prefix := "[ ] "
 				if g.ReadableRefs[ref.key] {
@@ -438,7 +468,12 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					}
 				}
 				g.AllowedDispatchers = dispatchers
+				g.Automatic = true
 				summary, _ := json.MarshalIndent(map[string]any{
+					"自动执行":                 "保存后在当前项目内自动推进；离开项目暂停，重连后重新核对。",
+					"任务范围":                 f.target.Task,
+					"模型可见资料":               g.ReadableRefs,
+					"测试命令":                 g.TestCommand,
 					"deviceId":             g.DeviceID,
 					"agentId":              g.AgentID,
 					"modelRecipientHost":   g.ProviderEndpointHost,
@@ -451,28 +486,15 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				d.confirmText = string(summary)
 				return
 			}
-			if button("avatar-pause", "暂停分身") {
-				g.Status = "Paused"
-				_ = saveAvatarGrant(avatarGrantPath(avatarStoreDir(), f.key, f.target.Project), *g)
-				d.notice = "已在本机暂停分身，保留所有进度与工作树。"
-				return
-			}
-			if button("avatar-revoke", "立即撤销本机授权") {
-				updated, err := revokeAvatarGrantLocal(avatarGrantPath(avatarStoreDir(), f.key, f.target.Project), *g, "member_revoked_local")
-				if err != nil {
-					d.notice = err.Error()
-					return
-				}
-				d.grant = updated
-				d.notice = "本机已停用 · 正在尝试同步远端撤权…"
-				a.avatarRunRemote(f, "revoke_sync")
-				return
-			}
 			if g.PendingSyncOp == "revoke" && button("avatar-sync-revoke", "同步/核实远端撤权回执") {
 				a.avatarRunRemote(f, "revoke_sync")
 				return
 			}
 			if f.target.Task != "" && button("avatar-manual-fallback", "转人工逐项确认流程") {
+				if g.Status == "Active" {
+					d.notice = "请先暂停分身，再转人工。"
+					return
+				}
 				f.avatar = nil
 				f.work = &workState{model: a.pickModelFor(f.chat), op: "preview"}
 				a.loadLink(f, f.workspace, "work")

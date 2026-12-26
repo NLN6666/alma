@@ -31,6 +31,8 @@ type collabState struct {
 	links                     linkSession
 	devDrafts                 map[devScope]map[string]*devFile
 	designDrafts              map[string]*designDraft
+	wasShown                  bool
+	delivery                  *avatarSchedule
 	host                      *App
 }
 
@@ -144,6 +146,7 @@ func (s *collabState) allow(raw string) bool {
 }
 
 func (s *collabState) reset(status string) {
+	s.stopAvatar()
 	s.dropFlow()
 	s.designDrafts = nil
 	s.links = linkSession{}
@@ -379,6 +382,10 @@ func (a *App) collabConnect() {
 
 func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 	s := &a.collab
+	if !s.wasShown {
+		s.wasShown = true
+		a.wakeAvatar()
+	}
 	button := func(label string, variant btnVariant) bool {
 		return mgBtn(c.Key(label), p, btnOpt{V: variant, Label: label, Sm: true}).Clicked()
 	}
@@ -387,7 +394,9 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			if f := s.links.flow; f == nil || f.code == nil || f.code.review == nil {
 				s.dropFlow()
 			}
-			s.shown = false
+			s.stopAvatar()
+		s.wasShown = false
+		s.shown = false
 		}
 		ui.Text(c, "项目协作").TextColor(p.Foreground)
 		ui.Box(c).Grow(1).Height(28).DragWindow()
