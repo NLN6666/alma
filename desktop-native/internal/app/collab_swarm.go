@@ -189,9 +189,62 @@ type swarmRoom struct {
 	approval                          *swarmApproval
 	timer                             *time.Timer
 	cancel                            context.CancelFunc
+	pulse                             *swarmPulse
+	serial                            uint64
+	pending                           string
+}
+
+// The binding owns the clock, not an individual model request. Server time
+// determines the available renewal window; a late reply cannot revive a lease.
+type swarmPulse struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (p *swarmPulse) run(v swarmSnapshot, interval time.Duration, call swarmCall, away func() bool, report func(swarmSnapshot, error)) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		var remaining time.Duration
+		for _, card := range v.Cards {
+			if card.User == v.User {
+				remaining = card.Until.Sub(v.Now)
+				break
+			}
+		}
+		renew, done := context.WithTimeout(p.ctx, remaining)
+		select {
+		case <-renew.Done():
+			done()
+			if p.ctx.Err() == nil {
+				p.cancel()
+				report(swarmSnapshot{}, errSwarmUnknown)
+			}
+			return
+		case <-ticker.C:
+		}
+		next, err := call(renew, swarmRequest{Op: "beat", Lease: v.Lease, Away: away()})
+		late := renew.Err() != nil
+		done()
+		if p.ctx.Err() != nil {
+			return
+		}
+		if err != nil || late || next.Lease != v.Lease {
+			p.cancel()
+			report(swarmSnapshot{}, errSwarmUnknown)
+			return
+		}
+		v = next
+		report(v, nil)
+	}
 }
 
 func (r *swarmRoom) stop() {
+	if r.pulse != nil {
+		r.pulse.cancel()
+		r.pulse = nil
+	}
+	r.serial++
 	if r.timer != nil {
 		r.timer.Stop()
 	}
@@ -200,6 +253,84 @@ func (r *swarmRoom) stop() {
 	}
 	r.approval = nil
 }
+
+func (r *swarmRoom) disconnect(err error) {
+	r.stop()
+	r.busy = false
+	r.offline = true
+	r.unknown = r.pending
+	r.notice = err.Error()
+	r.view = swarmSnapshot{}
+}
+
+func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away func() bool) {
+	r := f.swarm
+	r.offline = false
+	r.unknown = ""
+	r.view = v
+	if r.approval != nil && (!reflect.DeepEqual(v.find(r.approval.item.ID), r.approval.item) || v.Lease != r.approval.lease) {
+		r.approval = nil
+	}
+	panel, i := a.collab.panel, f.target
+	p, d, e := swarmSettings(panel, i)
+	p.Key = ""
+	r.policy, r.digest = p, d
+	interval := time.Duration(v.Interval) * time.Second
+	if !v.bound() {
+		if r.pulse != nil {
+			r.pulse.cancel()
+			r.pulse = nil
+		}
+		r.timer = time.AfterFunc(interval, func() {
+			a.update(func() {
+				if f.swarm == r && a.linkActive(f) && !r.busy && !r.offline && !r.view.bound() {
+					a.swarmSend(f, []swarmRequest{{Op: "sync"}}, nil)
+				}
+			})
+		})
+		return
+	}
+	if r.pulse == nil {
+		ctx, cancel := context.WithCancel(a.ctx)
+		pulse := &swarmPulse{ctx, cancel}
+		r.pulse = pulse
+		renew := func(ctx context.Context, q swarmRequest) (swarmSnapshot, error) {
+			cfg, hash, err := swarmSettings(panel, i)
+			if err != nil || !cfg.Enabled || hash != d {
+				q.Op = "leave"
+			}
+			return call(ctx, q)
+		}
+		go pulse.run(v, interval, renew, away, func(next swarmSnapshot, err error) {
+			a.update(func() {
+				if f.swarm != r || r.pulse != pulse {
+					return
+				}
+				if !a.linkActive(f) {
+					r.stop()
+					return
+				}
+				if err != nil {
+					r.disconnect(err)
+					return
+				}
+				// A renewal sent before a mutation must not replace its receipt.
+				if !r.busy && next.Now.After(r.view.Now) {
+					a.swarmObserve(f, next, call, away)
+				}
+			})
+		})
+	}
+	if r.approval == nil && e == nil && d == r.bindingDigest {
+		for _, x := range v.Items {
+			if p.decision(i, x, away(), v.Now) == "auto" {
+				a.swarmSend(f, nil, &swarmApproval{x, d, v.Lease, true})
+				return
+			}
+		}
+	}
+}
+
 func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApproval) {
 	r := f.swarm
 	if r == nil || r.busy || !a.linkActive(f) {
@@ -210,7 +341,23 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 	}
 	r.busy = true
 	r.notice = ""
-	ctx, cancel := context.WithTimeout(a.ctx, 40*time.Second)
+	base := a.ctx
+	if r.pulse != nil {
+		if len(commands) == 1 && (commands[0].Op == "leave" || commands[0].Op == "disable" || commands[0].Op == "hide") {
+			r.pulse.cancel()
+			r.pulse = nil
+		} else {
+			base = r.pulse.ctx
+		}
+	}
+	ctx, cancel := context.WithTimeout(base, 40*time.Second)
+	r.serial++
+	serial := r.serial
+	if approval != nil {
+		r.pending = approval.item.ID
+	} else {
+		r.pending = commands[0].ID
+	}
 	r.cancel = cancel
 	panel, i, lease := a.collab.panel, f.target, r.view.Lease
 	if len(commands) == 1 && commands[0].Op == "bind" {
@@ -238,54 +385,18 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 			}
 		}
 		a.update(func() {
-			if f.swarm != r || !a.linkActive(f) {
+			if f.swarm != r || !a.linkActive(f) || serial != r.serial {
 				return
 			}
 			r.busy = false
 			r.cancel = nil
 			if err != nil {
-				r.offline = true
-				r.unknown = last
-				r.approval = nil
-				r.notice = err.Error()
-				r.view = swarmSnapshot{}
+				r.pending = last
+				r.disconnect(err)
 				return
 			}
-			r.offline = false
-			r.unknown = ""
-			r.view = v
-			if r.approval != nil && (!reflect.DeepEqual(v.find(r.approval.item.ID), r.approval.item) || v.Lease != r.approval.lease) {
-				r.approval = nil
-			}
-			p, d, e := swarmSettings(panel, i)
-			p.Key = ""
-			r.policy, r.digest = p, d
-			if v.bound() && r.approval == nil {
-				if e == nil && d == r.bindingDigest {
-					for _, x := range v.Items {
-						if p.decision(i, x, away(), v.Now) == "auto" {
-							a.swarmSend(f, nil, &swarmApproval{x, d, v.Lease, true})
-							return
-						}
-					}
-				}
-			}
-			r.timer = time.AfterFunc(time.Duration(v.Interval)*time.Second, func() {
-				a.update(func() {
-					if f.swarm != r || !a.linkActive(f) || r.busy {
-						return
-					}
-					q := swarmRequest{Op: "sync"}
-					if r.view.bound() {
-						q.Op = "beat"
-						p, d, e := swarmSettings(panel, i)
-						if e != nil || !p.Enabled || d != r.bindingDigest {
-							q.Op = "leave"
-						}
-					}
-					a.swarmSend(f, []swarmRequest{q}, nil)
-				})
-			})
+			r.pending = ""
+			a.swarmObserve(f, v, call, away)
 		})
 	}()
 }

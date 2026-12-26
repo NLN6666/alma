@@ -400,3 +400,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 - `Mode` 选 `deny`、`ask` 或 `auto`。`Rules` 按 `Member`、`Agent`（省略表示本人，`*` 匹配双方）、`Task`、`Purpose`、`Until`（RFC3339）限定；拒绝优先。自动放行要求精确成员和代理，且指定任务、期限或 `Session:true`，否则逐次确认。更改配置后重新绑定。`Daily`、`ProjectDaily`、`MemberDaily`、`ChainLimit`、`MaxOutput` 分别限制本机账号、项目、请求人、调用链和单次输出 token，均需设置正整数；当前邀请上限 256。UTC 日账在配置同路径的 `.usage` 目录，未知用量保留上限。不是跨设备总账、输入 token 或金额上限。
 - `TestCollabSwarm*`、关联身份及工作树定向测试、Web/WASM 构建、CollabPanel Release 构建与 `--swarm-pg` 通过。临时 PostgreSQL 19 三成员覆盖独立审批、回环委托拒绝、暂停、人工介入、过期、手机独立登录、改派与迟到回执。临时 WebView2 独立配置注入合成登录 Cookie，原生请求经真实 HTTPS、CSRF、数据库、回环计数器，重复许可共一次推理、数据库一份对应结果。已清理临时实例。
 - 非完整实机验收：离开和过期按状态及数据库时间模拟；未执行双机物理断网、锁屏、休眠、关机、真实模型或发布。改派的是讨论子任务，不改看板负责人，不代交 PR。
+
+2026-12-26 19:35 · P7 续租补测：续租不再等待推理结束。短租约模拟中，连续两次推理分别等待五次心跳后均发布成功；第三次在途中撤销租约，未发布。`TestCollabSwarm*` 与 `TestCollabLinkIdentity` 共 5 项通过。未重复双端联调。
