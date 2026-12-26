@@ -33,6 +33,7 @@ type linkSession struct {
 	flow      *linkFlow
 }
 type linkFlow struct {
+	design                                                         *designRoom
 	dev                                                            *devDesk
 	work                                                           *workState
 	quote                                                          workQuote
@@ -108,6 +109,9 @@ func (s *collabState) contextEvent(source string, m collabMessage) {
 		return
 	}
 	s.dropFlow()
+	if next.User == "" || next.User != s.links.selection.User {
+		s.designDrafts = nil
+	}
 	s.links.selection = next
 	if next.Project != "" && s.shown && !s.blocked && !s.confirmClose && s.pending.ID == "" {
 		s.links.flow = &linkFlow{target: linkIdentity{Project: next.Project, Task: next.Task, User: next.User, Version: next.Version}}
@@ -226,8 +230,20 @@ func (a *App) linkResolved(f *linkFlow, raw string) {
 	var i linkIdentity
 	if !decodeCollabLink(raw, &i, 8) || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Task != "" && !linkNumber(i.Version) || i.Task == "" && i.Version != "" ||
 		(i.Binding != "" || i.Repository != "" || i.URL != "") && (!validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.URL == "" || collabBase(i.URL) != i.URL) {
+		if f.design != nil {
+			delete(s.designDrafts, linkDigest(f.key, f.target.Project, f.target.Task))
+		}
 		s.dropFlow()
 		s.status = "无法验证关联。请检查账号、项目和任务权限。"
+		return
+	}
+	if f.action == "design" {
+		if i.Task == "" || i.Archived || i.Version != f.target.Version || f.design == nil {
+			s.dropFlow()
+			s.status = errDesignVersion.Error()
+			return
+		}
+		a.designResolved(f, i)
 		return
 	}
 	book, err := readLinks(f.key)

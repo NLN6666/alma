@@ -30,6 +30,7 @@ type collabState struct {
 	pending                   collabMessage
 	links                     linkSession
 	devDrafts                 map[devScope]map[string]*devFile
+	designDrafts              map[string]*designDraft
 	host                      *App
 }
 
@@ -144,6 +145,7 @@ func (s *collabState) allow(raw string) bool {
 
 func (s *collabState) reset(status string) {
 	s.dropFlow()
+	s.designDrafts = nil
 	s.links = linkSession{}
 	if s.timer != nil {
 		s.timer.Stop()

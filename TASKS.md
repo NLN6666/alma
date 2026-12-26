@@ -358,3 +358,12 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 - `ALMA_TEST_CLANGD=1` 下 `TestCollabDev*` 五项通过，含中文、CRLF、冲突和取消、路径与草稿隔离、C/C++ 错误和修复。协作、信任、工作树、终端、编辑器和 Diff 定向回归及 `almapack -web-only` 通过。临时 Git 仓库对比已保存版本与 HEAD，暂存区未变。
 - 临时 Go overlay 分段实测：本机 alma-server 0.4.3052 的真实终端回显所选目录；隔离 VS Code 修改保存同一文件，MyGo 双栏保留两份内容并阻止旧保存；WebView2 加载本地编译的 `alma.ts` 与合成任务，选工作区、绑定、打开文件、切回焦点检测磁盘改动、保留草稿后显式保存通过。测试实例已清理。
 - 非完整 V6：未接真实 CollabPanel 登录和撤权，未实测 Visual Studio，未跑 V1 全量。P6-02、03 和跨阶段验收仍未完成。
+
+2026-12-26 17:10 · P6-02 开始实施。Alma 桌面负责无 Git 的 Design、离线源稿与导出、授权素材及审核交付，单独验证节点评论可见范围。
+
+2026-12-26 17:28 · P6-02 本地实现、定向回归及隔离交付演练通过，未发布。任务关联页直接点「Design · 打开设计画布」，无需工作区、Git、对话或模型。960×600 单页，文字、矩形、PNG/JPEG、拖动与图层调整、撤销/重做和 64 个手动版本。保存 JSON 源稿后可重开；PNG 和单页光栅 PDF 仅含当前画面。离开前保存，内存草稿不跨登录。`ALMA_DISABLE_DESIGN=1` 重启关闭。
+
+- 任务素材及交付：`ALMA_DESIGN_MCP_FILE` 指向工作区外的私有 JSON 数组，字段同 6.1（Panel、User、Project、Token）。限本人单项目，读取需 `panel:read`，暂存与发布另需 `panel:write`，拒绝管理令牌。审核只适用于 Files 任务；节点评论另选并确认。暂存后核对接收范围再发布。回执丢失时先核实，文件未变时沿用上传编号，过期或版本变化后核实并取消旧暂存。P4 仍只接受只读凭据。
+- 兼容范围：对照 [Open Vetta 726b4c6 的 v1 目录契约](https://github.com/openvetta/open-vetta/blob/726b4c645ea71fcb0053c6b3b6ecde0006640dd2/packages/plugins/presets/vetta-ui-design/src/vetd/manifest-types.ts)（Apache-2.0），未引入第三方运行时。仅测试 Alma 静态单画框 `.vetd` 自身往返，打开包中 `design.json` 恢复 Alma 图层；不执行外部 TSX，不承诺 Vetta 原生工程或 `.vetdz` 兼容。
+- Windows 定向 Go：`internal/design`、`TestCollabDesign*`、原协作及工作树相关回归、`almapack -web-only` 通过。临时 MyGo/WebView2 驱动使用本地 `alma.ts` 与合成任务桥、隔离 alma-server 0.4.3052，移除 Git 后进入画布、编辑、保存重开、预览、暂存并确认审核通过。保存框目标由测试指定，非人工点选。
+- 真实隔离 CollabPanel HTTPS、PostgreSQL 19、临时文件卷和学生/教师账号：在客户端丢弃成功回执，验证同键重试、过期拒绝、核实、退回、素材逐字节下载、另发评论与 PDF 重提。首轮发现当前交付和历史返回相同附件，按文件 ID 去重后重跑通过；教师看到两次交付和一条独立评论，审核附件未混入评论。服务与测试数据已清理。未做整套 V1、完整登录到审核的 V6 或生产部署。

@@ -53,6 +53,10 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		s.dropFlow()
 		return
 	}
+	if f.design != nil {
+		a.designView(c, p, f)
+		return
+	}
 	if f.dev != nil {
 		if !a.tpTrusted(f.tree.Root) {
 			s.dropFlow()
@@ -102,6 +106,11 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			if f.spaces != nil || f.workspace == "" {
+				if i := f.target; i.Task != "" && !i.Archived && !webBuild && designEnabled() && button("design", "Design · 打开设计画布") {
+					f.design = &designRoom{}
+					a.designRequest(f, "open", designAsset{})
+					return
+				}
 				text("选择实际工作区。子工作树沿用根项目关联，执行目录仍为所选工作树。")
 				for _, w := range f.spaces {
 					if w.IsTemporary || sbWsArchived(&w) {
