@@ -230,11 +230,10 @@ func (a *App) linkResolved(f *linkFlow, raw string) {
 	var i linkIdentity
 	if !decodeCollabLink(raw, &i, 8) || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Task != "" && !linkNumber(i.Version) || i.Task == "" && i.Version != "" ||
 		(i.Binding != "" || i.Repository != "" || i.URL != "") && (!validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.URL == "" || collabBase(i.URL) != i.URL) {
-		if f.design != nil {
-			delete(s.designDrafts, linkDigest(f.key, f.target.Project, f.target.Task))
-		}
+		// The bridge also returns unavailable on transport failure. Hide the
+		// editor, but leave its scoped draft behind the next successful resolve.
 		s.dropFlow()
-		s.status = "无法验证关联。请检查账号、项目和任务权限。"
+		s.status = "无法验证关联。请检查网络、账号和任务权限后重新打开。"
 		return
 	}
 	if f.action == "design" {

@@ -9,9 +9,56 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/design"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func TestCollabDesignOfflineBeforeStage(t *testing.T) {
+	t.Setenv("ALMA_DISABLE_DESIGN", "")
+	a, _ := liveApp()
+	a.client = api.NewClient("http://127.0.0.1:23001")
+	s := &a.collab
+	s.shown, s.ready, s.panel = true, true, "https://panel.invalid/"
+	s.links.selection.User = "owner"
+	id := linkIdentity{User: "owner", Project: "project", Task: "poster", Version: "7"}
+	path := filepath.Join(t.TempDir(), "receipt.json")
+	open := func(target linkIdentity, raw string) *linkFlow {
+		f := &linkFlow{current: a.current, key: a.linkKey(), action: "design", target: target, design: &designRoom{pending: designRequest{op: "open", path: path}}}
+		s.links.flow = f
+		a.linkResolved(f, raw)
+		return f
+	}
+	raw, _ := json.Marshal(id)
+	f := open(id, string(raw))
+	if f.design.designDraft == nil {
+		t.Fatal(s.status)
+	}
+	if err := f.design.add("text"); err != nil {
+		t.Fatal(err)
+	}
+	f.design.pending = designRequest{op: "stage", path: path, identity: id}
+	a.linkResolved(f, "unavailable")
+	if s.links.flow != nil {
+		t.Fatal("unverified editor remained visible")
+	}
+	if _, e := os.Stat(path); !os.IsNotExist(e) {
+		t.Fatal("unexpected upload intent")
+	}
+	other := id
+	other.Task = "another"
+	b, _ := json.Marshal(other)
+	if r := open(other, string(b)).design; r.designDraft == nil || len(r.doc.Layers) != 0 {
+		t.Fatal("draft crossed tasks")
+	}
+	if r := open(id, "unavailable").design; r.designDraft != nil {
+		t.Fatal("failed verification restored draft")
+	}
+	r := open(id, string(raw)).design
+	if r.designDraft == nil || !r.dirty || len(r.doc.Layers) != 1 || r.pending.op != "" || r.preview.Data != nil {
+		t.Fatal("lost draft or replayed intent")
+	}
+}
 
 func TestCollabDesignCanvas(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())

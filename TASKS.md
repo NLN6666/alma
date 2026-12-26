@@ -367,3 +367,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 - 兼容范围：对照 [Open Vetta 726b4c6 的 v1 目录契约](https://github.com/openvetta/open-vetta/blob/726b4c645ea71fcb0053c6b3b6ecde0006640dd2/packages/plugins/presets/vetta-ui-design/src/vetd/manifest-types.ts)（Apache-2.0），未引入第三方运行时。仅测试 Alma 静态单画框 `.vetd` 自身往返，打开包中 `design.json` 恢复 Alma 图层；不执行外部 TSX，不承诺 Vetta 原生工程或 `.vetdz` 兼容。
 - Windows 定向 Go：`internal/design`、`TestCollabDesign*`、原协作及工作树相关回归、`almapack -web-only` 通过。临时 MyGo/WebView2 驱动使用本地 `alma.ts` 与合成任务桥、隔离 alma-server 0.4.3052，移除 Git 后进入画布、编辑、保存重开、预览、暂存并确认审核通过。保存框目标由测试指定，非人工点选。
 - 真实隔离 CollabPanel HTTPS、PostgreSQL 19、临时文件卷和学生/教师账号：在客户端丢弃成功回执，验证同键重试、过期拒绝、核实、退回、素材逐字节下载、另发评论与 PDF 重提。首轮发现当前交付和历史返回相同附件，按文件 ID 去重后重跑通过；教师看到两次交付和一条独立评论，审核附件未混入评论。服务与测试数据已清理。未做整套 V1、完整登录到审核的 V6 或生产部署。
+
+2026-12-26 17:30 · P6-02 补测：暂存前任务核验断网时隐藏画布，保留本窗口隔离草稿；原身份和任务重新核验通过才能恢复，不重放暂存。`TestCollabDesignOfflineBeforeStage`、关联和切换保护通过。画布测试因已清理的截图目录失败，移除临时截图环境变量后单项通过。
