@@ -99,3 +99,131 @@ export interface CollabAdaptedDeliveryResult {
   fallbackManual: boolean
   reason: string | null
 }
+
+export interface CollabReadyAssignmentCandidate {
+  projectId: string
+  taskId: string
+  taskVersion: string
+  policyVersion: string
+  assignmentVersion: string
+  deliverable: string
+  timing: string
+}
+
+export interface CollabReadyAssignmentPage {
+  schemaVersion: number
+  items: CollabReadyAssignmentCandidate[]
+  nextCursor: string | null
+}
+
+export interface CollabExecutionView {
+  executionId: string
+  executionCycle: string
+  executionVersion: string
+  taskVersion: string
+  policyVersion: string
+  assignmentVersion: string
+  memberId: string
+  agentId: string
+  deviceId: string
+  leaseGeneration: string
+  leaseExpiresAt: string
+  state: string
+  revisionRound: number
+  revisionLimit: number
+  lastAction: string | null
+  blockedReasons: string[]
+  lastVerifiedAt: string
+  humanTakenOver?: boolean
+  usedModelRequests?: number
+  usedTotalTokens?: string
+  usedCostUsdMicros?: string
+}
+
+export interface CollabExecutionPull {
+  pullBindingId: string
+  slotId: string
+  instanceId: string
+  repositoryId: string
+  number: string
+  sourceBranch: string
+  targetBranch: string
+  headSha: string
+  state: string
+  createdBy: string
+  source: string
+  required: boolean
+  repairsSubmissionId?: string | null
+}
+
+export interface CollabCheckRun {
+  provider: string
+  checkKey: string
+  headSha: string
+  runId: string
+  attempt: number
+  result: string
+  url: string
+  observedAt: string
+}
+
+export interface CollabTestRunEvidence {
+  snapshotSha: string
+  commandId: string
+  result: string
+  url?: string | null
+}
+
+export interface CollabDeliveryEvidence {
+  evidenceId: string
+  evidenceVersion: string
+  digest: string
+  policyVersion: string
+  executionId: string
+  executionCycle: string
+  revisionRound: number
+  pulls: CollabExecutionPull[]
+  checks: CollabCheckRun[]
+  merges: unknown[]
+  deployments: unknown[]
+  tests: CollabTestRunEvidence[]
+  deliverableRefs: string[]
+  verifiedAt: string
+  complete: boolean
+  blockedReasons: string[]
+}
+
+export interface CollabFrozenEvidenceDiffItem {
+  field: string
+  frozenValue: string
+  liveValue: string
+}
+
+export interface CollabFrozenEvidenceDiffView {
+  submissionId: string
+  frozenEvidenceId: string
+  frozenDigest: string
+  invalidated: boolean
+  invalidatedAt: string | null
+  invalidationReasons: string[]
+  items: CollabFrozenEvidenceDiffItem[]
+}
+
+export interface CollabDeliveryEvidenceResponse {
+  schemaVersion: number
+  current: CollabDeliveryEvidence | null
+  frozen: CollabDeliveryEvidence | null
+  diff: CollabFrozenEvidenceDiffView | null
+  serverTime: string
+}
+
+export interface CollabSubmissionReceipt {
+  submissionId: string
+  taskVersion: string
+  executionId: string
+  executionCycle: string
+  revisionRound: number
+  evidenceId: string
+  digest: string
+  submittedAt: string
+}

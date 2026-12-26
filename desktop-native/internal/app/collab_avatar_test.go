@@ -41,7 +41,7 @@ func TestCollabAvatarSharedFixtureContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("unmarshal shared fixture: %v", err)
 	}
-	if doc.SchemaVersion != 1 || len(doc.Cases) != 8 {
+	if doc.SchemaVersion != 1 || len(doc.Cases) != 11 {
 		t.Fatalf("unexpected fixture header: v=%d len=%d", doc.SchemaVersion, len(doc.Cases))
 	}
 	for _, tc := range doc.Cases {
@@ -127,7 +127,8 @@ func TestCollabAvatarAuthorityAndTokenGuards(t *testing.T) {
 
 	otherBranch := "release"
 	policy := &deliveryPolicyEnvelope{
-		SchemaVersion: 1,
+		SchemaVersion:    1,
+		ExecutionEnabled: false,
 		Policy: &deliveryPolicyPayload{
 			Mode:              "Agent",
 			PolicyVersion:     "2",
@@ -253,8 +254,8 @@ func TestCollabAvatarViewAndCancelMakesZeroCalls(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	joined := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(joined, "AD1 阶段") || !strings.Contains(joined, "api.openai.com") || !strings.Contains(joined, "数据接收方与资料范围预览") {
-		t.Fatalf("missing required AD1 / recipient disclosures:\n%s", joined)
+	if !strings.Contains(joined, "AD2–AD4（MVP）") || !strings.Contains(joined, "api.openai.com") || !strings.Contains(joined, "数据接收方与资料范围预览") {
+		t.Fatalf("missing required AD2-AD4 / recipient disclosures:\n%s", joined)
 	}
 	if err := tt.Click("预览保存并同步授权引用"); err != nil {
 		t.Fatal(err)

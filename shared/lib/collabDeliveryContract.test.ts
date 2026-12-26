@@ -33,9 +33,9 @@ const fixturePath = resolve(import.meta.dirname, '__fixtures__/collabAutomatedDe
 const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as { schemaVersion: number; cases: FixtureCase[] }
 
 describe('collabAutomatedDelivery v1 shared contract fixture', () => {
-  it('validates all 8 shared cases without 64-bit truncation', () => {
+  it('validates all 11 shared cases without 64-bit truncation', () => {
     expect(fixture.schemaVersion).toBe(1)
-    expect(fixture.cases).toHaveLength(8)
+    expect(fixture.cases).toHaveLength(11)
 
     const byId = new Map(fixture.cases.map(item => [item.id, item]))
 
@@ -91,6 +91,27 @@ describe('collabAutomatedDelivery v1 shared contract fixture', () => {
       fallbackManual: true,
       reason: 'unknown_delivery_timing',
     })
+
+    const readyCase = byId.get('ad2_ready_assignments_and_claimed_execution')!
+    const readyItems = (readyCase.response?.items as Array<{ taskVersion: string }>) ?? []
+    expect(readyItems).toHaveLength(1)
+    expect(isDecimalInt64String(readyItems[0].taskVersion)).toBe(true)
+
+    const pullCase = byId.get('ad3_bind_execution_pull_and_zero_submission_sync')!
+    const pull = pullCase.response?.pull as { repositoryId: string; number: string }
+    expect(isDecimalInt64String(pull.repositoryId)).toBe(true)
+    expect(isDecimalInt64String(pull.number)).toBe(true)
+    expect(pull.repositoryId).toBe('9007199254740993')
+
+    const evidenceCase = byId.get('ad4_delivery_evidence_submit_and_latched_review_diff')! as FixtureCase & {
+      incompleteEvidence: { current: { blockedReasons: string[]; checks: Array<{ runId: string }> } }
+      submitResponse: { state: string; receipt: { taskVersion: string } }
+      latchedDiff: { invalidated: boolean; invalidationReasons: string[] }
+    }
+    expect(evidenceCase.incompleteEvidence.current.blockedReasons).toContain('check_skipped:ci/test')
+    expect(isDecimalInt64String(evidenceCase.incompleteEvidence.current.checks[0].runId)).toBe(true)
+    expect(evidenceCase.submitResponse.state).toBe('WaitingReview')
+    expect(evidenceCase.latchedDiff.invalidated).toBe(true)
   })
 
   it('canonicalizes payloads deterministically and rejects mismatched keys', () => {

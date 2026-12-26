@@ -17,8 +17,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// AD1 hard-closes automated claim and model execution; only configuration and grant sync are open.
-const avatarExecutionGateOpen = false
+// AD2-AD4 execution gate is open locally, subject to per-project policy.ExecutionEnabled
+// and optional emergency kill-switch ALMA_DISABLE_COLLAB_AVATAR_EXEC=1.
+const avatarExecutionGateOpen = true
+
+func avatarExecutionAllowed() bool {
+	return avatarExecutionGateOpen && os.Getenv("ALMA_DISABLE_COLLAB_AVATAR_EXEC") != "1"
+}
 
 func avatarEnabled() bool {
 	return !webBuild && os.Getenv("ALMA_DISABLE_COLLAB_AVATAR") != "1"
@@ -113,6 +118,8 @@ type avatarDesk struct {
 	notice       string
 	status       string
 	verdict      avatarAuthorityVerdict
+	run          avatarRunRecord
+	hasRun       bool
 }
 
 func defaultAvatarGrant(panel string, i linkIdentity, deviceID string) avatarGrant {
@@ -363,7 +370,7 @@ func evaluateAvatarAuthority(in avatarAuthorityInput) avatarAuthorityVerdict {
 	fallback := false
 	g := in.Grant
 
-	if !avatarExecutionGateOpen {
+	if !avatarExecutionAllowed() {
 		reasons = append(reasons, "EXECUTION_DISABLED")
 		fallback = true
 	}
@@ -401,6 +408,10 @@ func evaluateAvatarAuthority(in avatarAuthorityInput) avatarAuthorityVerdict {
 	if in.Policy == nil {
 		reasons = append(reasons, "policy_unverified")
 	} else {
+		if !in.Policy.ExecutionEnabled {
+			reasons = append(reasons, "EXECUTION_DISABLED")
+			fallback = true
+		}
 		adapted := adaptDeliveryEnvelope(*in.Policy)
 		if adapted.AutomationDisabled {
 			reasons = append(reasons, adapted.Reason)
@@ -444,10 +455,15 @@ func evaluateAvatarAuthority(in avatarAuthorityInput) avatarAuthorityVerdict {
 		}
 	}
 
+	modelPermitted := len(reasons) == 0 &&
+		g.PreauthorizedActions["call_model"] &&
+		in.Policy != nil && in.Policy.Policy != nil &&
+		slices.Contains(in.Policy.Policy.AllowedActions, "call_model")
+
 	return avatarAuthorityVerdict{
 		Allowed:                 len(reasons) == 0,
 		FallbackToManualConfirm: fallback,
-		ModelCallsPermitted:     false, // AD1 never permits automatic model calls
+		ModelCallsPermitted:     modelPermitted,
 		BlockedReasons:          reasons,
 	}
 }

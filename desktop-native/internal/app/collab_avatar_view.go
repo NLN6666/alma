@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -58,6 +59,13 @@ func (a *App) avatarInitDesk(f *linkFlow) *avatarDesk {
 	d.grant = g
 	d.writableText = strings.Join(g.WritablePaths, "\n")
 	d.dispatchText = strings.Join(g.AllowedDispatchers, "\n")
+	if f.target.Task != "" {
+		runner := &avatarRunner{StoreDir: dir, DeviceID: deviceID}
+		if rec, ok, err := loadAvatarRun(runner.runPath(a.collab.panel, f.target)); err == nil && ok {
+			d.run = rec
+			d.hasRun = true
+		}
+	}
 	d.loaded = true
 	d.verdict = evaluateAvatarAuthority(avatarAuthorityInput{
 		Grant:          d.grant,
@@ -124,6 +132,38 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 				return avatarCallMCP(ag, c, name, args, out)
 			}
 			switch op {
+			case "run_step":
+				runner := &avatarRunner{
+					StoreDir:     avatarStoreDir(),
+					DeviceID:     g.DeviceID,
+					MCPFile:      "",
+					GitCredFile:  "",
+					TrustChecker: func(rootID string) bool { return rootID != "" && a.tpTrusted(rootID) },
+					ProviderLookup: func(c context.Context, providerID string) (api.ProvConfig, bool) {
+						ps, e := client.ProvList(c)
+						if e != nil {
+							return api.ProvConfig{}, false
+						}
+						for _, p := range ps {
+							if p.ID == providerID {
+								return p, true
+							}
+						}
+						return api.ProvConfig{}, false
+					},
+				}
+				summary, e := runner.ReconcileAndStep(ctx, panel, target, path)
+				err = e
+				a.update(func() {
+					if !a.linkActive(f) || f.avatar != d {
+						return
+					}
+					d.run = summary.Run
+					d.hasRun = true
+				})
+				if err == nil {
+					outNotice = fmt.Sprintf("执行器状态：%s（动作：%s，模型调用：%d）", summary.State, summary.Action, summary.ModelCalls)
+				}
 			case "read_policy":
 				if e := verifyAvatarToken(ctx, call, target); e != nil {
 					err = e
@@ -203,7 +243,7 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			ui.Text(c, "项目分身与预授权 (ADE)").FontSize(16).TextColor(p.Foreground)
-			text("AD1 阶段：仅开放项目分身配置与授权同步，自动领取与模型执行入口保持关闭。")
+			text("AD2–AD4（MVP）：项目启用自动交付后，按本机预授权在隔离工作树中开发、测试、提 PR 并送审。")
 			muted("项目 " + f.target.Project + " · 账号 " + f.target.User)
 			muted("本机设备 ID · " + g.DeviceID + " · 授权 " + g.GrantID + " (v" + fmt.Sprint(g.GrantVersion) + ") · 状态 " + g.Status)
 			if g.PendingSyncOp == "revoke" {
@@ -246,8 +286,30 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			if d.remotePolicy != nil && d.remotePolicy.Policy != nil {
 				rp := d.remotePolicy.Policy
-				text(fmt.Sprintf("服务端策略 v%s · 模式 %s · 时机 %s · 外部规则 %s",
-					rp.PolicyVersion.String(), rp.Mode, rp.Timing, rp.ExternalRuleStatus))
+				text(fmt.Sprintf("服务端策略 v%s · 模式 %s · 时机 %s · 项目开关 %v · 外部规则 %s",
+					rp.PolicyVersion.String(), rp.Mode, rp.Timing, d.remotePolicy.ExecutionEnabled, rp.ExternalRuleStatus))
+			}
+			if d.hasRun {
+				text(fmt.Sprintf("本地执行记录：%s · 周期 %d · 租约代次 v%d · 执行版本 v%d",
+					d.run.LocalState, d.run.ExecutionCycle, d.run.LeaseGeneration, d.run.ExecutionVersion))
+				if d.run.WorktreePath != "" {
+					muted("隔离工作树：" + d.run.WorktreePath + " · 分支 " + d.run.BranchName)
+				}
+				if d.run.PullNumber != "" {
+					muted("工作中 PR #" + d.run.PullNumber + " · HEAD " + d.run.HeadSHA)
+				}
+				if d.run.TestPassed {
+					muted("本地测试通过（快照 " + d.run.TestedSnapshotDigest + "）")
+				}
+				muted(fmt.Sprintf("累计用量：请求 %d · Token %d · 费用 %d 微美元",
+					d.run.UsedModelRequests, d.run.UsedTotalTokens, d.run.UsedCostUSDMicros))
+				if d.run.BlockedReason != "" {
+					muted("阻塞原因：" + d.run.BlockedReason)
+				}
+			}
+			if f.target.Task != "" && button("avatar-run-step", "执行单步 / 轮询核对") {
+				a.avatarRunRemote(f, "run_step")
+				return
 			}
 
 			trustState := "未信任"

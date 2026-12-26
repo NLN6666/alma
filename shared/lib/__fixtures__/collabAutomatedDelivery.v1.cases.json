@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "fixtureVersion": "ad0-v1",
+  "fixtureVersion": "ad4-v1",
   "generatedAt": "2026-12-26T10:00:00Z",
   "cases": [
     {
@@ -361,6 +361,172 @@
         "unknownEnumFallbackManual": true,
         "evidenceChangedCode": "EVIDENCE_CHANGED",
         "reviewStaleCode": "REVIEW_EVIDENCE_CHANGED"
+      }
+    },
+    {
+      "id": "ad2_ready_assignments_and_claimed_execution",
+      "operation": "list_ready_assignments",
+      "response": {
+        "schemaVersion": 1,
+        "items": [
+          {
+            "projectId": "11111111-1111-4111-8111-111111111111",
+            "taskId": "22222222-2222-4222-8222-222222222222",
+            "taskVersion": "4",
+            "policyVersion": "1",
+            "assignmentVersion": "1",
+            "deliverable": "PullRequest",
+            "timing": "ChecksPassed"
+          }
+        ],
+        "nextCursor": null
+      },
+      "claimResponse": {
+        "operationId": "60000000-0000-4000-8000-000000000010",
+        "execution": {
+          "executionId": "c0000000-0000-4000-8000-000000000002",
+          "executionCycle": "1",
+          "executionVersion": "1",
+          "taskVersion": "5",
+          "policyVersion": "1",
+          "assignmentVersion": "1",
+          "memberId": "70000000-0000-4000-8000-000000000001",
+          "agentId": "avatar-main",
+          "deviceId": "a0000000-0000-4000-8000-000000000001",
+          "leaseGeneration": "1",
+          "leaseExpiresAt": "2026-12-26T10:11:30Z",
+          "state": "Claimed",
+          "revisionRound": 0,
+          "revisionLimit": 2,
+          "lastAction": "claimed",
+          "blockedReasons": [],
+          "lastVerifiedAt": "2026-12-26T10:10:00Z",
+          "humanTakenOver": false,
+          "usedModelRequests": 0,
+          "usedTotalTokens": "0",
+          "usedCostUsdMicros": "0"
+        },
+        "serverTime": "2026-12-26T10:10:00Z"
+      },
+      "expect": {
+        "candidateCount": 1,
+        "executionState": "Claimed",
+        "leaseGeneration": "1"
+      }
+    },
+    {
+      "id": "ad3_bind_execution_pull_and_zero_submission_sync",
+      "operation": "bind_execution_pull",
+      "response": {
+        "operationId": "60000000-0000-4000-8000-000000000011",
+        "pull": {
+          "pullBindingId": "e0000000-0000-4000-8000-000000000001",
+          "slotId": "main",
+          "instanceId": "https://gitea.local",
+          "repositoryId": "9007199254740993",
+          "number": "42",
+          "sourceBranch": "alma/ad-22222222-c1",
+          "targetBranch": "main",
+          "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "open",
+          "createdBy": "student-a",
+          "source": "gitea",
+          "required": true,
+          "repairsSubmissionId": null
+        },
+        "executionVersion": "4",
+        "state": "WaitingCI",
+        "serverTime": "2026-12-26T10:12:00Z"
+      },
+      "expect": {
+        "repositoryIdString": "9007199254740993",
+        "pullNumberString": "42",
+        "state": "WaitingCI"
+      }
+    },
+    {
+      "id": "ad4_delivery_evidence_submit_and_latched_review_diff",
+      "operation": "get_delivery_evidence",
+      "incompleteEvidence": {
+        "schemaVersion": 1,
+        "current": {
+          "evidenceId": "f0000000-0000-4000-8000-000000000001",
+          "evidenceVersion": "1",
+          "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "policyVersion": "1",
+          "executionId": "c0000000-0000-4000-8000-000000000002",
+          "executionCycle": "1",
+          "revisionRound": 0,
+          "pulls": [],
+          "checks": [
+            {
+              "provider": "gitea.status",
+              "checkKey": "ci/build",
+              "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "runId": "9007199254740995",
+              "attempt": 1,
+              "result": "success",
+              "url": "https://gitea.local/owner/repo/actions/runs/1",
+              "observedAt": "2026-12-26T10:13:00Z"
+            },
+            {
+              "provider": "gitea.status",
+              "checkKey": "ci/test",
+              "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "runId": "9007199254740996",
+              "attempt": 1,
+              "result": "skipped",
+              "url": "https://gitea.local/owner/repo/actions/runs/2",
+              "observedAt": "2026-12-26T10:13:01Z"
+            }
+          ],
+          "merges": [],
+          "deployments": [],
+          "tests": [],
+          "deliverableRefs": [],
+          "verifiedAt": "2026-12-26T10:13:02Z",
+          "complete": false,
+          "blockedReasons": ["check_skipped:ci/test"]
+        },
+        "frozen": null,
+        "diff": null,
+        "serverTime": "2026-12-26T10:13:02Z"
+      },
+      "submitResponse": {
+        "operationId": "60000000-0000-4000-8000-000000000012",
+        "receipt": {
+          "submissionId": "d0000000-0000-4000-8000-000000000002",
+          "taskVersion": "6",
+          "executionId": "c0000000-0000-4000-8000-000000000002",
+          "executionCycle": "1",
+          "revisionRound": 0,
+          "evidenceId": "f0000000-0000-4000-8000-000000000002",
+          "digest": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "submittedAt": "2026-12-26T10:14:00Z"
+        },
+        "executionVersion": "6",
+        "state": "WaitingReview",
+        "serverTime": "2026-12-26T10:14:00Z"
+      },
+      "latchedDiff": {
+        "submissionId": "d0000000-0000-4000-8000-000000000002",
+        "frozenEvidenceId": "f0000000-0000-4000-8000-000000000002",
+        "frozenDigest": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+        "invalidated": true,
+        "invalidatedAt": "2026-12-26T10:15:00Z",
+        "invalidationReasons": ["ci_non_green_during_review"],
+        "items": [
+          {
+            "field": "pull:main:ci",
+            "frozenValue": "passed",
+            "liveValue": "failed"
+          }
+        ]
+      },
+      "expect": {
+        "incompleteBlockedReason": "check_skipped:ci/test",
+        "submitState": "WaitingReview",
+        "latchedInvalidated": true
       }
     }
   ]

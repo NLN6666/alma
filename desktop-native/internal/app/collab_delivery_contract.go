@@ -128,6 +128,172 @@ type operationResultPayload struct {
 	ServerTime    string `json:"serverTime"`
 }
 
+type readyAssignmentCandidate struct {
+	ProjectID         string      `json:"projectId"`
+	TaskID            string      `json:"taskId"`
+	TaskVersion       json.Number `json:"taskVersion"`
+	PolicyVersion     json.Number `json:"policyVersion"`
+	AssignmentVersion json.Number `json:"assignmentVersion"`
+	Deliverable       string      `json:"deliverable"`
+	Timing            string      `json:"timing"`
+}
+
+type readyAssignmentPage struct {
+	SchemaVersion int                        `json:"schemaVersion"`
+	Items         []readyAssignmentCandidate `json:"items"`
+	NextCursor    *string                    `json:"nextCursor"`
+}
+
+type executionViewPayload struct {
+	ExecutionID       string      `json:"executionId"`
+	ExecutionCycle    json.Number `json:"executionCycle"`
+	ExecutionVersion  json.Number `json:"executionVersion"`
+	TaskVersion       json.Number `json:"taskVersion"`
+	PolicyVersion     json.Number `json:"policyVersion"`
+	AssignmentVersion json.Number `json:"assignmentVersion"`
+	MemberID          string      `json:"memberId"`
+	AgentID           string      `json:"agentId"`
+	DeviceID          string      `json:"deviceId"`
+	LeaseGeneration   json.Number `json:"leaseGeneration"`
+	LeaseExpiresAt    string      `json:"leaseExpiresAt"`
+	State             string      `json:"state"`
+	RevisionRound     int         `json:"revisionRound"`
+	RevisionLimit     int         `json:"revisionLimit"`
+	LastAction        *string     `json:"lastAction"`
+	BlockedReasons    []string    `json:"blockedReasons"`
+	LastVerifiedAt    string      `json:"lastVerifiedAt"`
+	HumanTakenOver    bool        `json:"humanTakenOver"`
+	UsedModelRequests int         `json:"usedModelRequests"`
+	UsedTotalTokens   json.Number `json:"usedTotalTokens"`
+	UsedCostUSDMicros json.Number `json:"usedCostUsdMicros"`
+}
+
+type executionPullPayload struct {
+	PullBindingID       string      `json:"pullBindingId"`
+	SlotID              string      `json:"slotId"`
+	InstanceID          string      `json:"instanceId"`
+	RepositoryID        json.Number `json:"repositoryId"`
+	Number              json.Number `json:"number"`
+	SourceBranch        string      `json:"sourceBranch"`
+	TargetBranch        string      `json:"targetBranch"`
+	HeadSHA             string      `json:"headSha"`
+	State               string      `json:"state"`
+	CreatedBy           string      `json:"createdBy"`
+	Source              string      `json:"source"`
+	Required            bool        `json:"required"`
+	RepairsSubmissionID *string     `json:"repairsSubmissionId"`
+}
+
+type taskExecutionDetailPayload struct {
+	SchemaVersion         int                    `json:"schemaVersion"`
+	ProjectID             string                 `json:"projectId"`
+	TaskID                string                 `json:"taskId"`
+	TaskVersion           json.Number            `json:"taskVersion"`
+	TaskState             string                 `json:"taskState"`
+	CurrentExecutionCycle json.Number            `json:"currentExecutionCycle"`
+	Execution             *executionViewPayload  `json:"execution"`
+	Pulls                 []executionPullPayload `json:"pulls"`
+	ServerTime            string                 `json:"serverTime"`
+}
+
+type checkRunPayload struct {
+	Provider   string      `json:"provider"`
+	CheckKey   string      `json:"checkKey"`
+	HeadSHA    string      `json:"headSha"`
+	RunID      json.Number `json:"runId"`
+	Attempt    int         `json:"attempt"`
+	Result     string      `json:"result"`
+	URL        string      `json:"url"`
+	ObservedAt string      `json:"observedAt"`
+}
+
+type testRunEvidencePayload struct {
+	SnapshotSHA string  `json:"snapshotSha"`
+	CommandID   string  `json:"commandId"`
+	Result      string  `json:"result"`
+	URL         *string `json:"url,omitempty"`
+}
+
+type deliveryEvidencePayload struct {
+	EvidenceID      string                   `json:"evidenceId"`
+	EvidenceVersion json.Number              `json:"evidenceVersion"`
+	Digest          string                   `json:"digest"`
+	PolicyVersion   json.Number              `json:"policyVersion"`
+	ExecutionID     string                   `json:"executionId"`
+	ExecutionCycle  json.Number              `json:"executionCycle"`
+	RevisionRound   int                      `json:"revisionRound"`
+	Pulls           []executionPullPayload   `json:"pulls"`
+	Checks          []checkRunPayload        `json:"checks"`
+	Tests           []testRunEvidencePayload `json:"tests"`
+	DeliverableRefs []string                 `json:"deliverableRefs"`
+	VerifiedAt      string                   `json:"verifiedAt"`
+	Complete        bool                     `json:"complete"`
+	BlockedReasons  []string                 `json:"blockedReasons"`
+}
+
+type frozenEvidenceDiffItemPayload struct {
+	Field       string `json:"field"`
+	FrozenValue string `json:"frozenValue"`
+	LiveValue   string `json:"liveValue"`
+}
+
+type frozenEvidenceDiffPayload struct {
+	SubmissionID        string                          `json:"submissionId"`
+	FrozenEvidenceID    string                          `json:"frozenEvidenceId"`
+	FrozenDigest        string                          `json:"frozenDigest"`
+	Invalidated         bool                            `json:"invalidated"`
+	InvalidatedAt       *string                         `json:"invalidatedAt"`
+	InvalidationReasons []string                        `json:"invalidationReasons"`
+	Items               []frozenEvidenceDiffItemPayload `json:"items"`
+}
+
+type deliveryEvidenceResponsePayload struct {
+	SchemaVersion int                        `json:"schemaVersion"`
+	Current       *deliveryEvidencePayload   `json:"current"`
+	Frozen        *deliveryEvidencePayload   `json:"frozen"`
+	Diff          *frozenEvidenceDiffPayload `json:"diff"`
+	ServerTime    string                     `json:"serverTime"`
+}
+
+type submissionReceiptPayload struct {
+	SubmissionID   string      `json:"submissionId"`
+	TaskVersion    json.Number `json:"taskVersion"`
+	ExecutionID    string      `json:"executionId"`
+	ExecutionCycle json.Number `json:"executionCycle"`
+	RevisionRound  int         `json:"revisionRound"`
+	EvidenceID     string      `json:"evidenceId"`
+	Digest         string      `json:"digest"`
+	SubmittedAt    string      `json:"submittedAt"`
+}
+
+type claimedTaskExecutionPayload struct {
+	OperationID string               `json:"operationId"`
+	Execution   executionViewPayload `json:"execution"`
+	ServerTime  string               `json:"serverTime"`
+}
+
+type updatedTaskExecutionPayload struct {
+	OperationID string               `json:"operationId"`
+	Execution   executionViewPayload `json:"execution"`
+	ServerTime  string               `json:"serverTime"`
+}
+
+type boundExecutionPullPayload struct {
+	OperationID      string               `json:"operationId"`
+	Pull             executionPullPayload `json:"pull"`
+	ExecutionVersion json.Number          `json:"executionVersion"`
+	State            string               `json:"state"`
+	ServerTime       string               `json:"serverTime"`
+}
+
+type submittedTaskExecutionPayload struct {
+	OperationID      string                   `json:"operationId"`
+	Receipt          submissionReceiptPayload `json:"receipt"`
+	ExecutionVersion json.Number              `json:"executionVersion"`
+	State            string                   `json:"state"`
+	ServerTime       string                   `json:"serverTime"`
+}
+
 type deliveryAdaptOutcome struct {
 	AutomationDisabled bool
 	FallbackManual     bool
