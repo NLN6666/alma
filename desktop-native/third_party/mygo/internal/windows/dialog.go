@@ -4,6 +4,7 @@ package windows
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -118,17 +119,26 @@ func (d dialogs) ShowSaveDialog(parent platform.Window, o *platform.SaveDialogOp
 		opts |= fosForceShowHidden
 	}
 	setupFileDialog(dlg, opts, o.Title, o.ButtonLabel, o.NameFieldLabel, o.DefaultPath, o.Filters)
-	if failed(comCall(dlg, fdShow, ownerOf(parent))) {
-		cb("", nil)
+	if hr := comCall(dlg, fdShow, ownerOf(parent)); failed(hr) {
+		if uint32(hr) == 0x800704c7 { // HRESULT_FROM_WIN32(ERROR_CANCELLED)
+			cb("", nil)
+		} else {
+			cb("", fmt.Errorf("mygo: save dialog failed (0x%08x)", uint32(hr)))
+		}
 		return
 	}
 	var item uintptr
-	if failed(comCall(dlg, fdGetResult, uintptr(unsafe.Pointer(&item)))) || item == 0 {
-		cb("", nil)
+	if hr := comCall(dlg, fdGetResult, uintptr(unsafe.Pointer(&item))); failed(hr) || item == 0 {
+		cb("", fmt.Errorf("mygo: save dialog result unavailable (0x%08x)", uint32(hr)))
 		return
 	}
 	defer release(item)
-	cb(itemPath(item), nil)
+	path := itemPath(item)
+	if path == "" {
+		cb("", fmt.Errorf("mygo: save path unavailable"))
+		return
+	}
+	cb(path, nil)
 }
 
 func createFileDialog(clsid, iid *GUID) uintptr {

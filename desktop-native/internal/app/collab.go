@@ -22,6 +22,7 @@ import (
 type collabState struct {
 	shown, dark, ready, oauth bool
 	confirmClose              bool
+	blocked                   bool
 	panel, gitea, status      string
 	view                      *mygo.WebView
 	timer                     *time.Timer
@@ -144,7 +145,7 @@ func (s *collabState) reset(status string) {
 		s.timer = nil
 	}
 	s.generation++
-	s.ready, s.pending, s.status = false, collabMessage{}, status
+	s.ready, s.blocked, s.pending, s.status = false, false, collabMessage{}, status
 }
 
 func (s *collabState) close() {
@@ -240,7 +241,7 @@ func (s *collabState) attach(v *mygo.WebView) {
 		if s.view != v || !s.allow(e.URL) {
 			e.PreventDefault()
 			if s.view == v {
-				s.status = "已阻止未配置的登录或站外跳转。"
+				s.blocked = true
 				win.Invalidate()
 			}
 		}
@@ -371,6 +372,14 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 	if s.status != "" {
 		ui.Text(c, s.status).TextColor(p.MutedForeground).Padding(8, 16)
 	}
+	if s.blocked {
+		ui.Row(c).Padding(8).Gap(8).Children(func() {
+			ui.Text(c, "已阻止未知页面或未配置的跳转。").TextColor(p.Foreground)
+			if button("返回原页面", btnOutline) {
+				s.blocked = false
+			}
+		})
+	}
 	if s.view == nil {
 		ui.Column(c).Padding(24).Gap(10).Children(func() {
 			ui.Text(c, "仅在本窗口启用。关闭集成不会退出站点账号。").TextColor(p.MutedForeground)
@@ -384,7 +393,7 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 		})
 		return
 	}
-	if !s.ready && s.pending.ID == "" && s.timer == nil && !s.oauth {
+	if !s.ready && s.pending.ID == "" && s.timer == nil {
 		ui.Row(c).Padding(8).Gap(8).Children(func() {
 			if button("重新连接", btnOutline) {
 				s.close()
@@ -401,7 +410,7 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			s.appearance()
 		}
 	}
-	if s.view != nil {
+	if s.view != nil && !s.blocked {
 		ui.WebView(c.Key("collab-web"), s.view).Grow(1).FillWidth().MinHeight(0)
 	}
 }

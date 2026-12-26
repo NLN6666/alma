@@ -26,11 +26,7 @@ func TestE2EK1Download(t *testing.T) {
 	old := k1DlAsk
 	k1DlAsk = func(_ *App, def string) (string, error) {
 		asked <- def
-		d := <-answers
-		if d == "" {
-			return "", errors.New("canceled")
-		}
-		return d, nil
+		return <-answers, nil
 	}
 	defer func() { k1DlAsk = old }()
 	out := t.TempDir()

@@ -2,9 +2,38 @@ package app
 
 import (
 	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
+
+func TestCollabSaveReplacement(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "report.txt")
+	if err := os.WriteFile(dest, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	broken := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if err := k1DlCopy(broken, dest); err != io.ErrUnexpectedEOF {
+		t.Fatalf("copy error: %v", err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "original" {
+		t.Fatalf("lost original: %q %v", data, err)
+	}
+	if err := k1DlCopy(strings.NewReader("replacement"), dest); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "replacement" {
+		t.Fatalf("replacement: %q %v", data, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("leftover downloads: %v %v", files, err)
+	}
+}
 
 func TestCollabDownload(t *testing.T) {
 	const base = "https://panel.test/cp/"

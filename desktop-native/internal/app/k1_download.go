@@ -64,6 +64,7 @@ func (a *App) k1DlWill(e *mygo.DownloadEvent) {
 	dir, err := os.MkdirTemp("", "alma-download-")
 	if err != nil {
 		e.PreventDefault()
+		a.update(func() { a.c4DownloadDone("", err) })
 		return
 	}
 	name := e.SuggestedName
@@ -77,10 +78,7 @@ func (a *App) k1DlWill(e *mygo.DownloadEvent) {
 	k1DlMu.Unlock()
 	go func() {
 		dest, err := k1DlAsk(a, def)
-		if err != nil {
-			dest = ""
-		}
-		a.update(func() { a.k1DlChosen(it.tmp, dest) })
+		a.update(func() { a.k1DlChosen(it.tmp, dest, err) })
 	}()
 }
 
@@ -99,12 +97,16 @@ func (a *App) k1DlDone(path string, err error) {
 }
 
 // k1DlChosen is the Save dialog's answer: a path, or "" for Cancel.
-func (a *App) k1DlChosen(tmp, dest string) {
+func (a *App) k1DlChosen(tmp, dest string, err error) {
 	k1DlMu.Lock()
 	it := k1DlItems[tmp]
 	k1DlMu.Unlock()
 	if it == nil {
 		return
+	}
+	if err != nil {
+		a.c4DownloadDone("", err)
+		dest = ""
 	}
 	it.chosen, it.dest = true, dest
 	a.k1DlSettle(it)
@@ -165,16 +167,24 @@ func k1DlMove(src, dest string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.Create(dest)
+	return k1DlCopy(in, dest)
+}
+
+// Never truncate an existing destination before a cross-volume copy completes.
+func k1DlCopy(in io.Reader, dest string) error {
+	out, err := os.CreateTemp(filepath.Dir(dest), ".alma-download-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(out.Name())
 	if _, err := io.Copy(out, in); err != nil {
 		out.Close()
-		os.Remove(dest)
 		return err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(out.Name(), dest)
 }
 
 // k1DlPending is the number of downloads waiting on the dialog or the

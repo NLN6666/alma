@@ -38981,10 +38981,72 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/titlebar.go
 +		w.captionChanged()
 +	}
  }
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/dialog.go third_party/mygo/internal/windows/dialog.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/dialog.go
++++ third_party/mygo/internal/windows/dialog.go
+@@ -4,6 +4,7 @@
+ 
+ import (
+ 	"encoding/binary"
++	"fmt"
+ 	"os"
+ 	"path/filepath"
+ 	"runtime"
+@@ -118,17 +119,26 @@
+ 		opts |= fosForceShowHidden
+ 	}
+ 	setupFileDialog(dlg, opts, o.Title, o.ButtonLabel, o.NameFieldLabel, o.DefaultPath, o.Filters)
+-	if failed(comCall(dlg, fdShow, ownerOf(parent))) {
+-		cb("", nil)
++	if hr := comCall(dlg, fdShow, ownerOf(parent)); failed(hr) {
++		if uint32(hr) == 0x800704c7 { // HRESULT_FROM_WIN32(ERROR_CANCELLED)
++			cb("", nil)
++		} else {
++			cb("", fmt.Errorf("mygo: save dialog failed (0x%08x)", uint32(hr)))
++		}
+ 		return
+ 	}
+ 	var item uintptr
+-	if failed(comCall(dlg, fdGetResult, uintptr(unsafe.Pointer(&item)))) || item == 0 {
+-		cb("", nil)
++	if hr := comCall(dlg, fdGetResult, uintptr(unsafe.Pointer(&item))); failed(hr) || item == 0 {
++		cb("", fmt.Errorf("mygo: save dialog result unavailable (0x%08x)", uint32(hr)))
+ 		return
+ 	}
+ 	defer release(item)
+-	cb(itemPath(item), nil)
++	path := itemPath(item)
++	if path == "" {
++		cb("", fmt.Errorf("mygo: save path unavailable"))
++		return
++	}
++	cb(path, nil)
+ }
+ 
+ func createFileDialog(clsid, iid *GUID) uintptr {
+@@ -155,7 +165,9 @@
+ 	}
+ 	if defaultPath != "" {
+ 		dir, name := defaultPath, ""
+-		if st, err := os.Stat(defaultPath); err != nil || !st.IsDir() {
++		// A picker of folders gets a folder. It may be one only the shell
++		// knows: `\\wsl.localhost`, which has no stat, lists the distros.
++		if st, err := os.Stat(defaultPath); opts&fosPickFolders == 0 && (err != nil || !st.IsDir()) {
+ 			dir, name = filepath.Dir(defaultPath), filepath.Base(defaultPath)
+ 		}
+ 		var folder uintptr
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go third_party/mygo/internal/windows/webview.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go	2026-12-07 22:18:47
-+++ third_party/mygo/internal/windows/webview.go	2026-12-16 22:33:08
-@@ -199,7 +199,7 @@
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go
++++ third_party/mygo/internal/windows/webview.go
+@@ -13,7 +13,6 @@
+ 	"log"
+ 	"net/http"
+ 	"net/url"
+-	"os"
+ 	"path/filepath"
+ 	"strconv"
+ 	"strings"
+@@ -199,7 +198,7 @@
  	s := w.settings
  	comCall(s, setPutIsScriptEnabled, 1)
  	comCall(s, setPutIsWebMessageEnabled, 1)
@@ -38993,7 +39055,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	comCall(s, setPutIsStatusBarEnabled, 0)
  	comCall(s, setPutAreDevToolsEnabled, boolArg(o.DevTools))
  	// The browser's own keys (F5 and Ctrl+R reload, Ctrl+P prints, Ctrl+F
-@@ -240,6 +240,22 @@
+@@ -240,6 +239,22 @@
  	add(wvAddNavigationStarting, w.navigationStarting)
  	add(wvAddContentLoading, func(_, _ uintptr) { w.h.NavigationCommitted(w.URL()) })
  	add(wvAddNavigationCompleted, w.navigationCompleted)
@@ -39016,7 +39078,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	add(wvAddDocumentTitleChanged, func(_, _ uintptr) {
  		var p uintptr
  		comCall(w.webview, wvGetDocumentTitle, uintptr(unsafe.Pointer(&p)))
-@@ -250,15 +266,28 @@
+@@ -250,15 +265,28 @@
  		if failed(comCall(args, msgTryGetWebMessageAsString, uintptr(unsafe.Pointer(&p)))) {
  			return // not a string
  		}
@@ -39046,7 +39108,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	if wv4 := queryInterface(w.webview, &iidICoreWebView2_4); wv4 != 0 {
  		withHandler(w.downloadStarting, func(h uintptr) uintptr { return comCall(wv4, wv4AddDownloadStarting, h, uintptr(unsafe.Pointer(&tok))) })
  		release(wv4)
-@@ -286,6 +315,11 @@
+@@ -286,6 +314,11 @@
  			w.h.RenderProcessGone("crashed")
  		case 2:
  			w.h.RenderProcessGone("unresponsive")
@@ -39058,7 +39120,45 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  		}
  	})
  	add(wvAddWebResourceRequested, w.resourceRequested)
-@@ -547,6 +581,11 @@
+@@ -439,6 +472,7 @@
+ func (w *window) downloadStarting(_, args uintptr) {
+ 	var op uintptr
+ 	if failed(comCall(args, dlStartGetOperation, uintptr(unsafe.Pointer(&op)))) || op == 0 {
++		comCall(args, dlStartPutCancel, 1)
+ 		return
+ 	}
+ 	defer release(op)
+@@ -457,10 +491,16 @@
+ 		comCall(args, dlStartPutCancel, 1)
+ 		return
+ 	}
+-	os.Remove(path) // a file there is replaced
+-	comCall(args, dlStartPutResultFilePath, uintptr(unsafe.Pointer(u16(path))))
++	fail := func(hr uintptr) {
++		comCall(args, dlStartPutCancel, 1)
++		w.h.DownloadFinished(uri, path, fmt.Errorf("mygo: download setup failed (0x%08x)", uint32(hr)))
++	}
++	if hr := comCall(args, dlStartPutResultFilePath, uintptr(unsafe.Pointer(u16(path)))); failed(hr) {
++		fail(hr)
++		return
++	}
+ 	var tok int64
+-	withHandler(func(sender, _ uintptr) {
++	hr := withHandler(func(sender, _ uintptr) {
+ 		var state, reason int32
+ 		comCall(sender, dlOpGetState, uintptr(unsafe.Pointer(&state)))
+ 		switch state {
+@@ -471,6 +511,9 @@
+ 			w.h.DownloadFinished(uri, path, nil)
+ 		}
+ 	}, func(h uintptr) uintptr { return comCall(op, dlOpAddStateChanged, h, uintptr(unsafe.Pointer(&tok))) })
++	if failed(hr) {
++		fail(hr)
++	}
+ }
+ 
+ // permissionRequested decides camera, microphone, location and notification
+@@ -547,6 +590,11 @@
  	var user int32
  	comCall(args, newWinGetIsUserInitiated, uintptr(unsafe.Pointer(&user)))
  	req := platform.NewWindowRequest{URL: w.appURL(raw), UserInitiated: user != 0}
@@ -39070,7 +39170,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	var features uintptr
  	if comCall(args, newWinGetWindowFeatures, uintptr(unsafe.Pointer(&features))) == sOK && features != 0 {
  		var hasSize, hasPos int32
-@@ -1253,7 +1292,7 @@
+@@ -1253,7 +1301,7 @@
  	}
  	stream := memStream(body)
  	var resp uintptr
@@ -39079,7 +39179,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  		uintptr(unsafe.Pointer(u16(http.StatusText(status)))), uintptr(unsafe.Pointer(u16(raw.String()))), uintptr(unsafe.Pointer(&resp)))
  	release(stream)
  	if !failed(hr) && resp != 0 {
-@@ -1355,3 +1394,10 @@
+@@ -1355,3 +1403,10 @@
  	};
  })();`
  }

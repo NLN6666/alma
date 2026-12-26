@@ -13,7 +13,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -473,6 +472,7 @@ func (w *window) navigationCompleted(_, args uintptr) {
 func (w *window) downloadStarting(_, args uintptr) {
 	var op uintptr
 	if failed(comCall(args, dlStartGetOperation, uintptr(unsafe.Pointer(&op)))) || op == 0 {
+		comCall(args, dlStartPutCancel, 1)
 		return
 	}
 	defer release(op)
@@ -491,10 +491,16 @@ func (w *window) downloadStarting(_, args uintptr) {
 		comCall(args, dlStartPutCancel, 1)
 		return
 	}
-	os.Remove(path) // a file there is replaced
-	comCall(args, dlStartPutResultFilePath, uintptr(unsafe.Pointer(u16(path))))
+	fail := func(hr uintptr) {
+		comCall(args, dlStartPutCancel, 1)
+		w.h.DownloadFinished(uri, path, fmt.Errorf("mygo: download setup failed (0x%08x)", uint32(hr)))
+	}
+	if hr := comCall(args, dlStartPutResultFilePath, uintptr(unsafe.Pointer(u16(path)))); failed(hr) {
+		fail(hr)
+		return
+	}
 	var tok int64
-	withHandler(func(sender, _ uintptr) {
+	hr := withHandler(func(sender, _ uintptr) {
 		var state, reason int32
 		comCall(sender, dlOpGetState, uintptr(unsafe.Pointer(&state)))
 		switch state {
@@ -505,6 +511,9 @@ func (w *window) downloadStarting(_, args uintptr) {
 			w.h.DownloadFinished(uri, path, nil)
 		}
 	}, func(h uintptr) uintptr { return comCall(op, dlOpAddStateChanged, h, uintptr(unsafe.Pointer(&tok))) })
+	if failed(hr) {
+		fail(hr)
+	}
 }
 
 // permissionRequested decides camera, microphone, location and notification
