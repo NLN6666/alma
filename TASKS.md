@@ -391,3 +391,12 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 
 - 双端构建、定向 Go 与 Vitest 通过，更新检查连续 50 次通过。两端独立实例均通过 B76 和普通整理契约；离线编译排除缺依赖的邮件夹具，临时副本仅将 golden 换行转为 LF。未重跑全量 V1。
 - 新 Go 主机实测：本地模型停服及目的地被拒时，对话、Embedding、摘要与整理未命中备用端点，正控两次命中。Windows 短连接发送 `{}` 时整理请求曾断连，失败状态已落库；桌面同款无正文 POST 和契约客户端均取得失败响应。仅验证模型路径，未把本地转发器或独立工具视为受控网络。
+
+2026-12-26 19:17 · P7-01～04 开始。Alma 与 CollabPanel 双仓，限临时 PostgreSQL、合成成员、回环服务及模型计数器；真实双机与模型另行授权。
+
+2026-12-26 19:32 · P7-01～04 本地实现与隔离验证通过，未部署。CollabPanel `3e63e6ebf2` 需先应用 `20261226000100_ProjectSwarm`。桌面从任务关联打开「成员与分身」。默认不开放入口；`ALMA_DISABLE_SWARM=1` 关闭。一个账号在一个项目只绑定一台设备的一个任务讨论。离开讨论停止本机处理，服务器按租约过期；显式下线、隐藏或停用可立即失效。`Swarm:IntervalSeconds` / `Swarm:TimeoutSeconds` 默认 15 / 45。本人在线指最近访问讨论，不表示其他页面或手机仍在活动。
+
+- `ALMA_SWARM_FILE` 指向工作区外仅本人可读写的绝对路径，内容为 JSON 数组。空数组可只参与人工邀请。每个配置用 `Panel`（HTTPS，末尾 `/`）、`User`、`Project` 精确匹配；设置 `Enabled`、`Avatar`、`Endpoint`（完整 OpenAI Chat Completions URL）、`Model`、可选 `Key`、`AllowAway`、`Purposes`（`discuss`、`challenge`、`evidence`、`draft`）。`ALMA_LOCAL_MODELS_ONLY=1` 仅允许回环。讨论只发所选文字和用途，答复对任务读者可见，不授予工具、私人对话或审核权限。
+- `Mode` 选 `deny`、`ask` 或 `auto`。`Rules` 按 `Member`、`Agent`（省略表示本人，`*` 匹配双方）、`Task`、`Purpose`、`Until`（RFC3339）限定；拒绝优先。自动放行要求精确成员和代理，且指定任务、期限或 `Session:true`，否则逐次确认。更改配置后重新绑定。`Daily`、`ProjectDaily`、`MemberDaily`、`ChainLimit`、`MaxOutput` 分别限制本机账号、项目、请求人、调用链和单次输出 token，均需设置正整数；当前邀请上限 256。UTC 日账在配置同路径的 `.usage` 目录，未知用量保留上限。不是跨设备总账、输入 token 或金额上限。
+- `TestCollabSwarm*`、关联身份及工作树定向测试、Web/WASM 构建、CollabPanel Release 构建与 `--swarm-pg` 通过。临时 PostgreSQL 19 三成员覆盖独立审批、回环委托拒绝、暂停、人工介入、过期、手机独立登录、改派与迟到回执。临时 WebView2 独立配置注入合成登录 Cookie，原生请求经真实 HTTPS、CSRF、数据库、回环计数器，重复许可共一次推理、数据库一份对应结果。已清理临时实例。
+- 非完整实机验收：离开和过期按状态及数据库时间模拟；未执行双机物理断网、锁屏、休眠、关机、真实模型或发布。改派的是讨论子任务，不改看板负责人，不代交 PR。

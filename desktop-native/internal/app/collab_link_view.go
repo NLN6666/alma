@@ -53,6 +53,10 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		s.dropFlow()
 		return
 	}
+	if f.swarm != nil {
+		a.swarmView(c, p, f)
+		return
+	}
 	if f.design != nil {
 		a.designView(c, p, f)
 		return
@@ -106,6 +110,11 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			if f.spaces != nil || f.workspace == "" {
+				if !webBuild && f.target.Task != "" && swarmEnabled() && button("swarm", "成员与分身 · 打开任务讨论") {
+					f.swarm = &swarmRoom{selected: map[string]bool{}, purpose: "discuss"}
+					a.swarmSend(f, []swarmRequest{{Op: "sync"}}, nil)
+					return
+				}
 				if !webBuild && a.githubChooser(c, p, f, button, text) {
 					return
 				}
