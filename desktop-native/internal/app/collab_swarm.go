@@ -64,7 +64,9 @@ func swarmPanel(panel string, i linkIdentity) swarmCall {
 			return swarmSnapshot{}, errSwarm
 		}
 		q.User, q.Task, q.Version = i.User, i.Task, i.Version
-		v, err := panelPost[swarmSnapshot](ctx, panel, i, "swarm", q)
+		v, err := panelPost(ctx, panel, i, "swarm", q, func(body io.Reader, dst *swarmSnapshot) error {
+			return json.NewDecoder(io.LimitReader(body, 4<<20)).Decode(dst)
+		})
 		if err != nil {
 			return swarmSnapshot{}, err
 		}
@@ -75,7 +77,7 @@ func swarmPanel(panel string, i linkIdentity) swarmCall {
 	}
 }
 
-func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route string, q any) (T, error) {
+func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route string, q any, decode func(io.Reader, *T) error) (T, error) {
 	var v T
 	if panel == "" || collabBase(panel) != panel || !validLinkID.MatchString(i.Project) || !validLinkID.MatchString(i.Task) {
 		return v, errSwarm
@@ -122,8 +124,9 @@ func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route s
 	if res.StatusCode >= 400 && res.StatusCode < 500 {
 		return v, errSwarm
 	}
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&v) != nil {
-		return v, errSwarmUnknown
+	if res.StatusCode != 200 || decode(res.Body, &v) != nil {
+		var empty T
+		return empty, errSwarmUnknown
 	}
 	return v, nil
 }

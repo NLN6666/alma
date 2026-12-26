@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +12,40 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func TestCollabLearningLargePages(t *testing.T) {
+	i, first := learningFixture(t)
+	last := first
+	first.Records = make([]learningRecord, 48)
+	for j := range first.Records {
+		first.Records[j] = learningRecord{Author: i.User, Evidence: strings.Repeat("原始证据", 300)}
+	}
+	pages := make([]learningSnapshot, 26)
+	for j := range pages {
+		pages[j] = first
+	}
+	pages[len(pages)-1] = last
+	data, err := json.Marshal(pages)
+	if err != nil || len(data) <= 4<<20 {
+		t.Fatal("fixture must cross the old whole-response limit", err)
+	}
+	var got learningSnapshot
+	if err = decodeLearningPages(bytes.NewReader(data), &got); err != nil {
+		t.Fatal(err)
+	}
+	index := learningBuild(i, got, "A-MARK")
+	if len(index.hits) != 1 || index.reviews[index.hits[0].record.ID].Grant != last.Reviews[0].Grant {
+		t.Fatal("last page missing the review needed for withdrawal")
+	}
+	last.Project = qwPaUUID()
+	mixed, _ := json.Marshal([]learningSnapshot{first, last})
+	for _, bad := range [][]byte{mixed, data[:len(data)-1], []byte("[]")} {
+		var partial learningSnapshot
+		if decodeLearningPages(bytes.NewReader(bad), &partial) == nil || len(partial.Records) > 0 {
+			t.Fatal("partial or mixed scope snapshot accepted")
+		}
+	}
+}
 
 func learningFixture(t *testing.T) (linkIdentity, learningSnapshot) {
 	t.Helper()

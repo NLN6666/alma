@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -68,11 +70,47 @@ var errLearning = errors.New("未能核实项目权限或记录版本。已清�
 func learningEnabled() bool { return !webBuild && os.Getenv("ALMA_DISABLE_COLLAB_LEARNING") != "1" }
 func learningPost(ctx context.Context, panel string, i linkIdentity, q learningRequest) (learningSnapshot, error) {
 	q.User, q.Task, q.Version = i.User, i.Task, i.Version
-	v, err := panelPost[learningSnapshot](ctx, panel, i, "learning", q)
+	v, err := panelPost(ctx, panel, i, "learning", q, decodeLearningPages)
 	if err != nil || !v.matches(i) {
 		return learningSnapshot{}, errLearning
 	}
 	return v, nil
+}
+
+// Keep one decoder so read-ahead never loses a page. Only expose the view
+// after the complete array arrives, including the closing delimiter.
+func decodeLearningPages(body io.Reader, dst *learningSnapshot) error {
+	const limit = 4 << 20
+	reader := &io.LimitedReader{R: body, N: limit}
+	d := json.NewDecoder(reader)
+	first, err := d.Token()
+	if err != nil || first != json.Delim('[') || !d.More() {
+		return errLearning
+	}
+	var view learningSnapshot
+	for page := 0; d.More(); page++ {
+		start := d.InputOffset()
+		reader.N = limit
+		var v learningSnapshot
+		if d.Decode(&v) != nil || d.InputOffset()-start > limit {
+			return errLearning
+		}
+		if page == 0 {
+			view = v
+		} else {
+			if v.User != view.User || v.Task != view.Task || v.Project != view.Project || v.Version != view.Version || v.Policy != view.Policy || v.Owner != view.Owner {
+				return errLearning
+			}
+			view.Records = append(view.Records, v.Records...)
+			view.Reviews = append(view.Reviews, v.Reviews...)
+			view.Receipts = append(view.Receipts, v.Receipts...)
+		}
+	}
+	if end, err := d.Token(); err != nil || end != json.Delim(']') {
+		return errLearning
+	}
+	*dst = view
+	return nil
 }
 func (v learningSnapshot) matches(i linkIdentity) bool {
 	return v.User == i.User && v.Project == i.Project && v.Task == i.Task && v.Version == i.Version && v.Policy.Level != ""
