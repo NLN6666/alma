@@ -20,6 +20,7 @@ import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
 import { gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, levelsOf, tiersOf } from './gateway-model-hints';
 import { networkFetch } from './network';
+import { modelFetch } from './model-destination';
 
 function positive(...values: unknown[]): number | undefined {
     for (const v of values) if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
@@ -160,7 +161,7 @@ async function refreshProvider(provider: ProviderRow): Promise<void> {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 15_000);
         try {
-            const response = await networkFetch(url, { headers, signal: controller.signal });
+            const response = await modelFetch(networkFetch)(url, { headers, signal: controller.signal });
             if (!response.ok) continue;
             const data = (await response.json()) as { data?: unknown };
             const items = Array.isArray(data?.data) ? data.data : [];

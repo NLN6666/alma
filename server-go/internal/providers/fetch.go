@@ -71,6 +71,9 @@ type fetched struct {
 // get is networkFetch: a *thrown for a rejection, errDefer for anything
 // this port does not reproduce.
 func (s *Service) get(ctx context.Context, url string, h []header) (*fetchResult, error) {
+	if err := CheckModelURL(url); err != nil {
+		return nil, &thrown{err.Error(), true}
+	}
 	res, err := s.fetch.Fetch(ctx, url, h)
 	if err != nil {
 		var fe *fetchError
@@ -263,6 +266,10 @@ var deferredFetchTypes = map[string]bool{"copilot": true, "claude-subscription":
 func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	id := router.Param(r, "id")
 	if isPluginProvider(id) {
+		if LocalModelsOnly() {
+			httpx.Error(w, r, 403, ErrLocalModelsOnly.Error())
+			return nil
+		}
 		return httpx.DeferBecause("plugin provider") // the plugin runtime fetches
 	}
 	db, err := s.db()
@@ -282,6 +289,16 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return nil
 	}
 	typ, _ := row.Val("type").(string)
+	if LocalModelsOnly() && typ != "azure" {
+		base, _ := row.Val("baseURL").(string)
+		if typ == "ollama" && base == "" {
+			base = "http://localhost:11434/v1"
+		}
+		if typ == "acp" || typ == "copilot" || typ == "claude-subscription" || CheckModelURL(base) != nil {
+			httpx.Error(w, r, 403, ErrLocalModelsOnly.Error())
+			return nil
+		}
+	}
 	if deferredFetchTypes[typ] && !(typ == "acp" && s.acpFetchInGo()) {
 		return httpx.DeferBecause("provider type " + typ)
 	}

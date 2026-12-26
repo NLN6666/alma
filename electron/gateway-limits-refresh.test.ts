@@ -158,6 +158,22 @@ describe('applyGatewayLimits duplicate IDs (Magpie chat + image)', () => {
 });
 
 describe('refreshGatewayLimits X-Magpie-Drawers header (Discord: xinmm)', () => {
+    it('does not send gateway credentials or replace the catalog in local-only mode', async () => {
+        vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '1');
+        try {
+            networkFetch.mockClear();
+            updateProviderAvailableModels.mockClear();
+            getAllProviders.mockReturnValueOnce([
+                { id: 'cloud', type: 'openai', baseURL: 'https://gw.example/v1', apiKey: 'synthetic', availableModels: [{ id: 'm' }] },
+            ]);
+            await refreshGatewayLimits();
+            expect(networkFetch).not.toHaveBeenCalled();
+            expect(updateProviderAvailableModels).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('sends X-Magpie-Drawers: 1 for Magpie providers so image models are kept, and omits it for other gateways', async () => {
         getAllProviders.mockReset();
         updateProviderAvailableModels.mockReset();
