@@ -1,0 +1,367 @@
+{
+  "schemaVersion": 1,
+  "fixtureVersion": "ad0-v1",
+  "generatedAt": "2026-12-26T10:00:00Z",
+  "cases": [
+    {
+      "id": "c01_manual_default_and_hidden_downstream",
+      "operation": "get_delivery_policy",
+      "request": {
+        "schemaVersion": 1,
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "taskId": "22222222-2222-4222-8222-222222222222"
+      },
+      "response": {
+        "schemaVersion": 1,
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "taskId": "22222222-2222-4222-8222-222222222222",
+        "taskVersion": "3",
+        "assignmentVersion": "1",
+        "deliverable": "PullRequest",
+        "executionEnabled": false,
+        "policy": {
+          "mode": "Manual",
+          "policyVersion": "0",
+          "assignmentVersion": "1",
+          "dispatcherId": null,
+          "executorMemberId": null,
+          "deliverable": "PullRequest",
+          "timing": "ChecksPassed",
+          "acceptanceCriteria": [],
+          "allowedActions": [],
+          "observeAfterApproval": false,
+          "bindingId": null,
+          "instanceId": null,
+          "repositoryId": null,
+          "targetBranch": null,
+          "requiredPullSlots": [],
+          "checkMode": "Required",
+          "requiredChecks": [],
+          "noCiReason": null,
+          "environmentId": null,
+          "conflictHandlerId": null,
+          "pausedForExternalConflict": false,
+          "externalRuleStatus": "NotApplicable",
+          "updatedAt": null
+        },
+        "downstreamImpact": [
+          {
+            "nodeId": "33333333-3333-4333-8333-333333333333",
+            "title": "下游集成",
+            "threshold": "Done",
+            "effectiveJoin": "ALL",
+            "effectiveOpenAt": null,
+            "manualReleaseRequired": false,
+            "manualReleased": false,
+            "classification": "DefinitelyUnlocked",
+            "blockingGates": []
+          },
+          {
+            "nodeId": "44444444-4444-4444-8444-444444444444",
+            "title": "发布检查",
+            "threshold": "InReview",
+            "effectiveJoin": "ALL",
+            "effectiveOpenAt": "2027-01-01T00:00:00Z",
+            "manualReleaseRequired": true,
+            "manualReleased": false,
+            "classification": "PotentiallyAffected",
+            "blockingGates": ["time_not_open", "manual_release_pending"]
+          }
+        ],
+        "hiddenDownstreamLeakCheck": {
+          "forbiddenNodeId": "55555555-5555-4555-8555-555555555555"
+        },
+        "warnings": [],
+        "activeGrant": null
+      },
+      "expect": {
+        "mode": "Manual",
+        "policyVersion": "0",
+        "executionEnabled": false,
+        "automationDisabled": false,
+        "fallbackManual": false,
+        "definitelyUnlockedCount": 1,
+        "potentiallyAffectedCount": 1
+      }
+    },
+    {
+      "id": "c01_agent_checks_passed_valid",
+      "operation": "save_delivery_policy",
+      "request": {
+        "schemaVersion": 1,
+        "operationId": "60000000-0000-4000-8000-000000000001",
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "nodeId": "22222222-2222-4222-8222-222222222222",
+        "expectedVersion": "3",
+        "expectedPolicyVersion": "0",
+        "expectedGraphRevision": "2",
+        "expectedAssignmentVersion": "1",
+        "policy": {
+          "mode": "Agent",
+          "executorMemberId": "70000000-0000-4000-8000-000000000001",
+          "timing": "ChecksPassed",
+          "acceptanceCriteria": ["全部必交检查通过", "无未解决必做清单"],
+          "allowedActions": [
+            "read_context",
+            "call_model",
+            "edit_local",
+            "run_tests",
+            "git_commit",
+            "git_push",
+            "create_or_reuse_pr",
+            "submit_review"
+          ],
+          "observeAfterApproval": false,
+          "targetBranch": "main",
+          "requiredPullSlots": [{ "slotId": "main", "label": "主 PR" }],
+          "checkMode": "Required",
+          "requiredChecks": ["ci/build", "ci/test"],
+          "noCiReason": null,
+          "environmentId": null,
+          "conflictHandlerId": null
+        }
+      },
+      "response": {
+        "schemaVersion": 1,
+        "operationId": "60000000-0000-4000-8000-000000000001",
+        "nodeId": "22222222-2222-4222-8222-222222222222",
+        "policyVersion": "1",
+        "assignmentVersion": "1",
+        "pausedForExternalConflict": false,
+        "externalRuleStatus": "NotApplicable",
+        "serverTime": "2026-12-26T10:01:00Z"
+      },
+      "expect": {
+        "mode": "Agent",
+        "policyVersion": "1",
+        "requiredSlotCount": 1,
+        "requiredCheckCount": 2,
+        "externalRuleStatus": "NotApplicable"
+      }
+    },
+    {
+      "id": "c01_merged_circular_conflict_and_unverified_rule",
+      "operation": "save_delivery_policy",
+      "scenarios": {
+        "requiresApprovalBeforeMerge": {
+          "externalRuleStatus": "RequiresApprovalBeforeMerge",
+          "conflictHandlerId": null,
+          "error": {
+            "schemaVersion": 1,
+            "ok": false,
+            "code": "POLICY_CONFLICT",
+            "requestId": "80000000-0000-4000-8000-000000000001",
+            "retryable": false,
+            "blockedReasons": ["approval_required_before_merge"]
+          }
+        },
+        "unverifiedWithoutHandler": {
+          "externalRuleStatus": "Unverified",
+          "conflictHandlerId": null,
+          "error": {
+            "schemaVersion": 1,
+            "ok": false,
+            "code": "POLICY_CONFLICT",
+            "requestId": "80000000-0000-4000-8000-000000000002",
+            "retryable": false,
+            "blockedReasons": ["conflict_handler_required"]
+          }
+        },
+        "unverifiedWithHandler": {
+          "externalRuleStatus": "Unverified",
+          "conflictHandlerId": "70000000-0000-4000-8000-000000000002",
+          "response": {
+            "schemaVersion": 1,
+            "policyVersion": "2",
+            "pausedForExternalConflict": true,
+            "externalRuleStatus": "Unverified",
+            "warnings": [
+              {
+                "code": "external_rule_unverified",
+                "message": "无法确认分支保护是否要求合并前审批，已暂停相关自动操作，等待指定处理人核实。",
+                "handlerId": "70000000-0000-4000-8000-000000000002"
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "blockedCode": "POLICY_CONFLICT",
+        "pausedWhenUnverified": true
+      }
+    },
+    {
+      "id": "ad1_grant_bind_revoke_and_operation_mismatch",
+      "operation": "bind_execution_grant",
+      "bindRequest": {
+        "schemaVersion": 1,
+        "operationId": "60000000-0000-4000-8000-000000000002",
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "nodeId": "22222222-2222-4222-8222-222222222222",
+        "grantRef": {
+          "grantId": "90000000-0000-4000-8000-000000000001",
+          "grantVersion": "1",
+          "agentId": "avatar-main",
+          "deviceId": "a0000000-0000-4000-8000-000000000001",
+          "expiresAt": "2027-01-25T10:00:00Z"
+        },
+        "allowedDispatcherIds": ["70000000-0000-4000-8000-000000000002"],
+        "allowedActions": ["read_context", "call_model", "edit_local", "run_tests"],
+        "revisionLimit": 2,
+        "boundPolicyVersion": "1",
+        "boundAssignmentVersion": "1",
+        "boundDeliverable": "PullRequest",
+        "boundBindingId": "b0000000-0000-4000-8000-000000000001",
+        "boundRepositoryId": "9007199254740993",
+        "boundTargetBranch": "main"
+      },
+      "revokeRequest": {
+        "schemaVersion": 1,
+        "operationId": "60000000-0000-4000-8000-000000000003",
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "grantId": "90000000-0000-4000-8000-000000000001",
+        "expectedGrantVersion": "1",
+        "reason": "member_revoked_offline"
+      },
+      "mismatchError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "OPERATION_MISMATCH",
+        "requestId": "80000000-0000-4000-8000-000000000003",
+        "retryable": false,
+        "blockedReasons": ["operation_digest_conflict"]
+      },
+      "invalidatedGrant": {
+        "status": "Invalidated",
+        "invalidReasons": ["policy_version_changed", "target_branch_changed"]
+      },
+      "expect": {
+        "repositoryIdString": "9007199254740993",
+        "mismatchCode": "OPERATION_MISMATCH",
+        "invalidatedStatus": "Invalidated"
+      }
+    },
+    {
+      "id": "ad1_execution_entry_closed",
+      "operation": "claim_task_execution",
+      "error": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "EXECUTION_DISABLED",
+        "requestId": "80000000-0000-4000-8000-000000000004",
+        "retryable": false,
+        "blockedReasons": ["execution_gate_closed_ad1"]
+      },
+      "expect": {
+        "code": "EXECUTION_DISABLED",
+        "retryable": false,
+        "modelCalls": 0
+      }
+    },
+    {
+      "id": "ad0_dual_device_preemption_and_stale_lease",
+      "operation": "claim_task_execution",
+      "winner": {
+        "executionId": "c0000000-0000-4000-8000-000000000001",
+        "executionCycle": "1",
+        "executionVersion": "1",
+        "leaseGeneration": "1",
+        "deviceId": "a0000000-0000-4000-8000-000000000001",
+        "state": "Claimed",
+        "revisionRound": 0,
+        "revisionLimit": 2
+      },
+      "loserError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "EXECUTION_TAKEN",
+        "requestId": "80000000-0000-4000-8000-000000000005",
+        "retryable": false,
+        "blockedReasons": ["active_execution_exists"]
+      },
+      "staleRenewError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "LEASE_STALE",
+        "requestId": "80000000-0000-4000-8000-000000000006",
+        "retryable": false,
+        "blockedReasons": ["lease_generation_mismatch"]
+      },
+      "expect": {
+        "winnerLeaseGeneration": "1",
+        "loserCode": "EXECUTION_TAKEN",
+        "staleCode": "LEASE_STALE"
+      }
+    },
+    {
+      "id": "ad0_unknown_result_and_formal_rejection",
+      "operation": "get_operation_result",
+      "operationResult": {
+        "schemaVersion": 1,
+        "operationId": "60000000-0000-4000-8000-000000000002",
+        "operationType": "task.execution.grant.bind",
+        "status": "Succeeded",
+        "serverTime": "2026-12-26T10:02:00Z"
+      },
+      "revisionRequest": {
+        "schemaVersion": 1,
+        "executionId": "c0000000-0000-4000-8000-000000000001",
+        "submissionId": "d0000000-0000-4000-8000-000000000001",
+        "executionCycle": "1",
+        "triggerType": "FormalRejection",
+        "reason": "补充边界条件测试",
+        "revisionRoundBefore": 0,
+        "revisionRoundAfter": 1,
+        "deduplicatedReplayRound": 1
+      },
+      "expect": {
+        "operationStatus": "Succeeded",
+        "triggerType": "FormalRejection",
+        "revisionRoundAfter": 1,
+        "deduplicatedReplayRound": 1
+      }
+    },
+    {
+      "id": "ad0_evidence_invalidation_and_unknown_enum_downgrade",
+      "operation": "get_delivery_evidence",
+      "evidenceChangedError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "EVIDENCE_CHANGED",
+        "requestId": "80000000-0000-4000-8000-000000000007",
+        "retryable": false,
+        "blockedReasons": ["head_sha_changed", "required_check_failed"]
+      },
+      "reviewStaleError": {
+        "schemaVersion": 1,
+        "ok": false,
+        "code": "REVIEW_EVIDENCE_CHANGED",
+        "requestId": "80000000-0000-4000-8000-000000000008",
+        "retryable": false,
+        "blockedReasons": ["evidence_invalidated"]
+      },
+      "unknownSchemaEnvelope": {
+        "schemaVersion": 2,
+        "policy": {
+          "mode": "Agent",
+          "timing": "ChecksPassed",
+          "checkMode": "Required"
+        }
+      },
+      "unknownEnumEnvelope": {
+        "schemaVersion": 1,
+        "policy": {
+          "mode": "Agent",
+          "timing": "Canary",
+          "checkMode": "Required"
+        }
+      },
+      "expect": {
+        "unknownSchemaFallbackManual": true,
+        "unknownEnumFallbackManual": true,
+        "evidenceChangedCode": "EVIDENCE_CHANGED",
+        "reviewStaleCode": "REVIEW_EVIDENCE_CHANGED"
+      }
+    }
+  ]
+}

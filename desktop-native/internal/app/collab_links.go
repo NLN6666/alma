@@ -34,6 +34,7 @@ type linkSession struct {
 }
 type linkFlow struct {
 	githubHost, githubRepo                                         string
+	avatar                                                         *avatarDesk
 	design                                                         *designRoom
 	dev                                                            *devDesk
 	work                                                           *workState
