@@ -70,7 +70,26 @@ func collabBase(raw string) string {
 
 // Match the workbench routes, not every document at the origin (notably
 // attachments, API responses and OAuth redirects).
-var collabRoute = regexp.MustCompile(`^/(login|workspace(/tasks|/reviews)?|projects|notifications|announcements|account(/password)?|accounts|audit|platform-roles|admin/audit|templates|batches|preview/[0-9a-fA-F-]{36}|projects/[0-9a-fA-F-]{36}/(overview|canvas|timeline|tasks|knowledge|contributions|settings|audit))?/?$`)
+const collabID = `[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}`
+
+var collabRoute = regexp.MustCompile(`^/(login|workspace(/tasks|/reviews)?|projects|notifications|announcements|account(/password)?|accounts|audit|platform-roles|admin/audit|templates|batches|preview/` + collabID + `|projects/(` + collabID + `)/(overview|canvas|timeline|tasks|knowledge|contributions|settings|audit))?/?$`)
+var collabFile = regexp.MustCompile(`^/api/files/` + collabID + `/content$`)
+
+// The site authorizes the file. Only offer Save for a response belonging
+// to the current project, never for preview, OAuth, blob or arbitrary URLs.
+func (s *collabState) canDownload(page, target string) bool {
+	if !s.ready || s.oauth || !collabFile.MatchString(s.route(target)) {
+		return false
+	}
+	match := collabRoute.FindStringSubmatch(s.route(page))
+	if match == nil || match[4] == "" {
+		return false
+	}
+	u := collabURL(target)
+	query, err := url.ParseQuery(u.RawQuery)
+	return err == nil && len(query) == 1 && len(query["projectId"]) == 1 &&
+		strings.EqualFold(query.Get("projectId"), match[4])
+}
 
 func (s *collabState) route(raw string) string {
 	u := collabURL(raw)
@@ -262,6 +281,7 @@ func (s *collabState) attach(v *mygo.WebView) {
 	}
 	p.OnDidFailLoad(func(*mygo.LoadError) { fail("协作页面加载失败，请检查网络和证书。") })
 	p.OnRenderProcessGone(func(string) { fail("协作页面已停止，未保存的编辑可能已丢失。") })
+	p.OnDidNavigateInPage(func(string) { win.Invalidate() })
 }
 
 func (a *App) collabConnect() {
@@ -280,6 +300,16 @@ func (a *App) collabConnect() {
 		return
 	}
 	s.attach(v)
+	v.Page().OnWillDownload(func(e *mygo.DownloadEvent) {
+		if s.view != v || !s.canDownload(v.Page().URL(), e.URL) {
+			e.PreventDefault()
+			return
+		}
+		a.k1DlWill(e)
+	})
+	v.Page().OnDownloadDone(func(d *mygo.Download) {
+		a.update(func() { a.k1DlDone(d.Path, d.Err) })
+	})
 	s.reset("正在启动 WebView2…")
 	gen := s.generation
 	s.timer = time.AfterFunc(12*time.Second, func() {
@@ -305,8 +335,17 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 		}
 		ui.Text(c, "项目协作").TextColor(p.Foreground)
 		ui.Box(c).Grow(1).Height(28).DragWindow()
-		if s.ready && s.pending.ID == "" && button("工作台", btnGhost) {
-			s.send("navigate", "workspace")
+		if s.ready && s.pending.ID == "" {
+			page := s.view.Page()
+			if page.CanGoBack() && button("后退", btnGhost) {
+				page.GoBack()
+			}
+			if page.CanGoForward() && button("前进", btnGhost) {
+				page.GoForward()
+			}
+			if button("刷新", btnGhost) {
+				page.Reload()
+			}
 		}
 		if s.view != nil && s.pending.Type != "canLeave" && button("关闭集成", btnOutline) {
 			s.confirmClose = true

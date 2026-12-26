@@ -6,6 +6,35 @@ import (
 	"time"
 )
 
+func TestCollabDownload(t *testing.T) {
+	const base = "https://panel.test/cp/"
+	const id = "10000000-0000-4000-8000-000000000001"
+	const page = base + "projects/" + id + "/tasks?task=" + id
+	const file = base + "api/files/" + id + "/content?projectId=" + id
+	s := collabState{panel: base}
+	if s.canDownload(page, file) {
+		t.Fatal("file allowed before handshake")
+	}
+	s.ready = true
+	if !s.canDownload(page, file) {
+		t.Fatal("project attachment blocked")
+	}
+	for _, from := range []string{base + "preview/" + id, base + "login", base + "projects/" + id[:35] + "2/canvas"} {
+		if s.canDownload(from, file) {
+			t.Errorf("file allowed from %s", from)
+		}
+	}
+	for _, target := range []string{file + "&projectId=" + id, file + "&path=x", "blob:" + file, "https://other.test/" + file[len(base):], base + "api/files/bad/content?projectId=" + id} {
+		if s.canDownload(page, target) {
+			t.Errorf("allowed %s", target)
+		}
+	}
+	s.oauth = true
+	if s.canDownload(page, file) {
+		t.Fatal("file allowed during OAuth")
+	}
+}
+
 func TestCollabSites(t *testing.T) {
 	for _, raw := range []string{"http://panel.test", "https://a@panel.test", "https://panel.test/?code=x", "https://panel.test:65536", "https://panel.test/a/../", "https://panel.test/%2e%2e", "https://panel.test/a\\b"} {
 		if collabBase(raw) != "" {

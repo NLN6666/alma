@@ -63,7 +63,8 @@ func (a *App) k1DlWill(e *mygo.DownloadEvent) {
 	}
 	dir, err := os.MkdirTemp("", "alma-download-")
 	if err != nil {
-		return // keep mygo's default: straight into Downloads
+		e.PreventDefault()
+		return
 	}
 	name := e.SuggestedName
 	if name == "" {
