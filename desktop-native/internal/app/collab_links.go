@@ -33,6 +33,9 @@ type linkSession struct {
 	flow      *linkFlow
 }
 type linkFlow struct {
+	work                                                           *workState
+	quote                                                          workQuote
+	assist                                                         bool
 	code                                                           *codeBrowser
 	key, current, workspace, remote, chat, action, confirm, notice string
 	busy                                                           bool
@@ -64,7 +67,7 @@ func (s *collabState) dropFlow() {
 		f.cancel()
 	}
 	s.links.flow = nil
-	if s.pending.Type == "resolve" || s.pending.Type == "resolveCode" || s.pending.Type == "openLink" {
+	if s.pending.Type == "resolve" || s.pending.Type == "resolveCode" || s.pending.Type == "resolveWork" || s.pending.Type == "openLink" || s.pending.Type == "offerPull" {
 		if s.timer != nil {
 			s.timer.Stop()
 		}
@@ -101,6 +104,7 @@ func (s *collabState) contextEvent(source string, m collabMessage) {
 	s.links.selection = next
 	if next.Project != "" && s.shown && !s.blocked && !s.confirmClose && s.pending.ID == "" {
 		s.links.flow = &linkFlow{target: linkIdentity{Project: next.Project, Task: next.Task, User: next.User, Version: next.Version}}
+		s.links.flow.assist = m.Type == "assist"
 		if m.Type == "openCode" {
 			s.links.flow.code = &codeBrowser{url: next.URL}
 		}
@@ -167,7 +171,11 @@ func (a *App) loadLink(f *linkFlow, workspace, action string) {
 			f.workspace = workspace
 			f.busy = true
 			payload, _ := json.Marshal(map[string]any{"user": f.target.User, "epoch": s.links.selection.Epoch, "project": f.target.Project, "task": f.target.Task})
-			s.send("resolve", string(payload))
+			if action == "work" {
+				s.send("resolveWork", string(payload))
+			} else {
+				s.send("resolve", string(payload))
+			}
 		})
 	}()
 }
@@ -188,6 +196,10 @@ func (a *App) linkResolved(f *linkFlow, raw string) {
 	f.busy = false
 	if f.code != nil {
 		a.codeResolved(f, raw)
+		return
+	}
+	if f.action == "work" && f.work != nil {
+		a.workResolved(f, raw)
 		return
 	}
 	var i linkIdentity

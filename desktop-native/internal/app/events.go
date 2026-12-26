@@ -656,6 +656,10 @@ func (a *App) modelUsable(key string) bool {
 }
 
 func (a *App) sendTo(threadID, text string) {
+	a.sendTurn(threadID, text, a.pickModel(), false)
+}
+
+func (a *App) sendTurn(threadID, text, model string, reference bool) {
 	if t := a.threadByID(threadID); t != nil && !ux28Until(t).IsZero() {
 		a.ux28Unsnooze(threadID, false) // a message to it means it is for now
 	}
@@ -687,10 +691,15 @@ func (a *App) sendTo(threadID, text string) {
 		"threadId":            threadID,
 		"tools":               []string{"__auto__"},
 		"enabledMCPServerIds": []string{},
-		"model":               a.pickModel(),
+		"model":               model,
 		"userMessage":         map[string]any{"role": "user", "parts": parts},
 		"userMessageMetadata": map[string]any{"sentAtTimeZone": ianaZone(), "optimisticId": oid},
 		"fromQuickChat":       false,
+	}
+	if reference {
+		payload["tools"] = []string{}
+		payload["noTools"] = true
+		payload["userMessageMetadata"].(map[string]any)["collabReference"] = true
 	}
 	if ts.data != nil && ts.data.ReasoningEffort != "" {
 		payload["reasoningEffort"] = ts.data.ReasoningEffort
@@ -719,6 +728,10 @@ func (a *App) sendTo(threadID, text string) {
 				if !generating {
 					delete(a.generating, threadID)
 					delete(ux50Since, threadID)
+				}
+				if reference {
+					a.showToast("发送结果未确认。请核对对话历史，再从任务重新授权。")
+					return
 				}
 				// Graceful degradation: never drop the user's words on a blip.
 				if threadID != "" && strings.TrimSpace(a.draft[threadID]) == "" {
@@ -772,7 +785,7 @@ func (a *App) watchOptimistic(sock *api.Socket, sent uint64, threadID, oid, typ 
 				return // echoed (placeholder replaced) or thread gone
 			}
 			a.fetchThread(threadID)
-			if checks+1 >= optimisticChecks || a.socket != sock {
+			if checks+1 >= optimisticChecks || a.socket != sock || payload["noTools"] == true {
 				return
 			}
 			if sent != 0 && sock.Session() == sent || a.generating[threadID] {

@@ -74,6 +74,13 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				text("正在核对身份、权限和本地工作树…")
 				return
 			}
+			if f.work != nil {
+				a.workView(c, p, f, button)
+				return
+			}
+			if f.assist {
+				text("交给 AI · 选择已关联的工作树和对话。发送前可以删减引用。")
+			}
 			if f.confirm != "" {
 				text(f.confirm)
 				if button("confirm", "确认操作") {
@@ -179,6 +186,12 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				}
 				text(chat.Title + " · " + chat.ID)
 				if same {
+					if !i.Archived && button("work:"+chat.ID, "引用任务与交付 · "+chat.Title) {
+						f.chat = chat.ID
+						f.work = &workState{model: a.pickModelFor(chat.ID), op: "preview"}
+						a.loadLink(f, t.Workspace, "work")
+						return
+					}
 					if button("open:"+chat.ID, "打开已关联对话") {
 						f.chat = chat.ID
 						a.loadLink(f, t.Workspace, "open")

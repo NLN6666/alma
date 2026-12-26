@@ -28238,7 +28238,9 @@ ${memoryList}`;
             // model finishes its reply. A failure here is not permanent: this
             // pass never writes the deterministic fallback, and the completion
             // pass in onFinish retries with the full turn (and does).
-            this.scheduleThreadTitleGeneration(threadId, [uiMessage], { applyFallback: false });
+            if (!opts?.userMessageMetadata?.collabReference) {
+                this.scheduleThreadTitleGeneration(threadId, [uiMessage], { applyFallback: false });
+            }
         }
 
         _perfPhase('user message save');
@@ -28961,7 +28963,8 @@ ${memoryList}`;
         // message.txt, web/iOS data URLs) must not look like an empty
         // request to the tool/skill/memory analysis, and a huge inline paste
         // must not be shipped whole to the tool model.
-        const userTextForAnalysis = lastUserMessageForAnalysis ? buildAnalysisInputText(lastUserMessageForAnalysis) : '';
+        // Collaboration approval names one model, not the separate tool model.
+        const userTextForAnalysis = lastUserMessageForAnalysis && !opts?.userMessageMetadata?.collabReference ? buildAnalysisInputText(lastUserMessageForAnalysis) : '';
 
         // Build context from up to 2 messages before the current user message (shared by tool and skill analysis)
         const contextMessagesForAnalysis: ContextMessage[] = [];
@@ -31610,8 +31613,9 @@ ${memoryList}`;
         // Retries can reassign messageStorageId. Background work owns
         // the message that completed this attempt, not a later retry.
         const postGenerationMessageId = messageStorageId;
+        const referenceOnly = opts?.userMessageMetadata?.collabReference === true;
 
-        if (!turn.capturedStreamError) {
+        if (!turn.capturedStreamError && !referenceOnly) {
             // G5a: a Go turn schedules it from the stored rows once the finish
             // answers — unless a hand-off of this thread is still in flight here
             // (the user-message pass's chain, or Node's own generation), which
@@ -31713,31 +31717,31 @@ ${memoryList}`;
         else void contextUsage.then(cu => cu && emitContextUsage(cu)).catch(err => console.error('[ContextUsage] Failed to broadcast context usage:', err));
 
         // G5c-3: a Go turn runs it itself (server-go/internal/memories/extract.go).
-        if (!afterTurnInGo('memory')) this.runTurnMemory(threadId, postGenerationMessageId, buildEffectiveMessages(dbMessages), model, provider);
+        if (!referenceOnly && !afterTurnInGo('memory')) this.runTurnMemory(threadId, postGenerationMessageId, buildEffectiveMessages(dbMessages), model, provider);
 
         // === QUICK REPLY SUGGESTIONS: Analyze AI response using tool model ===
         // Uses the tool model (fast LLM) to intelligently detect choices and generate suggestions
         // Check if auto suggestions are enabled in settings
         const suggestionsSettingsResult = databaseService.getSettings();
         const suggestionsParsedSettings = suggestionsSettingsResult ? JSON.parse(suggestionsSettingsResult.settingsData) : null;
-        if (!afterTurnInGo('suggestions')) this.runTurnSuggestions(postGenerationMessageId, suggestionsParsedSettings);
+        if (!referenceOnly && !afterTurnInGo('suggestions')) this.runTurnSuggestions(postGenerationMessageId, suggestionsParsedSettings);
 
         // === END RESOURCES: Tool-model semantic extraction of final artifacts ===
         // Reads the assistant text + tool calls to identify which file paths are the
         // user-facing deliverable this turn (vs intermediate scripts/temp files).
         // Results are written to metadata.endResources and broadcast for the cards.
-        if (!afterTurnInGo('endResources')) this.runTurnEndResources(threadId, postGenerationMessageId, suggestionsParsedSettings);
+        if (!referenceOnly && !afterTurnInGo('endResources')) this.runTurnEndResources(threadId, postGenerationMessageId, suggestionsParsedSettings);
 
         // === AUTO SKILL EXTRACTION: Analyze conversation for reusable patterns ===
         // Runs asynchronously after generation, similar to memory extraction
         // G5c-4: a Go turn runs its gate in Go (server-go/internal/afterturn/skill.go)
         // and hands a passing turn back over after-turn-node 'skill'.
-        if (!afterTurnInGo('skill')) {
+        if (!referenceOnly && !afterTurnInGo('skill')) {
             this.analyzeAndExtractSkill(threadId, postGenerationMessageId).catch(err => {
                 console.error('[SkillExtraction] Background skill extraction failed:', err);
             });
         }
-        if (!afterTurnByGo) {
+        if (!referenceOnly && !afterTurnByGo) {
             void this.toolGroupSummaries.enqueueMessage(threadId, postGenerationMessageId).catch(err => {
                 console.warn('[ToolGroupSummary] Background enqueue failed:', err);
             });

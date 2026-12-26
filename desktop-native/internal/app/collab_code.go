@@ -18,6 +18,7 @@ type codeLocation struct {
 	page                                             int
 }
 type codeBrowser struct {
+	loginChecked              bool
 	url, login, user, account string
 	initial, here             codeLocation
 	history                   []codeLocation
@@ -119,7 +120,7 @@ func codeTarget(instance, repo, raw string) (codeLocation, bool) {
 func (s *collabState) refreshCode(m collabMessage) {
 	var next struct {
 		Epoch int
-		User string
+		User  string
 	}
 	if !s.ready || s.links.nonce == "" || m.ID != s.links.nonce || !decodeCollabLink(m.Payload, &next, 2) ||
 		next.Epoch <= s.links.selection.Epoch || next.User != s.links.selection.User {
@@ -132,8 +133,8 @@ func (s *collabState) refreshCode(m collabMessage) {
 		return
 	}
 	b := f.code
-	s.links.flow = &linkFlow{target:f.target, code:&codeBrowser{
-		url:b.url, login:b.login, user:b.user, account:b.account, here:b.here, history:b.history,
+	s.links.flow = &linkFlow{target: f.target, code: &codeBrowser{
+		url: b.url, login: b.login, loginChecked: b.loginChecked, user: b.user, account: b.account, here: b.here, history: b.history,
 	}}
 }
 
@@ -170,7 +171,7 @@ func (a *App) codeResolved(f *linkFlow, raw string) {
 	valid := decodeCollabLink(raw, &result, 9)
 	i := result.linkIdentity
 	start, ok := codeTarget(s.gitea, i.URL, b.url)
-	if !valid || !ok || !validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Version != f.target.Version || (f.target.Binding != "" && (i != f.target || b.login != result.Login)) {
+	if !valid || !ok || !validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Version != f.target.Version || f.target.Binding != "" && i != f.target || b.loginChecked && b.login != result.Login {
 		s.dropFlow()
 		s.status = "账号、任务或仓库绑定已变化，或没有访问权限。请从协作页面重新打开。"
 		return
@@ -178,6 +179,7 @@ func (a *App) codeResolved(f *linkFlow, raw string) {
 	f.target = i
 	b.initial = start
 	b.login = result.Login
+	b.loginChecked = true
 	if b.pending != nil {
 		page := *b.pending
 		b.pending = nil

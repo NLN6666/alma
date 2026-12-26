@@ -188,6 +188,10 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			if b.selected > 0 {
 				text("已选 · " + b.selectionLabel() + " · " + b.lines[b.selected-1])
+				if loc.kind == "diff" && f.target.Task != "" && !f.target.Archived && btn("quote", "交给 AI · 仅引用所选行") {
+					s.links.flow = &linkFlow{target: f.target, assist: true, quote: workQuote{loc.number, page.Head, page.Base, b.user, b.account, b.selectionLabel(), b.lines[b.selected-1]}}
+					return
+				}
 			}
 			for j := b.offset; j < min(len(b.lines), b.offset+block); j++ {
 				line := b.lines[j]

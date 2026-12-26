@@ -168,7 +168,7 @@ func (s *collabState) send(kind, payload string) {
 		s.reset("无法向协作页面发送消息，请重新连接。")
 		return
 	}
-	if kind == "appearance" || kind == "code" {
+	if kind == "appearance" || kind == "code" || kind == "work" {
 		return
 	}
 	if kind == "links" {
@@ -204,7 +204,11 @@ func (s *collabState) appearance() {
 // Only a response to a pending host request can change the host. The
 // cryptographically random request ID also separates same-URL reloads.
 func (s *collabState) receive(source, body string) {
-	if len(body) > 4096 || !collabRoute.MatchString(s.route(source)) || s.oauth {
+	limit := 4096
+	if s.pending.Type == "resolveWork" {
+		limit = 256 << 10
+	}
+	if len(body) > limit || !collabRoute.MatchString(s.route(source)) || s.oauth {
 		return
 	}
 	var m collabMessage
@@ -213,7 +217,7 @@ func (s *collabState) receive(source, body string) {
 	if decoder.Decode(&m) != nil || decoder.InputOffset() != int64(len(body)) || m.Generation != s.generation {
 		return
 	}
-	if (m.Type == "context" || m.Type == "openCode") && m.Version == 1 {
+	if (m.Type == "context" || m.Type == "openCode" || m.Type == "assist") && m.Version == 1 {
 		s.contextEvent(source, m)
 		return
 	}
@@ -241,13 +245,13 @@ func (s *collabState) receive(source, body string) {
 			}
 		})
 	case s.pending.Type == "canLeave" && m.Type == "leaveResult" && m.Payload == "cancel":
-	case (s.pending.Type == "resolve" || s.pending.Type == "resolveCode") && m.Type == "resolved" && s.links.flow != nil && s.host != nil:
+	case (s.pending.Type == "resolve" || s.pending.Type == "resolveCode" || s.pending.Type == "resolveWork") && m.Type == "resolved" && s.links.flow != nil && s.host != nil:
 		f := s.links.flow
 		s.timer.Stop()
 		s.pending, s.status = collabMessage{}, ""
 		s.view.Window().Update(func() { s.host.linkResolved(f, m.Payload) })
 		return
-	case (s.pending.Type == "navigate" || s.pending.Type == "openLink") && m.Type == "navigationResult" && (m.Payload == "opened" || m.Payload == "cancel" || m.Payload == "unavailable"):
+	case (s.pending.Type == "navigate" || s.pending.Type == "openLink" || s.pending.Type == "offerPull") && m.Type == "navigationResult" && (m.Payload == "opened" || m.Payload == "cancel" || m.Payload == "unavailable"):
 	default:
 		return
 	}
@@ -256,6 +260,7 @@ func (s *collabState) receive(source, body string) {
 	if m.Type == "ready" {
 		s.appearance()
 		if s.ready && s.host != nil {
+			s.send("work", "v1")
 			if s.gitea != "" {
 				s.send("code", "v1")
 			}
