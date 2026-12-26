@@ -203,4 +203,14 @@ func TestCtMemoriesSleepB76(t *testing.T) {
 		lines = append(lines, norm("run record "+string(b)))
 	}
 	goldenCompare(t, "memories_sleep_b76.golden.txt", lines)
+
+	// The desktop reads success/error immediately, then reloads lastRun.
+	sleep(map[string]any{"enabled": true, "dailyTime": "23:59", "llmEnabled": true, "dedupAcrossUserIds": true, "similarityMergeThreshold": 1.5, "llmMergeLow": -2})
+	failed := c.post("/api/memories/sleep/run", map[string]any{}).Want(200).Obj()
+	last := c.get("/api/memories/sleep/status").Want(200).Obj()["lastRun"]
+	if failed["success"] != false || failed["error"] != "Layer 3 memory consolidation model call failed" ||
+		dig(failed, "run", "status") != "failed" || dig(last, "status") != "failed" ||
+		dig(last, "id") != dig(failed, "run", "id") || dig(last, "error") != failed["error"] {
+		t.Fatalf("inconsistent failed run: %v, lastRun=%v", failed, last)
+	}
 }

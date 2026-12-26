@@ -88,6 +88,16 @@ func auxRows(t *testing.T, db *sql.DB) []string {
 	return out
 }
 
+func TestLocalOnlySummary(t *testing.T) {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
+	s, db := newService(t)
+	add(t, db, "cloud", "custom", "test", "https://model.invalid/v1", nil, "")
+	_, _, err := s.Text(context.Background(), "cloud", "m", "summarize", "private", Usage{})
+	if err == nil || !strings.Contains(err.Error(), "Local models only") || len(auxRows(t, db)) != 0 {
+		t.Fatalf("blocked summary: %v", err)
+	}
+}
+
 func TestCustomText(t *testing.T) {
 	srv, got := upstream(t, func(string, string) (string, string, int) { return "application/json", chatOK, 200 })
 	s, db := newService(t)

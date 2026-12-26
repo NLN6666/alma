@@ -92,6 +92,38 @@ func (e *simEnv) archived(t *testing.T) string {
 // at is the unit vector at an angle whose cosine to at(1) is cos.
 func at(cos float64) []float64 { return []float64{cos, math.Sqrt(1 - cos*cos)} }
 
+func TestSleepFailedModel(t *testing.T) {
+	e := newSimEnv(t)
+	e.s.svc.Ready = func(context.Context) (bool, error) { return true, nil }
+	e.add(t, "a", metaTop, at(1)...)
+	e.add(t, "b", metaLow, at(.8)...)
+	success := e.s.NodeMerge
+	e.s.NodeMerge = func(context.Context, string, string, string) (*nodebridge.MemorySleepMergeResult, error) {
+		return &nodebridge.MemorySleepMergeResult{Failed: true, Err: "private provider response"}, nil
+	}
+	var status any
+	e.s.Event = func(_ context.Context, typ string, data *jsonx.Object) error {
+		if typ == "memory-sleep-completed" {
+			status = data.Val("status")
+		}
+		return nil
+	}
+	ctx := context.Background()
+	preview, err := e.s.Preview(ctx)
+	if err != nil || preview.Val("skipped") != "Preview failed: Layer 3 memory consolidation model call failed" || preview.Val("examined") != float64(2) {
+		t.Fatal(preview, err)
+	}
+	result, err := e.s.RunCycle(ctx, "manual")
+	run, ok := jsonx.AsObject(result)
+	if err != nil || !ok || run.Val("status") != "failed" || status != "failed" || run.Val("error") != "Layer 3 memory consolidation model call failed" || e.archived(t) != "" {
+		t.Fatalf("%s event=%v err=%v", jsonx.Marshal(result), status, err)
+	}
+	e.s.NodeMerge = success
+	if _, err := e.s.RunCycle(ctx, "manual"); err != nil || status != "completed" || len(e.prompts) != 1 {
+		t.Fatal(err, status, e.prompts)
+	}
+}
+
 const (
 	metaTop  = `{"source":"manual","importance":1}`
 	metaLow  = `{"source":"manual","importance":0.1}`

@@ -464,7 +464,9 @@ import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBrid
 import { goFeishuBrain, goWeixinBrain } from './channels/go-brain-wire';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader, withServiceTierOverride } from './network-hints';
 
-const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
+import { modelFetch, requireDirectModel } from './model-destination';
+
+const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(modelFetch(networkFetch));
 /**
  * OpenAI's gpt-image-* / chatgpt-image-*, also behind a gateway that puts its
  * provider before the name (Magpie's "aihubmix/gpt-image-2", OpenRouter-style
@@ -14063,6 +14065,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
     ): Promise<LanguageModel> {
         let model: any;
+        requireDirectModel(provider.type);
         // A per-model key (alma-releases#894) stands in for the provider's own.
         provider = providerForModel(provider, modelId);
 
@@ -35854,7 +35857,7 @@ ${memoryList}`;
             // Manual triggers bypass the cooldown but still serialize against
             // an in-flight run inside the service.
             const run = await memorySleepService.runSleepCycle('manual');
-            res.json({ success: true, run });
+            res.json(run.status === 'failed' ? { success: false, error: run.error, run } : { success: true, run });
         } catch (error: any) {
             console.error('Error running memory sleep cycle:', error);
             res.status(500).json({ error: `Failed to run sleep cycle: ${error?.message ?? String(error)}` });

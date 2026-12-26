@@ -21,6 +21,7 @@ import type { Request, Response as ExpressResponse } from 'express';
 import type { ModelCapabilities } from './model-capabilities';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { networkFetch, withStreamChunkTimeout, readWithTimeout } from './network';
+import { modelFetch } from './model-destination';
 import { clientAbortController, PROXY_ABORTED_MESSAGE, PROXY_CHAT_TRUNCATED_MESSAGE, type ProxyOptions } from './responses-api';
 
 /** A Responses API stream that ended before its terminal event (response.completed / incomplete / failed). */
@@ -800,7 +801,7 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options:
     const client = new OpenAI({
         baseURL: options.baseUrl,
         apiKey: options.apiKey,
-        fetch: options.customFetch,
+        fetch: modelFetch(options.customFetch ?? fetch),
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
@@ -978,7 +979,7 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, option
     const client = new OpenAI({
         baseURL: options.baseUrl,
         apiKey: options.apiKey,
-        fetch: options.customFetch,
+        fetch: modelFetch(options.customFetch ?? fetch),
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
@@ -1324,7 +1325,7 @@ async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInp
     console.log(`[Anthropic API/Responses] Payload:`, JSON.stringify(request.payload).slice(0, 1000));
 
     // Make request to Responses API
-    const fetchFn = options.customFetch ?? networkFetch;
+    const fetchFn = modelFetch(options.customFetch ?? networkFetch);
     const response = await fetchFn(request.url, {
         method: 'POST',
         headers: request.headers,
@@ -1518,7 +1519,7 @@ async function readBodyText(response: Response, signal: AbortSignal | undefined)
 async function runAnthropicNonStreamViaResponses(body: AnthropicMessagesRequestInput, options: ProxyOptions): Promise<AnthropicResponseMessage> {
     const request = await buildAnthropicResponsesRequest(body, options, false);
 
-    const fetchFn = options.customFetch ?? networkFetch;
+    const fetchFn = modelFetch(options.customFetch ?? networkFetch);
     const response = await fetchFn(request.url, {
         method: 'POST',
         headers: request.headers,

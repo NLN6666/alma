@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,9 @@ var localProbeClient = &http.Client{
 // computer, the local network, a tailnet, a bare host name, or Ollama's own
 // port anywhere.
 func mayBeLocalModelServer(u *url.URL) bool {
+	if LocalModelsOnly() && !localEndpoint(u) {
+		return false
+	}
 	if u == nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
@@ -221,6 +225,9 @@ func localHeaderLimit(ctx context.Context, ms float64) float64 {
 // asks Ollama for a context that holds the request (ollama.go).
 func LocalModelFetch(next func(*http.Request) (*http.Response, error)) func(*http.Request) (*http.Response, error) {
 	return func(req *http.Request) (*http.Response, error) {
+		if LocalModelsOnly() && !localEndpoint(req.URL) {
+			return nil, ErrLocalModelsOnly
+		}
 		if req.Method != http.MethodPost || !mayBeLocalModelServer(req.URL) {
 			return next(req)
 		}
@@ -238,4 +245,23 @@ func LocalModelFetch(next func(*http.Request) (*http.Response, error)) func(*htt
 		}
 		return next(req)
 	}
+}
+
+// Model policy is per server, not a user-editable provider preference.
+func LocalModelsOnly() bool { return os.Getenv("ALMA_LOCAL_MODELS_ONLY") == "1" }
+
+var ErrLocalModelsOnly = &fetchError{msg: "Local models only: use a loopback HTTP model endpoint"}
+
+func localEndpoint(u *url.URL) bool {
+	return u != nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && isLoopbackHost(u.Hostname())
+}
+
+func CheckModelURL(raw string) error {
+	if LocalModelsOnly() {
+		u, err := url.Parse(raw)
+		if err != nil || !localEndpoint(u) {
+			return ErrLocalModelsOnly
+		}
+	}
+	return nil
 }

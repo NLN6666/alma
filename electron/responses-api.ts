@@ -14,6 +14,7 @@ import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam, C
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
 import { StreamChunkTimeoutError, withStreamChunkTimeout } from './network';
+import { modelFetch } from './model-destination';
 
 // ============================================================================
 // Types
@@ -461,7 +462,7 @@ async function writeResponsesApiEvents(body: CreateResponseParams, res: ExpressR
  * and streams/returns the provider's native Responses API response.
  */
 export async function handleResponsesApiPassthrough(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
-    const fetchFn = options.customFetch || fetch;
+    const fetchFn = modelFetch(options.customFetch ?? fetch);
     const url = `${options.baseUrl}/responses`;
     const isStream = req.body?.stream;
 
@@ -816,7 +817,7 @@ async function* handleOneTurnStream(
     const client = new OpenAI({
         baseURL: options.baseUrl,
         apiKey: options.apiKey,
-        fetch: options.customFetch,
+        fetch: modelFetch(options.customFetch ?? fetch),
         timeout: RESPONSES_UPSTREAM_TIMEOUT_MS,
         ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });

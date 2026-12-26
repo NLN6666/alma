@@ -19,12 +19,15 @@ import { and, eq, desc, sql } from 'drizzle-orm';
 import { normalizeMemoryContent } from './memory-sleep-helpers';
 import { MEMORY_TIME_RULES, memoryTemporalContext, temporalDuplicateIdentity } from './memory-chronology';
 import { networkFetch } from './network';
+import { modelFetch } from './model-destination';
 import { app } from './headless/electron-shim';
 import path from 'node:path';
 import { arch, platform } from 'node:process';
 import { statSync } from 'node:fs';
 
 const _require = createRequire(import.meta.url);
+// network.ts also loads the database; resolve its binding after module init.
+const embeddingFetch = modelFetch((input, init) => networkFetch(input, init));
 
 // Helper to get sqlite-vec loadable path that works in both dev and packaged environments
 function getSqliteVecLoadablePath(): string {
@@ -587,7 +590,7 @@ export class MemoryService {
             headers['Authorization'] = `Bearer ${provider.apiKey}`;
         }
 
-        const response = await networkFetch(`${baseURL}/embeddings`, {
+        const response = await embeddingFetch(`${baseURL}/embeddings`, {
             method: 'POST',
             headers,
             body: JSON.stringify({
@@ -611,7 +614,7 @@ export class MemoryService {
         const baseURL = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
         const url = `${baseURL}/models/${model}:embedContent?key=${provider.apiKey}`;
 
-        const response = await networkFetch(url, {
+        const response = await embeddingFetch(url, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

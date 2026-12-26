@@ -132,6 +132,7 @@ async function refreshCatalog(fetchImpl: typeof fetch): Promise<CatalogCache | n
 }
 
 export async function getAihubmixModelCatalog(fetchImpl: typeof fetch = networkFetch): Promise<Map<string, AihubmixModelMetadata>> {
+    if (process.env.ALMA_LOCAL_MODELS_ONLY === '1') return cache?.models ?? new Map();
     const now = Date.now();
     if (cache && now - cache.fetchedAt < CACHE_TTL_MS) return cache.models;
     if (!cache && lastFailureAt && now - lastFailureAt < FETCH_FAILURE_BACKOFF_MS) return new Map();

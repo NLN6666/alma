@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"os"
 	"strings"
 	"time"
 
@@ -152,6 +153,10 @@ func (c *Catalog) aihubmixRefresh() {
 // timeout, or ctx).
 func (c *Catalog) aihubmixCatalog(ctx context.Context) map[string]*object {
 	c.mu.Lock()
+	if os.Getenv("ALMA_LOCAL_MODELS_ONLY") == "1" {
+		defer c.mu.Unlock()
+		return c.ahm
+	}
 	now := c.now()
 	if c.ahm != nil && now.Sub(c.ahmAt) < aihubmixTTL {
 		defer c.mu.Unlock()

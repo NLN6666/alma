@@ -88,6 +88,7 @@ async function handle(req: WorkerRequest): Promise<{ value: unknown; transfer?: 
                 throw new Error(`${MODULE_LOAD_FAILED}: ${err instanceof Error ? err.message : String(err)}`);
             });
             env.cacheDir = req.cacheDir;
+            if (process.env.ALMA_LOCAL_MODELS_ONLY === '1') env.allowRemoteModels = false;
             const extractor = await pipeline('feature-extraction', req.hfId, {
                 dtype: EMBEDDING_DTYPE,
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -9,6 +9,7 @@
 import type { ProviderDefinition, ProviderModelInfo, ProviderSDKConfig, RegisteredProvider, ProviderInitContext, ProviderAccountInfo } from './context';
 import type { Disposable } from './types';
 import { runSignIn } from './remoteSignIn';
+import { requireDirectModel } from '../model-destination';
 
 // ============================================================================
 // Provider Registry
@@ -258,6 +259,7 @@ class ProviderRegistry {
      * This returns { apiKey, baseURL, fetch } that can be passed to createOpenAI() etc.
      */
     async getSDKConfig(providerId: string): Promise<ProviderSDKConfig> {
+        requireDirectModel('plugin');
         const registered = this.providers.get(providerId);
         if (!registered) {
             throw new Error(`Provider '${providerId}' not found`);

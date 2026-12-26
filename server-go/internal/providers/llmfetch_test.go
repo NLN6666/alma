@@ -90,6 +90,40 @@ func TestLLMFetchHeaderTimeout(t *testing.T) {
 	}
 }
 
+func TestLocalModelsOnly(t *testing.T) {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
+	var calls int
+	send := LocalModelFetch(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, nil
+	})
+	for _, raw := range []string{"https://model.invalid/v1", "http://192.168.0.1:11434", "http://localhost.example", "http://127.0.0.1@remote.invalid"} {
+		req, _ := http.NewRequest("POST", raw, nil)
+		if _, err := send(req); err != ErrLocalModelsOnly || calls != 0 {
+			t.Fatalf("%s reached transport: %d, %v", raw, calls, err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, "https://model.invalid/", http.StatusTemporaryRedirect)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	fetch := LLMFetch(LLMFetchOptions{})
+	req, _ := http.NewRequest("GET", srv.URL, nil)
+	resp, err := fetch(req)
+	if err != nil || resp.StatusCode != 204 {
+		t.Fatal(resp, err)
+	}
+	resp.Body.Close()
+	req, _ = http.NewRequest("GET", srv.URL+"/redirect", nil)
+	if _, err := fetch(req); err == nil {
+		t.Fatal("followed a nonlocal redirect")
+	}
+}
+
 func TestLLMFetchOK(t *testing.T) {
 	var ua string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

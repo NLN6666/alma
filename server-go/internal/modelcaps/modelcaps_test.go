@@ -56,7 +56,26 @@ func readJSON(t *testing.T, path string) *jsonx.Object {
 	return o
 }
 
+func TestCatalogOffline(t *testing.T) {
+	t.Setenv("ALMA_TEST_AUTH_BASE", "")
+	t.Setenv("ALMA_MODELS_DEV", "")
+	var calls atomic.Int32
+	c := &Catalog{Fetch: func(context.Context, string, [][2]string) (any, error) {
+		calls.Add(1)
+		return nil, errors.New("offline")
+	}}
+	c.Ensure(context.Background())
+	t.Setenv("ALMA_MODELS_DEV", "1")
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
+	c.Ensure(context.Background())
+	c.aihubmixCatalog(context.Background())
+	if calls.Load() != 0 {
+		t.Fatal("offline catalog attempted a request")
+	}
+}
+
 func TestGolden(t *testing.T) {
+	t.Setenv("ALMA_MODELS_DEV", "1")
 	cases := readJSON(t, "testdata/caps_cases.json")
 	golden := readJSON(t, "testdata/caps_golden.json")
 	ops := cases.Val("ops").([]any)
@@ -177,6 +196,7 @@ func TestImagenWord(t *testing.T) {
 // A failed refresh is not retried within the backoff; a cold catalog then
 // answers with heuristics without waiting.
 func TestRefreshBackoff(t *testing.T) {
+	t.Setenv("ALMA_MODELS_DEV", "1")
 	var calls atomic.Int32
 	now := time.Unix(1_800_000_000, 0)
 	c := &Catalog{Now: func() time.Time { return now }, Fetch: func(context.Context, string, [][2]string) (any, error) {
@@ -205,6 +225,7 @@ func TestRefreshBackoff(t *testing.T) {
 
 // A stale cache is served while the refresh runs in the background.
 func TestStaleServedWhileRefreshing(t *testing.T) {
+	t.Setenv("ALMA_MODELS_DEV", "1")
 	db := openDB(t)
 	if _, err := db.Exec(`INSERT INTO model_capabilities_cache VALUES ('m', '{"reasoning":true}', '2020-01-01T00:00:00.000Z', '', '')`); err != nil {
 		t.Fatal(err)

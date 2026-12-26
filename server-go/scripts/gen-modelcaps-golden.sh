@@ -10,7 +10,7 @@
 #   sh -c 'NODE_PATH=$HOME/alma-srv-f2/node_modules sh server-go/scripts/gen-modelcaps-golden.sh'
 set -eu
 [ -f server-go/go.mod ] || { echo "run from the repo root" >&2; exit 2; }
-node --input-type=module -e "
+ALMA_MODELS_DEV=1 node --input-type=module -e "
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 const require = createRequire(process.env.NODE_PATH.split(':')[0] + '/');
