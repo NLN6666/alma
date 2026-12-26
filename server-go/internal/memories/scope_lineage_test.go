@@ -14,6 +14,35 @@ import (
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
+func TestSearchBeyondRestrictedPrefix(t *testing.T) {
+	e := ssetup(t)
+	for range 30 {
+		e.add(t, `{"content":"aaaa","metadata":{"scope":"project","projectId":"other"}}`)
+	}
+	want := e.add(t, `{"content":"aaaaa"}`)
+	got := resultIDs(e.search(t, `{"query":"aaaa","rewriteQuery":false,"limit":1}`))
+	if !slices.Equal(got, []string{want}) {
+		t.Fatalf("got %v, want %s", got, want)
+	}
+}
+
+func TestSleepSynthesisIsolation(t *testing.T) {
+	v, err := jsonx.Parse([]byte(`{"scope":"project","projectId":"x","visibility":"private","agentId":"a","lineageStatus":"invalidated"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &sleepMemory{metadata: v}
+	meta, _, err := buildSynthesisMetadata([]*sleepMemory{m}, m, "permanent")
+	orig := v.(*jsonx.Object)
+	if err != nil || sleepPartitionKey(orig, "") != sleepPartitionKey(meta, "") {
+		t.Fatalf("synthesis changed isolation: %v %v", meta, err)
+	}
+	meta.Set("visibility", "shared")
+	if sleepPartitionKey(orig, "") == sleepPartitionKey(meta, "") {
+		t.Fatal("shared and private memories would merge")
+	}
+}
+
 func TestMemoryScopeSharedVectors(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "shared", "lib", "testdata", "memory_scope_vectors.json"))
 	if err != nil {

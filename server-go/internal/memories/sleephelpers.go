@@ -435,6 +435,11 @@ func buildSynthesisMetadata(cluster []*sleepMemory, rep *sleepMemory, durability
 		}
 	}
 	out := jsonx.NewObject()
+	for _, key := range []string{"scope", "projectId", "projectName", "agentId", "visibility", "allowPromotion", "lineageStatus", "supersededBy", "invalidatedBy", "invalidatedAt", "invalidationReason", "verifiedBy"} {
+		if value, ok := repMeta.Get(key); ok {
+			out.Set(key, value)
+		}
+	}
 	out.Set("source", "auto")
 	out.Set("durability", durability)
 	out.Set("tags", tags)

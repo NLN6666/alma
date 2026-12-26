@@ -197,6 +197,9 @@ func sleepPartitionKey(meta *jsonx.Object, resolvedProjectID string) string {
 	if lineage == "" {
 		lineage = "active"
 	}
+	if r.visibility != "" {
+		lineage += "\x00" + r.visibility
+	}
 	return scope + "\x00" + r.projectID + "\x00" + r.agentID + "\x00" + activity + "\x00" + lineage
 }
 
@@ -258,9 +261,7 @@ func hasRestrictedOrSuppressedMemories(q rowQuerier) bool {
 	}
 	var one int
 	err := q.QueryRow(`SELECT 1 FROM memories
-		WHERE ifnull(instr(metadata, '"scope":'), 0) > 0
-		   OR ifnull(instr(metadata, '"visibility":'), 0) > 0
-		   OR ifnull(instr(metadata, '"lineageStatus":'), 0) > 0
+		WHERE json_extract(metadata, '$.scope', '$.visibility', '$.lineageStatus') <> '[null,null,null]'
 		LIMIT 1`).Scan(&one)
 	return err == nil
 }

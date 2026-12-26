@@ -299,9 +299,8 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 	fetch := o.limit
 	narrowed := memoryNeedsExpandedFetch(tx, o)
 	if narrowed && fetch > 0 {
-		// Other agents' memories, restricted scopes, or invalidated entries
-		// are dropped below, or other projects' ranked down: look further.
-		fetch *= 4
+		// Apply the user limit only after scope filtering and project ranking.
+		fetch = math.MaxInt64
 	}
 	// As many more as could be left out, so the rest still fill the limit.
 	want := fetch
@@ -322,7 +321,7 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		if err != nil {
 			return nil, err
 		}
-		if fetch > 0 {
+		if fetch > 0 && !narrowed {
 			fetch += int64(len(left))
 		}
 		if len(left) > 0 {
@@ -381,14 +380,12 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 	var ranker *projectRanker
 	ranker = &projectRanker{q: tx, byThrd: map[string]memProject{}, current: o.project}
 	scores := make(map[string]float64, len(hits))
-	marks := make([]string, len(hits))
-	args := make([]any, len(hits))
+	ids := make([]any, len(hits))
 	for i, h := range hits {
 		scores[h.id] = h.score
-		marks[i] = "?"
-		args[i] = h.id
+		ids[i] = h.id
 	}
-	all, err := memoriesTable.All(tx, `WHERE "memories"."id" IN (`+strings.Join(marks, ", ")+`)`, args...)
+	all, err := memoriesTable.All(tx, `WHERE "memories"."id" IN (SELECT value FROM json_each(?))`, jsonx.MarshalString(ids))
 	if err != nil {
 		return nil, err
 	}

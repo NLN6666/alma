@@ -204,6 +204,12 @@ describe('survivorRank / pickRepresentative', () => {
 });
 
 describe('buildSynthesisMetadata', () => {
+    it('retains project, avatar and suppression constraints after synthesis', () => {
+        const meta = { scope: 'avatar', projectId: 'p', visibility: 'private', agentId: 'a', lineageStatus: 'invalidated' } as const;
+        const m = makeMemory({ meta });
+        expect(buildSynthesisMetadata([m], m, 'permanent')).toMatchObject(meta);
+    });
+
     it('always stamps the sleep-merged tag', () => {
         const m = makeMemory({ meta: { durability: 'permanent' } });
         const meta = buildSynthesisMetadata([m], m, 'permanent');

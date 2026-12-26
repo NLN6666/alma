@@ -964,9 +964,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
                     this.sqlite!
                         .prepare(
                             `SELECT 1 FROM memories
-                             WHERE ifnull(instr(metadata, '"scope":'), 0) > 0
-                                OR ifnull(instr(metadata, '"visibility":'), 0) > 0
-                                OR ifnull(instr(metadata, '"lineageStatus":'), 0) > 0
+                             WHERE json_extract(metadata, '$.scope', '$.visibility', '$.lineageStatus') <> '[null,null,null]'
                              LIMIT 1`
                         )
                         .get() !== undefined
@@ -983,7 +981,8 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
                 effectiveMode !== 'soft' ||
                 hasRestrictedOrSuppressed()
         );
-        const fetchLimit = narrowed && limit > 0 ? Math.max(limit * 4, limit + 20) : limit;
+        // No finite overfetch covers an arbitrary prefix of forbidden hits.
+        const fetchLimit = narrowed && limit > 0 ? -1 : limit;
 
         // Use sqlite-vec for vector similarity search
         const embeddingJson = JSON.stringify(queryEmbedding);
@@ -1019,12 +1018,7 @@ Prefer keeping the store clean: when the new memory adds no genuinely new inform
         const memoriesData = this.db
             .select()
             .from(memories)
-            .where(
-                sql`${memories.id} IN (${sql.join(
-                    memoryIds.map(id => sql`${id}`),
-                    sql`, `
-                )})`
-            )
+            .where(sql`${memories.id} IN (SELECT value FROM json_each(${JSON.stringify(memoryIds)}))`)
             .all();
 
         // Apply additional filters (P0 hard scope/project/avatar/lineage isolation)

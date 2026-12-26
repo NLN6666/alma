@@ -226,5 +226,5 @@ export function memorySleepPartitionKey(
     // Treat active/disputed/invalidated/superseded/frozen distinctly so a
     // healthy fact never merges with a disputed or invalidated one.
     const lineageBucket = r.lineageStatus || 'active';
-    return `${scope}\0${r.projectId}\0${r.agentId}\0${activity}\0${lineageBucket}`;
+    return `${scope}\0${r.projectId}\0${r.agentId}\0${activity}\0${lineageBucket}${r.visibility ? `\0${r.visibility}` : ''}`;
 }
