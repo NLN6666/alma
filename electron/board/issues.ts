@@ -61,7 +61,7 @@ export interface CliResult {
     timedOut?: boolean;
 }
 
-export type CliRunner = (cmd: string, args: string[], opts: { cwd?: string }) => Promise<CliResult>;
+export type CliRunner = (cmd: string, args: string[], opts: { cwd?: string; signal?: AbortSignal; storedLogin?: boolean }) => Promise<CliResult>;
 
 export const ISSUE_SYNC_MS = 3 * 60_000;
 export const ISSUE_LIST_LIMIT = 100;
@@ -71,7 +71,7 @@ export const ISSUE_SKIP_MAX = 500;
 const LABEL_MAX = 100;
 const SUMMARY_REPLY_MAX = 1000;
 const CLI_TIMEOUT_MS = 60_000;
-const CLI_OUTPUT_MAX = 8 * 1024 * 1024;
+export const CLI_OUTPUT_MAX = 8 * 1024 * 1024;
 
 // ── The repo ────────────────────────────────────────────────────
 
@@ -349,6 +349,11 @@ export function cliPath(e: CliEnv = hostEnv()): string {
 export const runCli: CliRunner = (cmd, args, opts) =>
     new Promise(resolve => {
         const env: NodeJS.ProcessEnv = { ...process.env, PATH: cliPath(), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', TERM: 'dumb' };
+        if (opts.storedLogin) {
+            for (const key of Object.keys(env)) {
+                if (/^GITEA_/i.test(key) && key.toUpperCase() !== 'GITEA_CLI_CONFIG_DIR') delete env[key];
+            }
+        }
         let out = '';
         let err = '';
         let done = false;
@@ -361,7 +366,7 @@ export const runCli: CliRunner = (cmd, args, opts) =>
         };
         let child: ReturnType<typeof spawn>;
         try {
-            child = spawn(cmd, args, { cwd: opts.cwd && isDir(opts.cwd) ? opts.cwd : undefined, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+            child = spawn(cmd, args, { cwd: opts.cwd && isDir(opts.cwd) ? opts.cwd : undefined, env, signal: opts.signal, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
         } catch (e) {
             const code = (e as NodeJS.ErrnoException).code;
             resolve({ code: -1, stdout: '', stderr: e instanceof Error ? e.message : String(e), missing: code === 'ENOENT' });
@@ -372,11 +377,11 @@ export const runCli: CliRunner = (cmd, args, opts) =>
             child.kill();
         }, CLI_TIMEOUT_MS);
         timer.unref?.();
-        child.stdout?.on('data', (d: Buffer) => {
-            if (out.length < CLI_OUTPUT_MAX) out += d.toString('utf8');
+        child.stdout?.setEncoding('utf8').on('data', (d: string) => {
+            if (out.length < CLI_OUTPUT_MAX) out += d;
         });
-        child.stderr?.on('data', (d: Buffer) => {
-            if (err.length < CLI_OUTPUT_MAX) err += d.toString('utf8');
+        child.stderr?.setEncoding('utf8').on('data', (d: string) => {
+            if (err.length < CLI_OUTPUT_MAX) err += d;
         });
         child.on('error', e => finish({ code: -1, stdout: out, stderr: e.message, missing: (e as NodeJS.ErrnoException).code === 'ENOENT' }));
         child.on('close', code => finish({ code: code ?? -1, stdout: out, stderr: err, ...(timedOut ? { timedOut: true } : {}) }));

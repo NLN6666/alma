@@ -154,6 +154,11 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			text("已关联 · " + i.Project)
+			if i.URL != "" && button("browse", "浏览关联仓库") {
+				f.code = &codeBrowser{url: i.URL}
+				a.codeGo(f, codeLocation{kind: "identity"}, false)
+				return
+			}
 			if i.Task == "" {
 				return
 			}

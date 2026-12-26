@@ -99,6 +99,7 @@
 {"method":"POST","path":"/api/cloud-sync/enable"},
 {"method":"POST","path":"/api/cloud-sync/push-snapshot"},
 {"method":"GET","path":"/api/cloud-sync/state"},
+{"method":"POST","path":"/api/collab/gitea/read"},
 {"method":"GET","path":"/api/computer-use/action_log"},
 {"method":"POST","path":"/api/computer-use/action_log"},
 {"method":"GET","path":"/api/computer-use/approvals"},

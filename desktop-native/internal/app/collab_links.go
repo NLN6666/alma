@@ -25,6 +25,7 @@ type linkIdentity struct {
 type linkSelection struct {
 	Epoch                        int
 	User, Project, Task, Version string
+	URL                          string `json:"url,omitempty"`
 }
 type linkSession struct {
 	nonce     string
@@ -32,6 +33,7 @@ type linkSession struct {
 	flow      *linkFlow
 }
 type linkFlow struct {
+	code                                                           *codeBrowser
 	key, current, workspace, remote, chat, action, confirm, notice string
 	busy                                                           bool
 	cancel                                                         context.CancelFunc
@@ -62,7 +64,7 @@ func (s *collabState) dropFlow() {
 		f.cancel()
 	}
 	s.links.flow = nil
-	if s.pending.Type == "resolve" || s.pending.Type == "openLink" {
+	if s.pending.Type == "resolve" || s.pending.Type == "resolveCode" || s.pending.Type == "openLink" {
 		if s.timer != nil {
 			s.timer.Stop()
 		}
@@ -71,7 +73,14 @@ func (s *collabState) dropFlow() {
 }
 func (s *collabState) contextEvent(source string, m collabMessage) {
 	var next linkSelection
-	if !s.ready || s.links.nonce == "" || s.links.nonce != m.ID || !decodeCollabLink(m.Payload, &next, 5) || next.Epoch <= s.links.selection.Epoch {
+	fields := 5
+	if m.Type == "openCode" {
+		fields++
+	}
+	if !s.ready || s.links.nonce == "" || s.links.nonce != m.ID || !decodeCollabLink(m.Payload, &next, fields) || next.Epoch <= s.links.selection.Epoch {
+		return
+	}
+	if m.Type == "openCode" && (s.gitea == "" || next.Project == "" || !strings.HasPrefix(next.URL, s.gitea)) {
 		return
 	}
 	if next.User != "" && !validLinkID.MatchString(next.User) {
@@ -92,6 +101,9 @@ func (s *collabState) contextEvent(source string, m collabMessage) {
 	s.links.selection = next
 	if next.Project != "" && s.shown && !s.blocked && !s.confirmClose && s.pending.ID == "" {
 		s.links.flow = &linkFlow{target: linkIdentity{Project: next.Project, Task: next.Task, User: next.User, Version: next.Version}}
+		if m.Type == "openCode" {
+			s.links.flow.code = &codeBrowser{url: next.URL}
+		}
 	}
 }
 func (a *App) linkKey() string {
@@ -174,6 +186,10 @@ func (a *App) linkResolved(f *linkFlow, raw string) {
 	}
 	s := &a.collab
 	f.busy = false
+	if f.code != nil {
+		a.codeResolved(f, raw)
+		return
+	}
 	var i linkIdentity
 	if !decodeCollabLink(raw, &i, 8) || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Task != "" && !linkNumber(i.Version) || i.Task == "" && i.Version != "" ||
 		(i.Binding != "" || i.Repository != "" || i.URL != "") && (!validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.URL == "" || collabBase(i.URL) != i.URL) {

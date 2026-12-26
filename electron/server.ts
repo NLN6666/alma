@@ -191,6 +191,7 @@ import { isGenericTurnTitle } from './herdr/turn-title';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
+import { readGitea } from './gitea-reader';
 import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
 import { LeadService } from './lead/lead';
@@ -9501,6 +9502,16 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/git/worktrees', this.createGitWorktree.bind(this));
         this.app.delete('/api/workspaces/:id/git/worktrees', this.deleteGitWorktree.bind(this));
 
+        // The desktop owns the Gitea CLI session. No web origins or remote clients.
+        this.app.post('/api/collab/gitea/read', async (req, res) => {
+            if (!isLoopbackAddress(req.socket.remoteAddress) || req.headers.origin || !req.is('application/json')) {
+                return res.sendStatus(403);
+            }
+            const cancel = new AbortController();
+            res.on('close', () => cancel.abort());
+            const result = await readGitea(req.body, cancel.signal);
+            if (!cancel.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
+        });
         // GitHub workflow routes
         this.app.get('/api/github/status', this.getGitHubStatus.bind(this));
         this.app.get('/api/workspaces/:id/github/pr', this.getWorkspacePR.bind(this));

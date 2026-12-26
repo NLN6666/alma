@@ -168,7 +168,7 @@ func (s *collabState) send(kind, payload string) {
 		s.reset("无法向协作页面发送消息，请重新连接。")
 		return
 	}
-	if kind == "appearance" {
+	if kind == "appearance" || kind == "code" {
 		return
 	}
 	if kind == "links" {
@@ -213,8 +213,12 @@ func (s *collabState) receive(source, body string) {
 	if decoder.Decode(&m) != nil || decoder.InputOffset() != int64(len(body)) || m.Generation != s.generation {
 		return
 	}
-	if m.Type == "context" && m.Version == 1 {
+	if (m.Type == "context" || m.Type == "openCode") && m.Version == 1 {
 		s.contextEvent(source, m)
+		return
+	}
+	if m.Type == "refreshCode" && m.Version == 1 {
+		s.refreshCode(m)
 		return
 	}
 	if s.pending.ID == "" || m.ID != s.pending.ID {
@@ -237,7 +241,7 @@ func (s *collabState) receive(source, body string) {
 			}
 		})
 	case s.pending.Type == "canLeave" && m.Type == "leaveResult" && m.Payload == "cancel":
-	case s.pending.Type == "resolve" && m.Type == "resolved" && s.links.flow != nil && s.host != nil:
+	case (s.pending.Type == "resolve" || s.pending.Type == "resolveCode") && m.Type == "resolved" && s.links.flow != nil && s.host != nil:
 		f := s.links.flow
 		s.timer.Stop()
 		s.pending, s.status = collabMessage{}, ""
@@ -252,7 +256,12 @@ func (s *collabState) receive(source, body string) {
 	if m.Type == "ready" {
 		s.appearance()
 		if s.ready && s.host != nil {
-			s.send("links", "v1")
+			if s.gitea != "" {
+				s.send("code", "v1")
+			}
+			if s.ready {
+				s.send("links", "v1")
+			}
 		}
 	} else if m.Payload == "unavailable" {
 		s.status = "请先登录并退出角色预览。"
@@ -423,7 +432,7 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 			ui.Text(c, "仅在本窗口启用。关闭集成不会退出站点账号。").TextColor(p.MutedForeground)
 			ui.Text(c, "CollabPanel").TextColor(p.Foreground)
 			artGInput(c.Key("collab-panel"), p, &s.panel, "HTTPS 地址", 34).FillWidth()
-			ui.Text(c, "Gitea 登录（可选）").TextColor(p.Foreground)
+			ui.Text(c, "Gitea 登录与仓库浏览（可选）").TextColor(p.Foreground)
 			artGInput(c.Key("collab-gitea"), p, &s.gitea, "HTTPS 地址", 34).FillWidth()
 			if button("启用并打开", btnPrimary) {
 				a.collabConnect()
@@ -449,7 +458,11 @@ func (a *App) collabPane(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	if f := s.links.flow; f != nil && !s.blocked {
-		a.linkView(c, p, f)
+		if f.code != nil {
+			a.codeView(c, p, f)
+		} else {
+			a.linkView(c, p, f)
+		}
 	} else if s.view != nil && !s.blocked {
 		ui.WebView(c.Key("collab-web"), s.view).Grow(1).FillWidth().MinHeight(0)
 	}
