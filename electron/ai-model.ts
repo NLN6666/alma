@@ -27,6 +27,7 @@ import { withStreamingFallback } from './streaming-fallback';
 import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tracking';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
+import { wrapFetchWithRefusedParams } from './refusedParamsFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
 import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
@@ -56,7 +57,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const openai = createOpenAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: withResponsesMessageType(openaiNetworkFetch),
+                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
             });
             return openai(modelId);
         }
@@ -118,7 +119,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 // Responses API uses the /openai/v1 data plane and should NOT send api-version.
                 apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: withResponsesMessageType(openaiNetworkFetch),
+                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
             });
             return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
@@ -313,7 +314,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(customFetch)),
+                fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, customFetch))),
                 headers: customHeadersObj,
                 includeUsage: true,
             });
@@ -401,7 +402,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
                 name: `plugin-${providerId}`,
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithCacheControlFallback(wrapFetchWithProxy(sdkConfig.fetch)),
+                fetch: wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, wrapFetchWithProxy(sdkConfig.fetch))),
                 headers: sdkConfig.headers,
             });
             return compatible.chatModel(modelId);
@@ -413,7 +414,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             const openai = createOpenAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: withResponsesMessageType(wrapFetchWithProxy(sdkConfig.fetch)),
+                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, wrapFetchWithProxy(sdkConfig.fetch))),
                 headers: sdkConfig.headers,
             });
             // Use Responses API if explicitly requested by the plugin

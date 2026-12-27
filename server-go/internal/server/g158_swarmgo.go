@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/swarm"
 	"github.com/yetone/alma/server-go/internal/taskgraph"
+	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
 const (
@@ -42,6 +43,9 @@ func (s *Server) swarmGoRegister(r *router.Registry) {
 	s.swarms = swarm.New(swarm.Options{
 		Dir:  filepath.Join(dir, "swarms"),
 		Host: func() swarm.Host { return swarmHost{s.herdrRT, s.herdrSvc} },
+		Branch: func(dir, name string) string {
+			return workspaces.GeneratedBranch(context.Background(), s.DB(), dir, name)
+		},
 		Changed: func(id string) {
 			if s.Threads == nil {
 				return

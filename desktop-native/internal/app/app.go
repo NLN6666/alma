@@ -86,6 +86,7 @@ type App struct {
 	socket     *api.Socket
 	ctx        context.Context
 	cancel     context.CancelFunc
+	looks      idleLooks                   // what a poll asks before it wakes the UI thread (idle_looks.go)
 	picFrame   atomic.Uint64               // monotonic UI frame counter for image-cache pinning (mem_cache.go)
 	sf         sfState                     // which chats a frame drew, for streamed deltas (sf_frames.go)
 	hds        hdsState                    // herdr side (hds_state.go)
@@ -102,6 +103,9 @@ type App struct {
 	y2RetrySeq int                         // bumps on retry status change to cancel stale countdown ticks
 
 	memNote memNotice // why memory found nothing (memory_notice.go)
+
+	memExtract *api.MemoryExtraction // why nothing was extracted (memory_notice.go)
+
 
 	backendErr string
 	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
@@ -125,6 +129,7 @@ type App struct {
 	genSnapSeen  bool
 	titleShown   string                   // the window's title as last set (ux22_title.go)
 	awakeRelease func()                   // the hold on idle sleep while replies run (ux22_awake.go)
+	awakeAgents  ux22Agents               // the agents at work in this computer's herdr, for that hold
 	ux1Stops     map[string]*ux1StopState // a Stop in flight per thread (ux1_stop.go)
 	ux1TurnEnd   map[string]time.Time     // natural turn-end coyote guard per thread (ux1_stop.go)
 	ux1TypedAt   time.Time                // the composer's last edit (ux1_keys.go)
@@ -137,6 +142,10 @@ type App struct {
 	// chat, team) builds with current swapped to its own thread; "" otherwise.
 	routed string
 	cv     cvState // chat view chrome: routes, title meta, gauge, timeline (chatview_*.go)
+
+	// cvPane is the pane whose state is in cv now, nil for the routed chat
+	// (cvSplitSwap).
+	cvPane *cvSplitPane
 
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
@@ -168,7 +177,8 @@ type App struct {
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
 	models        []api.Model
-	modelsGen     int // bumped on every models load (cmpLoadModels refetches capabilities)
+	modelsLoaded  bool // the model list has been fetched at least once
+	modelsGen     int  // bumped on every models load (cmpLoadModels refetches capabilities)
 	defaultModel  string
 	favoriteModel []string
 	collapsedProv []string // the model picker's folded providers (composer_model.go)
@@ -195,6 +205,8 @@ type App struct {
 	openTools    map[string]bool
 
 	navBack, navFwd []string
+
+	held heldSends // send_hold.go: messages on their way out
 
 	menu          *threadMenuState
 	modelMenuOpen bool
@@ -253,6 +265,7 @@ type App struct {
 	as *asService // Appshots (as_service.go)
 
 	ctxUsage map[string]*api.ContextUsage
+	ctxSeq   map[string]uint64
 	ctxKey   string
 
 	incognito bool
@@ -295,6 +308,7 @@ func New() *App {
 		selected:     map[string]bool{},
 		goneThreads:  map[string]bool{},
 		ctxUsage:     map[string]*api.ContextUsage{},
+		ctxSeq:       map[string]uint64{},
 		copiedAt:     map[string]time.Time{},
 		sidebarShown: true,
 		sidebarWidth: 260,
@@ -313,6 +327,7 @@ func (a *App) Attach(w *mygo.Window) {
 	// Start the UI stall watchdog in all modes (including client-only, where
 	// fa6PowerStart never runs because there is no local backend).
 	uiStallWatchStart()
+	a.watchLatePaths()
 }
 
 // SetBackendError shows why the backend could not start.
@@ -327,10 +342,7 @@ func (a *App) Close() {
 		a.cancel()
 	}
 	a.gb1StopTimer()
-	if a.awakeRelease != nil {
-		a.awakeRelease()
-		a.awakeRelease = nil
-	}
+	a.ux22AwakeClose()
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
 	}
@@ -357,6 +369,7 @@ func (a *App) update(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.looks.updates.Add(1)
 			a.ux22AwakeSync()
 			if a.sw.win != nil {
 				a.sw.win.Invalidate() // the Settings window reads the same state
@@ -364,9 +377,10 @@ func (a *App) update(fn func()) {
 			a.gwInvalidate() // so do the secondary windows (gw_state.go)
 		})
 	case a.post != nil:
-		a.post(func() { fn(); a.ux22AwakeSync() })
+		a.post(func() { fn(); a.looks.updates.Add(1); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.looks.updates.Add(1)
 		a.ux22AwakeSync()
 	}
 }
@@ -399,12 +413,14 @@ func (a *App) updateMainOnly(fn func()) {
 	case a.win != nil:
 		a.win.Update(func() {
 			fn()
+			a.looks.updates.Add(1)
 			a.ux22AwakeSync()
 		})
 	case a.post != nil:
-		a.post(func() { fn(); a.ux22AwakeSync() })
+		a.post(func() { fn(); a.looks.updates.Add(1); a.ux22AwakeSync() })
 	default:
 		fn()
+		a.looks.updates.Add(1)
 		a.ux22AwakeSync()
 	}
 }
@@ -564,6 +580,7 @@ func (a *App) loadModels(c *api.Client) {
 			return
 		}
 		a.models = ms
+		a.modelsLoaded = true
 		a.modelsGen++
 	})
 }

@@ -100,6 +100,17 @@ const TODOS_TAIL = 8 * MB;
 const HEAD_LINE_MAX = 256 * 1024;
 
 /**
+ * What a command printed whose tool_result is empty: Claude Code leaves it so
+ * for a Bash call made from a script (Code Mode), and has the output only in
+ * the line's toolUseResult. A line has one of those, so with several results
+ * it is nobody's.
+ */
+function scriptedOutput(blocks: ContentBlock[], result: { stdout?: unknown; stderr?: unknown; isImage?: boolean } | undefined): string {
+    if (blocks.filter(b => b?.type === 'tool_result').length !== 1 || result?.isImage === true) return '';
+    return [result?.stdout, result?.stderr].filter(s => typeof s === 'string' && s).join('\n');
+}
+
+/**
  * Reads one Claude Code session file. Files grow to hundreds of megabytes, so
  * it reads pages from the end and follows appends; it never parses the whole
  * file.
@@ -713,7 +724,7 @@ export class HerdrTranscript {
                 isVisibleInTranscriptOnly?: boolean;
                 message?: { content?: unknown };
                 attachment?: QueuedCommand;
-                toolUseResult?: { isAsync?: boolean; status?: string };
+                toolUseResult?: { isAsync?: boolean; status?: string; stdout?: unknown; stderr?: unknown; isImage?: boolean };
             };
             try {
                 e = JSON.parse(line.toString('utf8'));
@@ -806,8 +817,10 @@ export class HerdrTranscript {
                         item.tool.done = false;
                         return;
                     }
-                    const { text, images } = this.resultContent(b.content);
-                    item.tool.result = truncate(text, 6000) || undefined;
+                    const content = this.resultContent(b.content);
+                    const images = content.images;
+                    const text = content.text || images.length || item.tool.name !== 'Bash' ? content.text : scriptedOutput(blocks, e.toolUseResult);
+                    item.tool.result = truncateResult(text, 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
                     item.tool.is_error = b.is_error || undefined;
                     item.tool.done = true;
@@ -971,7 +984,7 @@ export class HerdrTranscript {
                         item.tool.input = trimInput(input);
                         if (!item.tool.summary) item.tool.summary = toolSummary(item.tool.name, item.tool.input ?? {}) || undefined;
                     }
-                    item.tool.result = truncate(piResultText(item.tool.name, texts.join('\n'), m.details, item.tool.input, Boolean(m.isError)), 6000) || undefined;
+                    item.tool.result = truncateResult(piResultText(item.tool.name, texts.join('\n'), m.details, item.tool.input, Boolean(m.isError)), 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
                     item.tool.is_error = m.isError || undefined;
                     item.tool.done = true;
@@ -988,7 +1001,7 @@ export class HerdrTranscript {
                             name: 'Bash',
                             summary: toolSummary('Bash', { command: m.command ?? '' }) || undefined,
                             input: { command: m.command ?? '' },
-                            result: truncate((m.output ?? '').replace(RE_ANSI, ''), 6000) || undefined,
+                            result: truncateResult((m.output ?? '').replace(RE_ANSI, ''), 6000) || undefined,
                             is_error: (m.exitCode !== undefined && m.exitCode !== 0) || m.cancelled || undefined,
                             done: true,
                         },
@@ -1191,7 +1204,7 @@ export class HerdrTranscript {
                     const { text, images, failed } = this.codexOutput(p.output);
                     // A code-mode cell's output, under Codex's header.
                     const cell = codexCellOutput(text);
-                    item.tool.result = truncate(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
+                    item.tool.result = truncateResult(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
                     item.tool.is_error = failed || cell.state === 'failed' || undefined;
                     item.tool.done = true;
@@ -1251,7 +1264,7 @@ export class HerdrTranscript {
         const output = typeof x.aggregated_output === 'string' ? x.aggregated_output : '';
         const exit = typeof x.exit_code === 'number' ? x.exit_code : null;
         const failed = x.status === 'failed' || x.status === 'declined' || (exit !== null && exit !== 0);
-        tool.result = truncate(output.replace(RE_ANSI, ''), 6000) || (failed && exit !== null ? `Exited (status ${exit})` : undefined);
+        tool.result = truncateResult(output.replace(RE_ANSI, ''), 6000) || (failed && exit !== null ? `Exited (status ${exit})` : undefined);
         tool.is_error = failed || undefined;
         tool.done = true;
         if (justification !== undefined)
@@ -1291,8 +1304,8 @@ export class HerdrTranscript {
         if (!item?.tool) return;
         const { text, images, failed } = this.codexOutput(p.output);
         const cell = codexCellOutput(text);
-        const result = truncate(cell.text.replace(RE_ANSI, '').trim(), 6000);
-        if (result) item.tool.result = item.tool.result ? truncate(`${item.tool.result}\n${result}`, 6000) : result;
+        const result = truncateResult(cell.text.replace(RE_ANSI, '').trim(), 6000);
+        if (result) item.tool.result = item.tool.result ? truncateResult(`${item.tool.result}\n${result}`, 6000) : result;
         if (images.length) item.tool.result_images = [...(item.tool.result_images ?? []), ...images];
         item.tool.is_error = failed || cell.state === 'failed' || item.tool.is_error || undefined;
         item.tool.done = true;
@@ -1349,7 +1362,7 @@ export class HerdrTranscript {
             // sandbox was refused, and says so below.
             const unrun = exit === undefined && r.output === undefined;
             if (unrun && item.tool.input?.justification !== undefined) continue;
-            item.tool.result = truncate((r.output ?? r.reason ?? '').replace(RE_ANSI, ''), 6000) || (exit ? `Exited (status ${exit})` : undefined);
+            item.tool.result = truncateResult((r.output ?? r.reason ?? '').replace(RE_ANSI, ''), 6000) || (exit ? `Exited (status ${exit})` : undefined);
             item.tool.is_error = (exit !== undefined && exit !== 0) || unrun || undefined;
             item.tool.done = true;
             touch(item);
@@ -1360,7 +1373,7 @@ export class HerdrTranscript {
             if (tool.done || tool.input?.justification === undefined) continue;
             tool.done = true;
             tool.is_error = true;
-            tool.result = truncate(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
+            tool.result = truncateResult(cell.text.replace(RE_ANSI, ''), 6000) || undefined;
             touch(item);
             out.push({ id: `${tool.id}:declined`, kind: 'notice', time: item.time, text: `You declined Codex's request to run ${String(tool.input.command ?? '')}`.trim() });
         }
@@ -1447,7 +1460,7 @@ export class HerdrTranscript {
             id: taskId ?? '',
             name: typeof command === 'string' ? 'Bash' : (call?.name ?? 'Bash'),
             input: Object.keys(input).length ? input : undefined,
-            result: truncate(result, 6000) || undefined,
+            result: truncateResult(result, 6000) || undefined,
             done: true,
             started_at: call?.time,
         };
@@ -1643,6 +1656,8 @@ export interface HerdrAgentSettings {
     permissionMode: string | null;
     /** The tokens the latest reply's request held (input plus cache), null after a compaction it hasn't answered since. */
     contextTokens: number | null;
+    /** Whose `model` is (OpenCode, which has one name from several); left out when the transcript doesn't say. */
+    modelProvider?: string;
 }
 
 export const NO_AGENT_SETTINGS: HerdrAgentSettings = {
@@ -1673,14 +1688,17 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
     // Whether the context's size is settled: by a reply's usage, or by a compaction after the last one.
     let contextKnown = false;
     let permissionKnown = false;
+    // A switch to a model with no level says so: an older one isn't looked for.
+    let noEffort = false;
     let end = buf.length;
-    const done = () => out.model !== null && out.effort !== null && out.cwd !== null && permissionKnown && contextKnown;
+    const done = () => out.model !== null && (out.effort !== null || noEffort) && out.cwd !== null && permissionKnown && contextKnown;
     while (end > 0 && !done()) {
         const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
         const wanted =
-            ((out.model === null || out.effort === null) && line.includes('<local-command-stdout>')) ||
+            ((out.model === null || (out.effort === null && !noEffort)) &&
+                (line.includes('<local-command-stdout>') || line.includes('"model_switched"'))) ||
             ((out.model === null || out.effort === null || !contextKnown) && line.includes('"type":"assistant"')) ||
             (!contextKnown && line.includes('"compact_boundary"')) ||
             (out.cwd === null && line.includes('"cwd"')) ||
@@ -1696,6 +1714,8 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
             gitBranch?: unknown;
             permissionMode?: unknown;
             message?: { model?: unknown; content?: unknown; usage?: Record<string, unknown> };
+            model?: unknown;
+            provider?: unknown;
         };
         try {
             e = JSON.parse(line);
@@ -1712,11 +1732,27 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
             permissionKnown = true;
         }
         if (e.type === 'system' && e.subtype === 'compact_boundary') contextKnown = true;
+        const provider = typeof e.provider === 'string' ? e.provider : '';
+        if (e.type === 'system' && e.subtype === 'model_switched') {
+            // OpenCode's (Emitter.switched)
+            if (out.model === null && typeof e.model === 'string' && e.model) {
+                out.model = e.model;
+                out.modelProvider = provider;
+            }
+            if (out.effort === null && !noEffort) {
+                if (typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
+                else noEffort = true;
+            }
+            continue;
+        }
         if (e.type === 'assistant') {
             const m = e.message?.model;
             const real = typeof m === 'string' && !!m && !m.startsWith('<');
-            if (out.model === null && real) out.model = m as string;
-            if (out.effort === null && typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
+            if (out.model === null && real) {
+                out.model = m as string;
+                if (provider) out.modelProvider = provider;
+            }
+            if (out.effort === null && !noEffort && typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
             const u = e.message?.usage;
             if (!contextKnown && real && u && typeof u === 'object') {
                 const tokens = tokenCount(u.input_tokens) + tokenCount(u.cache_read_input_tokens) + tokenCount(u.cache_creation_input_tokens);
@@ -1738,7 +1774,7 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
                 const m = RE_SET_MODEL.exec(text);
                 out.model = m ? (m[1] ?? m[2]) : null;
             }
-            if (out.effort === null) out.effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
+            if (out.effort === null && !noEffort) out.effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
         }
     }
     return out;
@@ -2448,6 +2484,28 @@ export function truncate(s: string, n: number): string {
     return s.slice(0, cut) + '\n…';
 }
 
+/** A line `alma send file|photo|widget …` prints in a herdr pane (bin/alma). */
+const RE_SENT_LINE = /^✅ Sent .+ to the user: (?:it shows in their Alma chat as a file they can open|their Alma chat draws it as a live widget)\.$/;
+
+/**
+ * truncate for what a call answered, keeping the lines `alma send` printed
+ * past the cut: the chats show a sent file from its line, and one sent at the
+ * end of a long build log was never shown.
+ */
+export function truncateResult(s: string, n: number): string {
+    const out = truncate(s, n);
+    if (out === s) return s;
+    const cut = out.length - 2;
+    // Half a line says nothing: from its start.
+    const rest = s.slice(s[cut] === '\n' ? cut : s.lastIndexOf('\n', cut - 1) + 1);
+    if (!rest.includes('✅ Sent ')) return out;
+    const sent = rest
+        .split('\n')
+        .map((line) => line.replace(/[ \t\r]+$/, ''))
+        .filter((line) => RE_SENT_LINE.test(line));
+    return [out, ...sent].join('\n');
+}
+
 interface PiContent {
     type?: string;
     text?: string;
@@ -2633,7 +2691,7 @@ export function parseAgy(
 function agyApplyGenericResult(item: HerdrChatItem, e: AgyStep): void {
     if (!item.tool) return;
     const result = agyResult(e.content ?? e.error ?? '');
-    item.tool.result = truncate(item.tool.name === AGY_ASK && e.status !== 'ERROR' ? agyAnswers(result, item.tool.input) : result, 6000) || undefined;
+    item.tool.result = truncateResult(item.tool.name === AGY_ASK && e.status !== 'ERROR' ? agyAnswers(result, item.tool.input) : result, 6000) || undefined;
     item.tool.is_error = e.status === 'ERROR' || undefined;
     item.tool.done = true;
 }

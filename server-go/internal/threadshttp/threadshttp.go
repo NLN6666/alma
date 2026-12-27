@@ -41,7 +41,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -52,6 +51,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/sidechat"
@@ -185,6 +185,9 @@ type Service struct {
 	// IdleGauge (G23) is threads-rt context-gauge answered in Go while
 	// Node is idle; nil = Node's, with why as a fixed phrase (G358).
 	IdleGauge func(ctx context.Context, threadID, providerID, modelID string) (*jsonx.Object, string)
+	// ACPLiveContext returns a live Go-hosted ACP session's latest measured
+	// context usage for GET /api/threads/:threadId/context-usage.
+	ACPLiveContext func(threadID, providerID, modelID string) (used int, inflight bool, ok bool)
 	// MemoryEvent (G23, g23inject.go) broadcasts on Go's /ws/memory
 	// (broadcastToClients); nil = Go does not serve it.
 	MemoryEvent func(typ string, data any)
@@ -265,11 +268,11 @@ const listOrder = `WHERE "prompt_app_id" IS NULL ORDER BY "is_favorited" DESC, "
 // loneSurrogate matches a \uD800-\uDFFF escape: JSON.parse keeps a lone
 // surrogate that Go's decoder replaces, so a body (or a stored document
 // that would be written back) carrying one stays Node's.
-var loneSurrogate = regexp.MustCompile(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
+var loneSurrogate = lazyre.New(`(?i)\\u[d][89a-f][0-9a-f]{2}`)
 
 // strictISO is new Date().toISOString() output, whose localeCompare order
 // is its byte order.
-var strictISO = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`)
+var strictISO = lazyre.New(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`)
 
 // Register adds the group's routes, in Express's order.
 func Register(r *router.Registry, s *Service) {
@@ -895,6 +898,9 @@ func updateRowArt(tx dbtx, id string, updates *jsonx.Object, skipUpdatedAt bool,
 	if err != nil {
 		return nil, err
 	}
+	if existing != nil {
+		plainFast(existing, updates)
+	}
 	if m, has := updates.Get("metadata"); has && existing != nil {
 		ok, err := rawMetadataOK(tx, id)
 		if err != nil || !ok {
@@ -1468,7 +1474,7 @@ func parseSideChat(v any) *jsonx.Object {
 	return out
 }
 
-var threadGroupIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+var threadGroupIDRe = lazyre.New(`^[a-zA-Z0-9_-]{1,64}$`)
 
 // parseThreadGroup validates and normalizes {id, name} for chat_threads.metadata.threadGroup.
 func parseThreadGroup(v any) *jsonx.Object {

@@ -9,13 +9,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/taskgraph"
 )
 
@@ -39,8 +39,8 @@ func lowerName(v any) string { return strings.ToLower(jsonx.TrimJS(strOr(v))) }
 func trimHash(s string) string { return strings.TrimPrefix(s, "#") }
 
 var (
-	paneInErr = regexp.MustCompile(`--pane ([^` + jsS + `]+)`)
-	modelRE   = regexp.MustCompile(`^[A-Za-z0-9_./:@\[\]-]+$`)
+	paneInErr = lazyre.New(`--pane ([^` + jsS + `]+)`)
+	modelRE   = lazyre.New(`^[A-Za-z0-9_./:@\[\]-]+$`)
 	channelRE = NameRE
 )
 
@@ -329,14 +329,14 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 		s.mu.Unlock()
 		o.error = m.Name + ": " + msg
 	}
-	workdir := ""
+	var workdir, branch string
 	if j.workspace != "inherit" {
-		w, err := s.workingCopy(st.ID, m.Name, j.cwd, j.workspace)
+		var err error
+		workdir, branch, err = s.workingCopy(st.ID, m.Name, j.cwd, j.workspace)
 		if err != nil {
 			failWith(err)
 			return o
 		}
-		workdir = w
 	}
 	s.mu.Lock()
 	where := ""
@@ -346,7 +346,7 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 		if j.workspace == "share" {
 			kind = "git worktree"
 		}
-		where = fmt.Sprintf("\n\nYou work in your own %s of the repository, %s (branch swarm/%s). Commit your change there; @%s lands it.", kind, workdir, m.Name, j.adder)
+		where = fmt.Sprintf("\n\nYou work in your own %s of the repository, %s (branch %s). Commit your change there; @%s lands it.", kind, workdir, branch, j.adder)
 	}
 	intro = WorkerPrompt(st, m, j.briefSeq, j.own+where, j.adder)
 	if g := s.graphs[st.ID]; g != nil && len(g.Nodes) > 0 {

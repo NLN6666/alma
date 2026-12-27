@@ -31,6 +31,7 @@ func (a *App) handleEvent(ev api.Event) {
 	a.y2OnEvent(ev)   // y2_origin.go: generating_snapshot compacting, typing-indicator state
 	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
 	a.bdOnEvent(ev)   // bd_api.go: board_changed
+	a.memExtractOnEvent(ev)
 	a.lgOnEvent(ev)   // lg_page.go: legion_changed
 	if ev.Type == "lead_changed" || ev.Type == "legion_changed" {
 		a.leadRefreshAll()
@@ -326,6 +327,10 @@ func (a *App) handleEvent(ev api.Event) {
 			if prev := a.ctxUsage[d.ThreadID]; u.OutputReserve == 0 && prev != nil && prev.ContextWindow == u.ContextWindow {
 				u.OutputReserve = prev.OutputReserve
 			}
+			if a.ctxSeq == nil {
+				a.ctxSeq = map[string]uint64{}
+			}
+			a.ctxSeq[d.ThreadID]++
 			a.ctxUsage[d.ThreadID] = &u
 		}
 
@@ -639,13 +644,14 @@ func (a *App) pickModelFor(threadID string) string {
 }
 
 // modelUsable: set, and among the models this computer offers. Before the
-// list has loaded every set model counts, so nothing is passed over early.
+// list has loaded every set model counts, so nothing is passed over early;
+// once it has loaded empty, no set model is usable.
 func (a *App) modelUsable(key string) bool {
 	if key == "" {
 		return false
 	}
 	if len(a.models) == 0 {
-		return true
+		return !a.modelsLoaded
 	}
 	for i := range a.models {
 		if a.models[i].Key() == key {
@@ -656,7 +662,7 @@ func (a *App) modelUsable(key string) bool {
 }
 
 func (a *App) sendTo(threadID, text string) {
-	a.sendTurn(threadID, text, a.pickModel(), false, "")
+	a.sendTurn(threadID, text, a.pickModelFor(threadID), false, "")
 }
 
 func (a *App) sendTurn(threadID, text, model string, reference bool, experience string) {
@@ -707,6 +713,7 @@ func (a *App) sendTurn(threadID, text, model string, reference bool, experience 
 	if ts.data != nil && ts.data.ReasoningEffort != "" {
 		payload["reasoningEffort"] = ts.data.ReasoningEffort
 	}
+	a.ux34Restrict(threadID, payload) // ux34_side_agent.go: a side question reads
 	sock := a.socket
 	if sock == nil {
 		return
@@ -721,8 +728,9 @@ func (a *App) sendTurn(threadID, text, model string, reference bool, experience 
 		ux50Since[threadID] = time.Now() // the server's echo finds it generating already
 		ts.lastStreamAt = time.Now()
 	}
+	send := a.ux34Sender(threadID, sock, typ, payload) // ux34_side_agent.go
 	go func() {
-		err := sock.Send(a.ctx, typ, payload)
+		err := send()
 		if err != nil {
 			a.update(func() {
 				// The bubble never reached the server: removal with proof,
@@ -743,7 +751,10 @@ func (a *App) sendTurn(threadID, text, model string, reference bool, experience 
 					}
 					a.draft[threadID] = text
 				}
-				it := a.pushToast(toastError, i18n.T("chat.sendFailed", "Couldn't send message"), err.Error())
+				it := a.sendFailedToast(err)
+				if it == nil {
+					return
+				}
 				it.action = i18n.T("chat.loadRetry", "Retry")
 				it.onAction = func() {
 					if a.draft[threadID] == text {
@@ -810,6 +821,7 @@ func (a *App) stop(threadID string) {
 	if a.socket == nil {
 		return
 	}
+	a.held.takeBack(threadID) // send_hold.go: a message still waiting for the server
 	send := a.ux34Sender(threadID, a.socket, "stop_generation", map[string]any{"threadId": threadID})
 	go func() { _ = send() }()
 }
@@ -860,7 +872,13 @@ func (a *App) deleteMessage(threadID, messageID string) {
 	}
 	go func() {
 		if err := c.DeleteMessage(a.ctx, messageID); err != nil {
-			a.update(func() { a.showError(err.Error()); a.fetchThread(threadID) })
+			a.update(func() {
+				if ts := a.states[threadID]; ts != nil {
+					a.mpRollbackDeleteMessage(ts, messageID) // mp_messages.go: undo mpDeleteMessage
+				}
+				a.showError(err.Error())
+				a.fetchThread(threadID)
+			})
 		}
 	}()
 }

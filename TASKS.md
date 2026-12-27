@@ -449,3 +449,7 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-26 22:15 · SLEEP-LINEAGE：修复双端合成后失效传播，验证多输出、归档和事务失败场景。
 
 2026-12-26 22:18 · SLEEP-LINEAGE：双端修复和定向回归完成；历史合成缺失的完整输入集合无法从归档指针可靠反推，未回填。
+
+2026-12-27 15:19 · DEV-3127：在独立 dev 工作树合入 main 2ab47c108，保留 a07fc1b79 的新增内容。冲突整合与定向回归完成，Windows x64 安装包验证中。
+
+2026-12-27 15:25 · DEV-3127：合并与本地打包验证完成，未安装、未发布版本。

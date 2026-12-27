@@ -21,7 +21,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -45,6 +44,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/hermes"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/llmsession"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
@@ -201,6 +201,9 @@ type Runner struct {
 	RollbackReplacement func(ctx context.Context, threadID, targetID, replacementID string) *jsonx.Object
 	LocalRetry          func(ctx context.Context, threadID string, st nodebridge.TurnRetryState) (*nodebridge.TurnPrepareResponse, string)
 	RetakeGen           func(threadID, oldTurn, newTurn string) bool
+	// NextModel (fallback.go) is the model a generation of threadID goes on
+	// with when the last of tried failed for good; "" none.
+	NextModel func(ctx context.Context, threadID string, tried []string) string
 	// PushCall (lifecycle endgame F4, finishpush.go): a turn's finish or end
 	// state as a push on the bridge socket (threads.Service.PushTurnCall).
 	PushCall func(ctx context.Context, call string, body, out any) error
@@ -543,7 +546,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 				// keeps this turn in Node).
 				f = func(*http.Request) (*http.Response, error) { return nil, providers.ErrInvalidURL }
 			}
-			f = rawStreamUsageFallback(CacheControlFallback(f))
+			f = rawStreamUsageFallback(CacheControlFallback(RefusedParams(p.ModelID, f)))
 			m = openaicompat.New(openaicompat.Settings{Name: name.String, BaseURL: base, APIKey: key.String, Fetch: f, Headers: sdkH, IncludeUsage: true}).ChatModel(p.ModelID)
 		}
 	case "openai":
@@ -784,7 +787,7 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 	if len(p.InsertOptions) > 0 && string(p.InsertOptions) != "null" {
 		t.insertOpts = append([]byte(nil), p.InsertOptions...) // rowlocal.go's shadow
 	}
-	if p.Retry != nil && (p.Retry.Attempt > 0 || p.Retry.Empty > 0) {
+	if p.Retry != nil && (p.Retry.Attempt > 0 || p.Retry.Empty > 0 || p.Retry.Model != "") {
 		// An outer retry broadcast `generation_retry` before starting this
 		// attempt; clear it as soon as the retry streams real output.
 		t.retryShown.Store(true)
@@ -1878,9 +1881,23 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				} else {
 					t.recordTraceStep(s)
 				}
-				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok && !emptyStep(s) {
-					if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
-						log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+				if !emptyStep(s) {
+					var cu any
+					var ok bool
+					if acpHost != nil {
+						if r, isReader := acpHost.(acpContextUsedReader); isReader && p.ContextWindow != nil && *p.ContextWindow > 0 {
+							if used := r.TurnContextUsed(p.ThreadID, p.ProviderID); used > 0 {
+								cu, ok = contextUsageUpdate(p.ThreadID, float64(used), *p.ContextWindow), true
+							}
+						}
+					}
+					if !ok {
+						cu, ok = stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow)
+					}
+					if ok {
+						if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
+							log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
+						}
 					}
 				}
 				if p.IsGeminiTextModel && slices.ContainsFunc(s.ToolCalls(), func(tc ai.StreamPart) bool { return tc.ToolName == attemptCompletionTool }) {
@@ -2305,6 +2322,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				iterCancel()
 				continue
 			}
+			// No Node to take what Go refused: end the turn as after a model
+			// switch, so the follow-up turn runs the steer. Continuing would
+			// skip every tool call for a message the model never gets.
+			if t.nodeLess() && sr != nil && sr.Pending > 0 {
+				log.Printf("[Steering] turn %s: ending the turn so its follow-up runs the steer Go could not fold", p.TurnID)
+				steerSwitch = true
+			}
 		}
 
 		if msg := limits.message(); msg != "" {
@@ -2467,6 +2491,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		if t.p.StickyTools && t.p.InitialActiveTools != nil {
 			out.LoadedTools = turnLoadedTools(*t.p.InitialActiveTools, activated, t.p.Tools)
 		}
+		if acpHost != nil {
+			if r, isReader := acpHost.(acpContextUsedReader); isReader {
+				out.ACPContextTokens = r.TurnContextUsed(p.ThreadID, p.ProviderID)
+			}
+		}
 		if notification != "" {
 			n := notification
 			out.AlmaNotificationOverview = &n
@@ -2521,6 +2550,17 @@ func (t *turn) turnSource() string {
 		}
 	}
 	return ""
+}
+
+// sentFromApp reports whether the user sent this turn in the app: it is
+// known to name no source, as a channel's turn, a scheduled task's and one
+// that resumes the thread do. The thread may be a channel's all the same,
+// and what the turn sends goes to the conversation, not to that chat
+// (ALMA_CHAT_ID; Discord: fan). A turn whose source is not told is not.
+func (t *turn) sentFromApp() bool {
+	nt := t.p.NativeTools
+	told := t.p.GoEntered != nil || nt != nil && (nt.BashGate != nil || nt.AskUser != nil)
+	return told && t.turnSource() == ""
 }
 
 // isChannelTurn reports whether this turn belongs to an external channel
@@ -2647,10 +2687,10 @@ func announcedNextStep(last *ai.StepResult) bool {
 }
 
 var (
-	announcedCN          = regexp.MustCompile(`^(?:我|让我)(?:这就|马上|立刻|立即|现在|先|来|去|开始|接着|继续)|^让我|^(?:这就|马上|立刻|立即)(?:去|来|开始|动手|处理)|^正在|^稍等`)
-	announcedEN          = regexp.MustCompile(`^(?:let me|let's|i'll|i will|i'm going to|i am going to|going to)(?: now| first| go| quickly)? (?:check|look|run|start|begin|investigate|fix|update|read|search|open|try|take|dig|inspect|review|test|write|create|add|implement|find|see|explore|examine|debug|verify|edit|modify|change|install|build|make|go|do|get|pull|fetch|analy[sz]e)\b`)
+	announcedCN          = lazyre.New(`^(?:我|让我)(?:这就|马上|立刻|立即|现在|先|来|去|开始|接着|继续)|^让我|^(?:这就|马上|立刻|立即)(?:去|来|开始|动手|处理)|^正在|^稍等`)
+	announcedEN          = lazyre.New(`^(?:let me|let's|i'll|i will|i'm going to|i am going to|going to)(?: now| first| go| quickly)? (?:check|look|run|start|begin|investigate|fix|update|read|search|open|try|take|dig|inspect|review|test|write|create|add|implement|find|see|explore|examine|debug|verify|edit|modify|change|install|build|make|go|do|get|pull|fetch|analy[sz]e)\b`)
 	announcedSignOff     = []string{"先到这", "先这样", "先停", "盯着", "关注", "留意", "等你", "等您", "让我知道"}
-	announcedConditional = regexp.MustCompile(`如果|要是|的话|是否|要不要|if |whether|would you|should i|want me`)
+	announcedConditional = lazyre.New(`如果|要是|的话|是否|要不要|if |whether|would you|should i|want me`)
 )
 
 // announcedLastClause is the text's last sentence, lower-cased, and that
@@ -3180,7 +3220,7 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 	if err != nil || jsjson.IsUndefined(input) || input == nil {
 		in = json.RawMessage("{}")
 	}
-	msgs, _ := json.Marshal(opts.Messages)
+	msgs := nodeToolMessages(opts.Messages)
 	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview(), Gated: gated, BashEnv: t.nodeBashEnv(name)})
 	if err != nil {
 		return nil, err

@@ -27,7 +27,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +35,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -109,10 +109,10 @@ const ux34Key = "alma:side-chats"
 
 var (
 	ux34Sides  map[string]*ux34Side
-	ux34Prompt = map[string]string{}                                  // a /side question waiting for its thread to load
-	ux34Quote  = map[string]string{}                                  // legacy pending quote text (kept for tests/cleanup)
-	ux34Busy   = map[string]bool{}                                    // a draft key whose side chat is being made, or a side chat being brought back
-	ux34SideRE = regexp.MustCompile(`(?i)^\s*/(?:side|btw)(?:\s+|$)`) // /btw as in Claude Code (Discord: xiaoyumuxi)
+	ux34Prompt = map[string]string{}                          // a /side question waiting for its thread to load
+	ux34Quote  = map[string]string{}                          // legacy pending quote text (kept for tests/cleanup)
+	ux34Busy   = map[string]bool{}                            // a draft key whose side chat is being made, or a side chat being brought back
+	ux34SideRE = lazyre.New(`(?i)^\s*/(?:side|btw)(?:\s+|$)`) // /btw as in Claude Code (Discord: xiaoyumuxi)
 )
 
 var (
@@ -583,6 +583,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 		}
 	}
 	var fastVal *bool
+	ultra := a.cmpUltra(draftKey, a.cmpModel(model))
 	if f := a.cmp.fast[draftKey]; f != nil {
 		v := *f
 		fastVal = &v
@@ -681,6 +682,9 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 				patch["fastMode"] = *fastVal
 				v := *fastVal
 				tw.FastMode = &v
+				if ultra {
+					cmpUltraPatch(patch)
+				}
 			}
 			if len(patch) > 0 {
 				if u, perr := cl.UpdateThread(ctx, tw.ID, patch); perr == nil && u != nil {
@@ -712,6 +716,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 			if fastVal != nil {
 				v := *fastVal
 				a.cmp.fast[tw.ID] = &v
+				a.cmp.ultra[tw.ID] = ultra
 			}
 			if toolsSel != nil {
 				a.cmp.tools[tw.ID] = toolsSel
@@ -977,8 +982,9 @@ func (a *App) ux34EmptyState(c *ui.Context, p *theme.Palette, parentID string) {
 	if ref := a.ux34Ref(parentID); ref != nil && ref.Agent != "" {
 		sub = i18n.T("chat.sideChat.emptySubtitleAgent", "Ask about this session without interrupting {{agent}}", "agent", ref.Agent)
 	}
-	ui.Column(c.Key("ux34-empty")).Grow(1).FillWidth().MinHeight(0).
-		AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(6).Children(func() {
+	empty := ui.Column(c.Key("ux34-empty")).Grow(1).FillWidth().MinHeight(0)
+	a.cmpNoteFree(empty) // composer_expand.go
+	empty.AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(6).Children(func() {
 		ui.Icon(c, piMessageCirclePlus).Size(24, 24).TextColor(p.MutedForeground.Alpha(0.8)).Margin(0, 0, 4, 0)
 		ui.Text(c, i18n.T("chat.sideChat.label", "Side chat")).
 			FontSize(14).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Center)
