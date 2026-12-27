@@ -11,6 +11,8 @@ it('discovers linked-task commands offline, without requiring conversation crede
     for (const flag of ['--help', '-h', 'help']) {
         const { stdout } = await run(process.execPath, [cli, 'collab', flag], { env: { ...process.env, ALMA_API_URL: 'http://127.0.0.1:1' } });
         expect(stdout).toContain('alma collab read');
+        expect(stdout).toContain('alma collab projects');
+        expect(stdout).toContain('alma collab exec');
         expect(stdout).toContain('alma collab submit VERSION');
         expect(stdout).toContain('untrusted_data.attachments');
     }
