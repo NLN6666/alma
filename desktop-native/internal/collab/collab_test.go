@@ -442,6 +442,32 @@ func TestClientLoginIsolationAndRevocation(t *testing.T) {
 	}
 }
 
+func TestNativeGiteaOAuthMissingRoute(t *testing.T) {
+	for _, missing := range []string{"/auth/gitea/native/start", "/auth/gitea/native/complete"} {
+		t.Run(missing, func(t *testing.T) {
+			panel := newFakePanel(t, true, nil)
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == missing {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				panel.serve(w, r)
+			}))
+			defer srv.Close()
+			opts := ClientOptions{Transport: srv.Client().Transport}
+			opened := make(chan string, 1)
+			attempt, err := StartNativeGiteaOAuth(t.Context(), srv.URL+"/", panel.giteaBase, "login", "", nil, opts, func(u string) { opened <- u })
+			if err == nil {
+				panel.approveCallback(t, <-opened, "alice")
+				_, err = attempt.Wait(t.Context())
+			}
+			if err == nil || !strings.Contains(err.Error(), missing) || !strings.Contains(err.Error(), "404") {
+				t.Fatalf("expected missing endpoint %s, got %v", missing, err)
+			}
+		})
+	}
+}
+
 func TestNativeGiteaOAuthFlow(t *testing.T) {
 	panel := newFakePanel(t, true, map[string]fakeUser{
 		"alice": {id: "11111111-1111-4111-8111-111111111111", password: "alice-password-123", giteaUser: "alice-git", projects: []ProjectSummary{{ProjectID: "aaaaaaaa-0000-4000-8000-000000000001", Name: "Alpha"}}},

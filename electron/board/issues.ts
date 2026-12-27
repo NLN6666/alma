@@ -367,7 +367,12 @@ export const runCli: CliRunner = (cmd, args, opts) =>
         };
         let child: ReturnType<typeof spawn>;
         try {
-            child = spawn(cmd, args, {
+            // Pin the packaged Gitea CLI before Windows searches the working
+            // directory or a different "gt" (Graphite) on the user's PATH.
+            const bundled = cmd === 'gt' && process.platform === 'win32' && process.env.ALMA_NATIVE_BUNDLE === '1'
+                ? path.join(path.dirname(process.execPath), 'gt.exe')
+                : undefined;
+            child = spawn(bundled && fs.existsSync(bundled) ? bundled : cmd, args, {
                 cwd: opts.cwd && isDir(opts.cwd) ? opts.cwd : undefined,
                 env,
                 signal: opts.signal,

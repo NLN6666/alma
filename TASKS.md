@@ -721,3 +721,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-27 15:31 · P9-DEV：迁移本地原生协作至 dev，保留项目分身并接入原生授权状态，验证零嵌页和安装包。
 
 2026-12-27 15:35 · P9-DEV：原生迁移和定向回归完成。推送后重建 Windows 包，核对安装包内客户端与服务端。
+
+2026-12-27 16:02 · P9-GT：Windows x64 内置 gt 和 OAuth 404 诊断已验收。CollabPanel 原生授权接口仍需后端发布，未变更部署。

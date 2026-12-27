@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -96,7 +97,11 @@ func (r workRemote) git(ctx context.Context, dir string, args ...string) (string
 	if !workLogin.MatchString(r.User) {
 		return "", errWorkRemote
 	}
-	opts := []string{"-c", "credential.helper=", "-c", "credential.helper=!gt auth git-credential --user " + r.User + " --no-input", "-c", "credential.useHttpPath=true", "-c", "http.followRedirects=false", "-c", "http.extraHeader=", "-c", "credential.username=" + r.User}
+	helper := "gt"
+	if gt := bundledGT(); gt != "" {
+		helper = "'" + strings.ReplaceAll(filepath.ToSlash(gt), "'", `'\''`) + "'"
+	}
+	opts := []string{"-c", "credential.helper=", "-c", "credential.helper=!" + helper + " auth git-credential --user " + r.User + " --no-input", "-c", "credential.useHttpPath=true", "-c", "http.followRedirects=false", "-c", "http.extraHeader=", "-c", "credential.username=" + r.User}
 	return workRun(ctx, dir, nil, "git", append(opts, args...)...)
 }
 

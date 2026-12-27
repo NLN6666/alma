@@ -64,6 +64,7 @@ build/.pack/<goos>-<goarch>/         the generated mygo project (mygo.json + res
 Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
   app-update.yml                    feed URL + channel of this build (marks it "packaged")
   alma-server/
+    runtime/gt.exe                 Gitea CLI 2.3.0 (Windows x64); uses the user's saved gt login
     runtime/alma-server[.exe]       the Node the natives were installed for, renamed (z1): Activity
                                     Monitor, Task Manager and ps show Alma's server; on Windows it
                                     carries Alma's version information and icon

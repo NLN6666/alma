@@ -19,6 +19,14 @@ import (
 
 var ErrOAuthCancelled = errors.New("已取消 Gitea 授权。")
 
+func nativeOAuthError(err error, route string) error {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "" && apiErr.Message == "" {
+		return fmt.Errorf("CollabPanel 未提供原生授权接口 /%s（HTTP 404）。请检查后端版本和反向代理，或改用密码登录。", route)
+	}
+	return err
+}
+
 type OAuthError struct {
 	Reason string
 }
@@ -118,10 +126,11 @@ func StartNativeGiteaOAuth(
 		State        string `json:"state"`
 		AuthorizeURL string `json:"authorizeUrl"`
 	}
-	if err := staging.doJSON(ctx, http.MethodPost, "auth/gitea/native/start", reqBody, csrfToken, &started, false); err != nil {
+	const startRoute = "auth/gitea/native/start"
+	if err := staging.doJSON(ctx, http.MethodPost, startRoute, reqBody, csrfToken, &started, false); err != nil {
 		_ = listener.Close()
 		staging.Close()
-		return nil, err
+		return nil, nativeOAuthError(err, startRoute)
 	}
 	authURL := ParseURL(started.AuthorizeURL)
 	if authURL == nil || started.State == "" {
@@ -235,14 +244,15 @@ func (o *OAuthAttempt) Wait(ctx context.Context) (*OAuthCompletion, error) {
 		Outcome  string  `json:"outcome"`
 		UserName *string `json:"userName"`
 	}
-	err = o.staging.doJSON(ctx, http.MethodPost, "auth/gitea/native/complete", map[string]string{
+	const completeRoute = "auth/gitea/native/complete"
+	err = o.staging.doJSON(ctx, http.MethodPost, completeRoute, map[string]string{
 		"state":        o.state,
 		"ticket":       res.ticket,
 		"codeVerifier": o.verifier,
 	}, csrfToken, &completed, false)
 	if err != nil {
 		o.staging.Close()
-		return nil, err
+		return nil, nativeOAuthError(err, completeRoute)
 	}
 	userName := ""
 	if completed.UserName != nil {

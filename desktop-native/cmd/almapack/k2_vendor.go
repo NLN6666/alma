@@ -45,6 +45,29 @@ type k2Asset struct {
 
 func k2Base(entry string) string { return path.Base(strings.TrimSuffix(entry, "/")) }
 
+// The official Gitea CLI ships a standalone executable. The sidecar already
+// prepends runtime/ to PATH for both servers; never change the user's PATH.
+func (p *packer) stageGiteaCLI(srv string) error {
+	if p.goos != "windows" || p.goarch != "amd64" || p.k2.vendor == "none" {
+		return nil
+	}
+	const sum = "933875c0a28861a909b27fa3cc2f2d81050efdaef8cee41c460d35cdae910f4c"
+	src := filepath.Join(p.repo, "vendor", "gt", "win32-x64", "gt.exe")
+	if p.k2.vendor == "repo" {
+		if !exists(src) {
+			return nil
+		}
+	} else {
+		var err error
+		src, err = k2Download("https://gitea.com/gitea/cli/releases/download/v2.3.0/gitea-cli-2.3.0-windows-amd64.exe", sum)
+		if err != nil {
+			return fmt.Errorf("vendor gt: %w", err)
+		}
+		defer os.Remove(src)
+	}
+	return copyFile(src, filepath.Join(srv, "runtime", "gt.exe"), 0o755)
+}
+
 var k2VendorTools = []k2VendorTool{
 	{
 		name: "bun", version: "1.3.14", script: "download-bun.ts", varName: "BUN_VERSION", stamp: true,

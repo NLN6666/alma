@@ -10,8 +10,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
 
 type workTree struct{ Head, Branch, Changes, Diff, Digest string }
@@ -34,8 +37,27 @@ func (o *workOutput) Write(p []byte) (int, error) {
 	_, _ = o.buf.Write(p)
 	return n, nil
 }
+
+func bundledGT() string {
+	if runtime.GOOS == "windows" {
+		if exe, err := os.Executable(); err == nil {
+			gt := filepath.Join(sidecar.BundleDir(exe), "runtime", "gt.exe")
+			if info, err := os.Stat(gt); err == nil && info.Mode().IsRegular() {
+				return gt
+			}
+		}
+	}
+	return ""
+}
+
 func workRun(ctx context.Context, dir string, stdin []byte, exe string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, exe, args...)
+	bin := exe
+	if exe == "gt" {
+		if gt := bundledGT(); gt != "" {
+			bin = gt
+		}
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	for _, kv := range os.Environ() {

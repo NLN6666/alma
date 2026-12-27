@@ -355,6 +355,9 @@ func (p *packer) stage() error {
 	if err := p.z1Runtime(filepath.Join(srv, "runtime"), nodeName); err != nil { // z1_electron.go: alma-server
 		return err
 	}
+	if err := p.stageGiteaCLI(srv); err != nil {
+		return err
+	}
 	if err := p.fa6SignServer(filepath.Join(res, filepath.FromSlash(z1RuntimeRel(p.goos)))); err != nil { // fa6_win.go
 		return err
 	}
