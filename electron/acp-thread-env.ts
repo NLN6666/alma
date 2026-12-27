@@ -17,6 +17,7 @@
  * ALMA_TURN_FILE in the env. `bin/alma` reads it to fill ALMA_MESSAGE_ID.
  */
 import { createHash } from 'node:crypto';
+import { collabThreadProof } from './collab-thread';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,7 @@ export function acpTurnFilePath(sessionKey: string, dir: string = defaultAcpTurn
 /** The env a session's agent is spawned with, on top of buildAcpEnv's. */
 export function acpThreadEnv(threadId: string, turnFile: string, apiPort: string | undefined = process.env.API_SERVER_PORT): Record<string, string> {
     const env: Record<string, string> = { ALMA_THREAD_ID: threadId, [ACP_TURN_FILE_ENV]: turnFile };
+    env.ALMA_COLLAB_PROOF = collabThreadProof(threadId);
     if (apiPort) env.ALMA_API_URL = `http://localhost:${apiPort}`;
     return env;
 }

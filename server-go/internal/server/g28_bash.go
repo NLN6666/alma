@@ -145,20 +145,56 @@ var (
 	bashCliKey string // runtime + source of the wrapper written
 )
 
+// ACP commands run in the provider's own shell, outside the native bash tool.
+func (s *Server) acpRunningCLI() string {
+	if runtime.GOOS == "windows" {
+		e, ok := s.nodeProcessEnvWin()
+		if !ok {
+			return ""
+		}
+		dir, resources, ok := s.nodeScriptDirsWin(e)
+		if !ok {
+			return ""
+		}
+		return s.bashCliDir(resources, dir, bashScratchDirWin(e, getFold(e, "USERPROFILE")))
+	}
+	e, ok := s.nodeProcessEnv()
+	if !ok {
+		return ""
+	}
+	paths, ok := s.nodePaths()
+	if !ok {
+		return ""
+	}
+	home := e.get("HOME")
+	if home == "" {
+		var err error
+		if home, err = os.UserHomeDir(); err != nil {
+			return ""
+		}
+	}
+	return s.bashCliDir(paths.ResourcesPath, paths.Dirname, bashScratchDir(e, home))
+}
+
 // bashCliDir is getRunningCliDirectory(): a wrapper for the running app's
 // `alma` CLI in <scratch>/cli-<pid> (Go's pid: the wrapper is this
 // process's). "" when the CLI's source is missing or the write fails.
 func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 	devSource := filepath.Join(dirname, "..", "..", "bin", "alma")
+	if filepath.Base(dirname) == "bin" {
+		devSource = filepath.Join(dirname, "alma")
+	}
 	var bundledSource, bundledRuntime string
 	if resources != "" {
 		bundledSource = filepath.Join(resources, "cli", "alma")
 		bundledRuntime = filepath.Join(resources, "bun", bunExeName())
 	}
-	packaged := bundledSource != "" && fileExists(bundledSource) && fileExists(bundledRuntime)
 	source, rt := devSource, bundledRuntime
-	if !packaged {
-		source = devSource
+	if bundledSource != "" && fileExists(bundledSource) {
+		source = bundledSource
+	}
+	useBun := source == bundledSource && fileExists(bundledRuntime)
+	if !useBun {
 		p, err := exec.LookPath(s.nodeBin)
 		if err != nil {
 			return ""
@@ -172,8 +208,6 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 			}
 		}
 		rt = p
-	} else {
-		source = bundledSource
 	}
 	if !fileExists(source) {
 		return ""
@@ -194,14 +228,14 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 		log.Printf("[Shell] Could not bind running Alma CLI: %v", err)
 		return ""
 	}
-	if err := os.WriteFile(file, []byte(runningCliWrapper(rt, source, !packaged)), 0o700); err != nil {
+	if err := os.WriteFile(file, []byte(runningCliWrapper(rt, source, !useBun)), 0o700); err != nil {
 		log.Printf("[Shell] Could not bind running Alma CLI: %v", err)
 		return ""
 	}
 	_ = os.Chmod(file, 0o700) // writeFileSync's mode applies to a new file only; ours is ours
 	// G293: on win32 also the wrapper cmd.exe and PowerShell find.
 	if cmdFile != "" {
-		if err := os.WriteFile(cmdFile, []byte(runningCliWrapperCmd(rt, source, !packaged)), 0o666); err != nil {
+		if err := os.WriteFile(cmdFile, []byte(runningCliWrapperCmd(rt, source, !useBun)), 0o666); err != nil {
 			log.Printf("[Shell] Could not bind running Alma CLI: %v", err)
 			return ""
 		}

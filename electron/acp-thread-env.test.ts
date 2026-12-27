@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import { isCollabCaller } from './collab-thread';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +10,10 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('acpThreadEnv', () => {
     it("puts the thread, the turn file and Alma's API into the agent's spawn env", () => {
-        expect(acpThreadEnv('t-1', '/x/turn.json', '23005')).toEqual({
+        const { ALMA_COLLAB_PROOF: proof, ...env } = acpThreadEnv('t-1', '/x/turn.json', '23005');
+        expect(isCollabCaller('t-1', proof)).toBe(true);
+        expect(isCollabCaller('t-2', proof)).toBe(false);
+        expect(env).toEqual({
             ALMA_THREAD_ID: 't-1',
             [ACP_TURN_FILE_ENV]: '/x/turn.json',
             ALMA_API_URL: 'http://localhost:23005',

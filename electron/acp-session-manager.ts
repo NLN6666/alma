@@ -39,6 +39,7 @@ import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
 import { toolHooksContext } from './tools/toolHooks';
+import { getRunningCliDirectory } from './tools/runningCli';
 import { getPersonalAgent } from './personal/personalAgent';
 import { cancelPendingQuestionsForThread, requestUserQuestion } from './user-question';
 
@@ -1259,6 +1260,11 @@ class ACPSessionManager {
         const turnFile = acpTurnFilePath(sessionKey);
         writeAcpTurnState(turnFile, { threadId: almaThreadId });
         Object.assign(env, acpThreadEnv(almaThreadId, turnFile));
+        const cliDir = getRunningCliDirectory();
+        if (cliDir) {
+            const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') ?? 'PATH';
+            env[key] = cliDir + path.delimiter + (env[key] ?? process.env.PATH ?? '');
+        }
         (providerOptions as unknown as Record<string, unknown>).env = env;
         console.log(`[ACP] Launch env overrides: ${Object.keys(env).join(', ')}`);
 

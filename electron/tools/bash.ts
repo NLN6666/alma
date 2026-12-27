@@ -4,6 +4,7 @@ import { startBackgroundCommand, runForegroundCommand, type StreamCallback } fro
 import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { bashCallEnv } from './bashCallEnv';
+import { collabThreadProof } from '../collab-thread';
 import { bashInput, BASH_MIN_TIMEOUT_MESSAGE, BASH_MIN_TIMEOUT_MS } from './bashInput';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand, askOnlyForHighRisk, quickLocalAnalysis, skipsCardForRisk } from './bash-analyzer';
@@ -370,6 +371,7 @@ export const bashTool = tagNativeTool(
                 const envExtra: Record<string, string> = { ...bashCallEnv() };
                 if (context?.threadId) {
                     envExtra.ALMA_THREAD_ID = context.threadId;
+                    envExtra.ALMA_COLLAB_PROOF = collabThreadProof(context.threadId);
                     // Expose the in-flight assistant message + this tool call so
                     // `alma send photo` can splice the image INTO the current message
                     // (as an inline part right after this bash call) instead of

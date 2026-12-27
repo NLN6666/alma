@@ -348,7 +348,8 @@ import {
     getBashStreamingInfo,
     type BashStreamingContext,
 } from './tools/bashStreamingContext';
-import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
+import { almaScratchDir, getRunningCliDirectory } from './tools/runningCli';
+import { killAllForegroundProcesses, getEnhancedEnv, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
 import { useGoSecretRefs } from './tools/secretRedaction';
 import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
 import { rtkNativeConfig, setRtkEnabledCheck } from './tools/rtkBridge';
@@ -945,6 +946,7 @@ import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager, IAB_PAGE_ENGINE } from './tools/iabManager';
 import { iabNativeHost, IAB_NATIVE_HOST_WS_PATH } from './iab-native-host';
+import { isCollabCaller } from './collab-thread';
 import { iabLiveHost } from './iab-live-host';
 import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-environments';
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
@@ -6883,6 +6885,15 @@ export class APIServer {
         // browser is open — or for navigate, which opens the agent's tab there —
         // so other threads' open browsers don't make the call ambiguous.
         this.app.post('/api/iab/{*path}', (req, _res, next) => {
+            if (req.path === '/api/iab/collab') {
+                const thread = req.get('X-Alma-Thread-Id');
+                if (!isCollabCaller(thread, req.get('X-Alma-Collab-Proof'))) {
+                    _res.status(403).json({ error: '需要在已关联的 Alma 对话内执行。' });
+                    return;
+                }
+                void iabNativeHost.request('collab', { ...req.body, thread }).then(r => _res.status(r.status).json(r.body));
+                return;
+            }
             const body = req.body as { workspace?: string; thread?: string } | undefined;
             if (body && !body.workspace && typeof body.thread === 'string') {
                 try {
