@@ -31,6 +31,7 @@ const (
 	routeAccounts
 	routePlatformRoles
 	routeGlobalAudit
+	routeAccountAudit
 )
 
 type collabNavEntry struct {
@@ -92,14 +93,18 @@ type collabWorkspaceState struct {
 	cmdErr  string
 
 	// Project sub-view caches (scoped to syncProjID)
-	desc             *collab.ProjectDescriptionView
-	descErr          string
-	descEditing      bool
-	descDraft        string
-	descCommitReadme bool
-	descConflict     *collab.ReadmeConflict
-	descBusy         bool
-	descNotice       string
+	desc              *collab.ProjectDescriptionView
+	descErr           string
+	descEditing       bool
+	descDraft         string
+	descCommitReadme  bool
+	descConflict      *collab.ReadmeConflict
+	descBusy          bool
+	descNotice        string
+	trendTable        bool
+	knowledgeHistory  string
+	contributionOrder string
+	contributionAsc   bool
 
 	projAnn           *collab.ProjectAnnouncementList
 	projAnnErr        string
@@ -120,6 +125,9 @@ type collabWorkspaceState struct {
 	knowGiteaData   *collab.GiteaPaths
 	knowGiteaErr    string
 
+	timelineWidth     float32
+	timeDrag          panelTimeDrag
+	timelineVersion   collab.Int64
 	timelineSel       string
 	timelineShiftDays string
 	timelineMoveStart bool
@@ -130,6 +138,8 @@ type collabWorkspaceState struct {
 	canvasShowEffective bool
 	canvas              collabCanvasState
 	task                collabTaskDrawerState
+	drawerScroll        ui.ScrollState
+	drawerNode          string
 	admin               collabAdminState
 	preview             collabPreviewState
 	attachNotice        string
@@ -202,6 +212,7 @@ func (ws *collabWorkspaceState) clearProjectCaches() {
 	ws.knowGiteaPrefix = ""
 	ws.knowGiteaData = nil
 	ws.knowGiteaErr = ""
+	ws.timeDrag = panelTimeDrag{}
 	ws.timelineSel = ""
 	ws.timelineShiftDays = "1"
 	ws.timelineMoveStart = false
@@ -285,7 +296,8 @@ func (a *App) collabNavStartSession() {
 	n := &a.collab.native
 	ws := &n.ws
 	ws.resetAll()
-	ws.history = []collabNavEntry{{Kind: routeWorkspace, Page: 1, Filter: "all"}}
+	ws.history = []collabNavEntry{{Kind: routeProjects, Page: 1, Filter: "active"}}
+	ws.projectsCollapsed = true
 	ws.navIdx = 0
 	if n.session == nil || n.session.Session.MustChangePassword {
 		return
@@ -340,7 +352,7 @@ func (a *App) collabNavTo(entry collabNavEntry) {
 		entry.Page = 1
 	}
 	if entry.Kind == routeProject && entry.Tab == "" {
-		entry.Tab = "overview"
+		entry.Tab = "canvas"
 	}
 	if entry.Filter == "" {
 		switch entry.Kind {
@@ -411,6 +423,13 @@ func (a *App) collabNavRefresh() {
 
 func (a *App) collabNavActivate(entry collabNavEntry) {
 	ws := &a.collab.native.ws
+	if entry.Kind != routeBatches && ws.admin.batchPlan != nil {
+		if ws.admin.batchCancel != nil {
+			ws.admin.batchCancel()
+			ws.admin.batchCancel = nil
+		}
+		ws.admin.batchPlan = nil
+	}
 	if entry.Kind == routeProject {
 		a.collab.native.ws.admin.clearSecrets()
 		a.collabReconcileProjectSync(entry.ProjectID)
@@ -448,6 +467,16 @@ func (a *App) collabNavActivate(entry collabNavEntry) {
 		a.collabLoadManagedAccounts()
 	case routePlatformRoles:
 		a.collabLoadPlatformRoles()
+	case routeAccountAudit:
+		if n := a.collab.native.session; n != nil && n.Session.Capabilities.CanManageAccounts {
+			as := &ws.admin.accountAudit
+			as.resetForScope("")
+			as.filter.from = time.Now().Format(time.DateOnly)
+			as.filter.through = as.filter.from
+			as.filter.includeSecurity = true
+			a.applyPanelAudit(as, true)
+			a.collabLoadManagedAccounts()
+		}
 	case routeGlobalAudit:
 		if ws.admin.globalAudit.page == nil && !ws.admin.globalAudit.loading {
 			ws.admin.globalAudit.resetForScope("")

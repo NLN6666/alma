@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -34,72 +35,40 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 	}
 
 	ui.Row(c.Key("collab-wb-body")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(cp.shell).Children(func() {
-		// CollabPanel Left Navigation Rail (248px expanded / 64px collapsed)
-		sideW := float32(248)
+		// CollabPanel Left Navigation Rail (260px expanded / 76px collapsed)
+		sideW := float32(259)
 		if ws.sidebarCollapsed {
-			sideW = 64
+			sideW = 75
 		}
-		ui.Column(c.Key("collab-wb-side")).Width(sideW).Shrink(0).FillHeight().Padding(12, 10).Gap(6).
+		ui.Column(c.Key("collab-wb-side")).Width(sideW).Shrink(0).FillHeight().Padding(16, 10).Gap(6).
 			Background(cp.rail).Children(func() {
-			// Collapse toggle heading row
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				if !ws.sidebarCollapsed {
-					ui.Row(c).Gap(9).AlignItems(ui.Center).Grow(1).MinWidth(0).Padding(0, 4).Children(func() {
-						ui.Row(c).Size(32, 32).Radius(8).Background(cp.brandSoft).Border(1, cp.brandBorder).
-							Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
-							ui.Icon(c, cpIcNetwork).Size(17, 17).TextColor(cp.brand)
-						})
-						ui.Column(c).MinWidth(0).Gap(0).Children(func() {
-							ui.Text(c, "协同面板").FontSize(14).FontWeight(660).TextColor(cp.ink).MaxLines(1)
-							ui.Text(c, "项目流程与任务协作").FontSize(11).TextColor(cp.muted).MaxLines(1)
-						})
-					})
-				} else {
-					ui.Box(c).Grow(1)
-				}
-				lbl := "收起侧栏"
+			ui.Row(c).FillWidth().Height(34).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				label := "收起侧栏"
 				if ws.sidebarCollapsed {
-					lbl = "展开侧栏"
+					label = "展开侧栏"
 				}
-				tog := ui.ButtonBase(c.Key("nav-collapse")).Size(28, 28).Radius(7).
-					Justify(ui.Center).AlignItems(ui.Center).Label(lbl).Tooltip(lbl)
-				fg := cp.muted
-				if tog.Hovered() {
-					tog.Background(cp.hover)
-					fg = cp.ink
-				}
-				if tog.Clicked() {
+				if mgBtn(c.Key("nav-collapse"), p, btnOpt{V: btnGhost, Icon: icPanelLeft, IconOnly: true, Label: label}).Clicked() {
 					ws.sidebarCollapsed = !ws.sidebarCollapsed
 				}
-				tog.Children(func() {
-					ui.Icon(c, icPanelLeft).Size(17, 17).TextColor(fg)
-				})
 			})
-
-			ui.Box(c).Height(6).Shrink(0)
-
+			ui.Row(c).Height(60).Shrink(0).FillWidth().Padding(0, 6).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Size(34, 34).Radius(9).Background(cp.brandSoft).Border(1, cp.brandBorder).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Icon(c, cpIcNetwork).Size(18, 18).TextColor(cp.brand) })
+				if !ws.sidebarCollapsed {
+					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+						ui.Text(c, "协同面板").FontSize(16).FontWeight(650).TextColor(cp.ink)
+						ui.Text(c, "项目流程与任务协作").FontSize(12).TextColor(cp.muted)
+					})
+				}
+			})
 			// Scrollable navigation sections
 			ui.Scroll(c.Key("collab-side-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Gap(3).Children(func() {
 					if !ws.sidebarCollapsed {
 						ui.Text(c, "工作区").FontSize(11).FontWeight(620).TextColor(cp.muted).Padding(4, 10, 2, 10)
 					}
-					if cpSidebarItem(c, cp, "nav-ws", "个人工作台", "个人工作台", cpIcHouse, cur.Kind == routeWorkspace, ws.sidebarCollapsed, 0, "", false) {
+					if cpSidebarItem(c, cp, "nav-ws", "工作台", "工作台", cpIcHouse, cur.Kind == routeWorkspace || cur.Kind == routeMyTasks || cur.Kind == routeReviews, ws.sidebarCollapsed, 0, "", false) {
 						a.collabNavTo(collabNavEntry{Kind: routeWorkspace, Page: 1, Filter: "all"})
 					}
-					taskBadge := 0
-					if ws.summaryLoaded {
-						taskBadge = ws.summary.MyTasks
-					}
-					if cpSidebarItem(c, cp, "nav-tasks", "我的待办", "我的待办", cpIcListTodo, cur.Kind == routeMyTasks, ws.sidebarCollapsed, taskBadge, "inprogress", false) {
-						a.collabNavTo(collabNavEntry{Kind: routeMyTasks, Page: 1, Filter: "all"})
-					}
-					if ws.summary.CanReview {
-						if cpSidebarItem(c, cp, "nav-reviews", "审核队列", "审核队列", cpIcClipboardCheck, cur.Kind == routeReviews, ws.sidebarCollapsed, ws.summary.ReviewItems, "inreview", false) {
-							a.collabNavTo(collabNavEntry{Kind: routeReviews, Page: 1, Filter: "all"})
-						}
-					}
-
 					// Projects home + disclosure tree
 					canCreate := n.session != nil && n.session.Session.Capabilities.CanCreateProject
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(2).Children(func() {
@@ -133,12 +102,8 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 						ui.Row(c).FillWidth().Padding(0, 0, 2, 16).Gap(8).Children(func() {
 							ui.Box(c).Width(1).FillHeight().Background(cp.line).Shrink(0)
 							ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-								shown := 0
 								for _, pr := range n.projects {
-									if shown >= 12 {
-										break
-									}
-									shown++
+
 									proj := pr
 									selected := cur.Kind == routeProject && cur.ProjectID == proj.ProjectID
 									archived := proj.ArchivedAt != nil && *proj.ArchivedAt != ""
@@ -182,7 +147,7 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 								if cpSidebarItem(c, cp, "nav-tpl", "流程模板", "流程模板", cpIcLayoutTemplate, cur.Kind == routeTemplates, ws.sidebarCollapsed, 0, "", false) {
 									a.collabNavTo(collabNavEntry{Kind: routeTemplates, Page: 1, Filter: "all"})
 								}
-								if cpSidebarItem(c, cp, "nav-batch", "项目批次", "项目批次", cpIcLayoutGrid, cur.Kind == routeBatches, ws.sidebarCollapsed, 0, "", false) {
+								if cpSidebarItem(c, cp, "nav-batch", "批次总览", "批次总览", cpIcLayoutGrid, cur.Kind == routeBatches, ws.sidebarCollapsed, 0, "", false) {
 									a.collabNavTo(collabNavEntry{Kind: routeBatches, Page: 1, Filter: "all"})
 								}
 							}
@@ -190,6 +155,9 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 								if cpSidebarItem(c, cp, "nav-accts", "账号管理", "账号管理", cpIcUsers, cur.Kind == routeAccounts, ws.sidebarCollapsed, 0, "", false) {
 									a.collabNavTo(collabNavEntry{Kind: routeAccounts, Page: 1, Filter: "all"})
 								}
+							}
+							if caps.CanManageAccounts && cpSidebarItem(c, cp, "nav-account-audit", "审计", "审计", cpIcScrollText, cur.Kind == routeAccountAudit, ws.sidebarCollapsed, 0, "", false) {
+								a.collabNavTo(collabNavEntry{Kind: routeAccountAudit})
 							}
 							if caps.CanManagePlatformRoles {
 								if cpSidebarItem(c, cp, "nav-proles", "平台角色", "平台角色", cpIcShield, cur.Kind == routePlatformRoles, ws.sidebarCollapsed, 0, "", false) {
@@ -247,7 +215,7 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 					if item.ID == *ws.siteAnn.Unread {
 						_, px, _ := cpPageSheetMetrics(cp)
 						ui.Row(c.Key("site-ann-wrap")).Shrink(0).FillWidth().Justify(ui.Center).Children(func() {
-							ui.Column(c).FillWidth().MaxWidth(1380).Padding(14, px, 0, px).Children(func() {
+							ui.Column(c).FillWidth().MaxWidth(1440).Padding(14, px, 0, px).Children(func() {
 								cpBanner(c, cp, "site-ann-banner", "announcement", "网站公告："+item.Title, "", func() {
 									if button("site-ann-banner-open", "查看全部公告", btnGhost, false) {
 										a.collabNavTo(collabNavEntry{Kind: routeAnnouncements, Page: 1, Filter: "all"})
@@ -263,42 +231,34 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 				}
 			}
 
-			// Canvas tab uses a non-scrolling full-height stage aligned identically with cpPageSheet
-			if cur.Kind == routeProject && cur.Tab == "canvas" {
-				cpPageSheetFill(c, cp, 1380, func() {
-					a.collabProjectPane(c, p, cur, button)
-				})
-				return
-			}
-
 			ui.Scroll(c.Key(fmt.Sprintf("collab-main-%d", ws.navIdx))).TrackScroll(&ws.mainScroll).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
 				switch cur.Kind {
 				case routeWorkspace:
-					cpPageSheet(c, cp, 1320, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewWorkspaceSummary(c, p, button)
 					})
 				case routeMyTasks:
-					cpPageSheet(c, cp, 1280, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewWorkspaceList(c, p, cur, "tasks", button)
 					})
 				case routeReviews:
-					cpPageSheet(c, cp, 1280, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewWorkspaceList(c, p, cur, "reviews", button)
 					})
 				case routeProjects:
-					cpPageSheet(c, cp, 1360, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewProjects(c, p, cur, button)
 					})
 				case routeNotifications:
-					cpPageSheet(c, cp, 1240, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewNotifications(c, p, cur, button)
 					})
 				case routeAnnouncements:
-					cpPageSheet(c, cp, 1080, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewSiteAnnouncements(c, p, button)
 					})
 				case routeAccount:
-					cpPageSheet(c, cp, 960, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						cpPageHeader(c, cp, "账号设置", "管理当前工作空间的外观偏好、协作身份、第三方登录绑定与 Agent 访问令牌。", nil)
 						a.collabAppearanceCard(c, cp)
 						a.collabNativeAccountCard(c, cp, button)
@@ -309,29 +269,35 @@ func (a *App) collabWorkbenchPane(c *ui.Context, base *theme.Palette, button fun
 						a.collabAgentTokensCard(c, p, button)
 					})
 				case routeTemplates:
-					cpPageSheet(c, cp, 1200, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewTemplates(c, p, button)
 					})
 				case routeBatches:
-					cpPageSheet(c, cp, 1280, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewBatches(c, p, button)
 					})
 				case routeAccounts:
-					cpPageSheet(c, cp, 1280, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewAccounts(c, p, button)
 					})
 				case routePlatformRoles:
-					cpPageSheet(c, cp, 1240, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabViewPlatformRoles(c, p, button)
 					})
+				case routeAccountAudit:
+					if n.session.Session.Capabilities.CanManageAccounts {
+						cpPageSheet(c, cp, 1440, func() {
+							a.collabAuditPane(c, p, "", collab.AuditCapabilities{CanView: true, CanViewSecurity: true}, button)
+						})
+					}
 				case routeGlobalAudit:
-					cpPageSheet(c, cp, 1360, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						if n.session != nil {
 							a.collabAuditPane(c, p, "", n.session.Session.Capabilities.Audit, button)
 						}
 					})
 				case routeProject:
-					cpPageSheet(c, cp, 1380, func() {
+					cpPageSheet(c, cp, 1440, func() {
 						a.collabProjectPane(c, p, cur, button)
 					})
 				}
@@ -344,7 +310,51 @@ func (a *App) collabViewWorkspaceSummary(c *ui.Context, p *theme.Palette, button
 	cp := a.collabTheme(p)
 	n := &a.collab.native
 	ws := &n.ws
-	cpPageHeader(c, cp, "个人工作台", "汇总当前账户有权访问的活动项目、待办任务与审核事项。", nil)
+	now := time.Now()
+	greeting := "晚上好"
+	switch h := now.Hour(); {
+	case h < 5:
+		greeting = "夜深了"
+	case h < 11:
+		greeting = "早上好"
+	case h < 13:
+		greeting = "中午好"
+	case h < 18:
+		greeting = "下午好"
+	}
+	ui.Row(c.Key("workspace-banner")).FillWidth().Padding(24, 26).Gap(16).Wrap().Radius(14).Border(1, cp.line).Background(cp.surface).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(220).Gap(6).Children(func() {
+			ui.Text(c, fmt.Sprintf("个人工作台 · %d月%d日 星期%c", now.Month(), now.Day(), []rune("日一二三四五六")[now.Weekday()])).FontSize(13).TextColor(cp.muted)
+			ui.Text(c, greeting).FontSize(26).FontWeight(650).TextColor(cp.ink)
+			summary := "汇总你有权访问的活动项目、待办任务与审核事项。"
+			if ws.summaryLoaded {
+				summary = fmt.Sprintf("今天有 %d 个活动项目，%d 项待办", ws.summary.ActiveProjects, ws.summary.MyTasks)
+				if ws.summary.CanReview {
+					summary += fmt.Sprintf("，%d 项待审核", ws.summary.ReviewItems)
+				}
+				summary += "。"
+			}
+			ui.Text(c, summary).FontSize(14).TextColor(cp.muted).Wrap()
+		})
+		ui.Box(c).Grow(1).Height(100).MinWidth(120).MaxWidth(400).Draw(func(p *ui.Painter, r ui.Rect) {
+			points := [][2]float32{{.08, .5}, {.36, .2}, {.36, .8}, {.63, .5}, {.92, .28}, {.92, .72}}
+			for i := range points {
+				points[i][0] = r.X + points[i][0]*r.W
+				points[i][1] = r.Y + points[i][1]*r.H
+			}
+			for _, e := range [][2]int{{0, 1}, {0, 2}, {1, 3}, {2, 3}, {3, 4}, {3, 5}} {
+				v, w := points[e[0]], points[e[1]]
+				p.Line(v[0], v[1], w[0], w[1], 1.5, cp.lineStrong)
+			}
+			for _, v := range points {
+				p.FillCircle(v[0], v[1], 7, cp.brandSoft)
+				p.FillCircle(v[0], v[1], 3, cp.brand)
+			}
+		})
+		if button("ws-projects", "我的项目", btnOutline, false) {
+			a.collabNavTo(collabNavEntry{Kind: routeProjects})
+		}
+	})
 	if ws.summaryErr != "" {
 		cpBanner(c, cp, "ws-sum-err", "danger", "", "读取工作台失败："+ws.summaryErr, nil)
 	}
@@ -455,6 +465,12 @@ func (a *App) collabViewWorkspaceList(c *ui.Context, p *theme.Palette, cur *coll
 		empty = "没有待处理的审核或重验。"
 	}
 	cpPageHeader(c, cp, heading, subtitle, func() {
+		if button("ws-home", "个人工作台", btnGhost, false) {
+			a.collabNavTo(collabNavEntry{Kind: routeWorkspace})
+		}
+		if button("ws-project-list", "我的项目", btnGhost, false) {
+			a.collabNavTo(collabNavEntry{Kind: routeProjects})
+		}
 		artGInput(c.Key("ws-search-"+kind), p, &cur.Search, "搜索任务或项目…", 34).Width(260)
 	})
 	if ws.wsErr != "" {
@@ -626,7 +642,8 @@ func (a *App) collabViewProjects(c *ui.Context, p *theme.Palette, cur *collabNav
 				}
 				pr := visible[i+j]
 				isArchived := pr.ArchivedAt != nil && *pr.ArchivedAt != ""
-				cpProjectCard(c, cp, "pl-"+pr.ProjectID, pr.Name, isArchived, func() {
+				progress, loaded := n.progress[pr.ProjectID]
+				cpProjectCard(c, cp, "pl-"+pr.ProjectID, pr.Name, isArchived, progress.EffectiveDone, progress.ActiveTasks, loaded, func() {
 					a.collabNavTo(collabNavEntry{Kind: routeProject, ProjectID: pr.ProjectID, Tab: "overview", Filter: "active", DeadlineFilter: "all"})
 				})
 			}

@@ -17,7 +17,6 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 	stale := cs.ensureCache(proj, ws.canvasShowEffective)
 	hasMods := cs.hasVisibleModules()
 	editing := cs.editor != nil
-	canEdit := proj.Capabilities.CanEditGraph && proj.ArchivedAt == nil
 
 	var plan collab.GraphConflictPlan
 	if stale {
@@ -25,61 +24,9 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 	}
 
 	cp := a.collabTheme(p)
-	// Toolbar row.
-	ui.Row(c.Key("cv-toolbar")).Shrink(0).FillWidth().Padding(8, 12).Gap(6).AlignItems(ui.Center).Wrap().
-		Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
-		if !editing {
-			if proj.ConfiguredEdges != nil {
-				lbl := "依赖：最新配置"
-				if ws.canvasShowEffective {
-					lbl = "依赖：当前生效"
-				}
-				if button("cv-edge-mode", lbl, btnOutline, false) {
-					ws.canvasShowEffective = !ws.canvasShowEffective
-					cs.invalidateCache()
-				}
-			}
-			boxV := btnGhost
-			if cs.boxSelectMode {
-				boxV = btnOutline
-			}
-			if button("cv-box-mode", "框选", boxV, false) {
-				cs.boxSelectMode = !cs.boxSelectMode
-			}
-			if button("cv-zoom-out", "-", btnGhost, false) {
-				cs.setZoomCentered(cs.zoom/1.2, hasMods)
-			}
-			ui.Text(c, fmt.Sprintf("%d%%", int(math.Round(cs.zoom*100)))).TextColor(p.MutedForeground).FontSize(12)
-			if button("cv-zoom-in", "+", btnGhost, false) {
-				cs.setZoomCentered(cs.zoom*1.2, hasMods)
-			}
-			if button("cv-fit", "适应视图", btnGhost, false) {
-				cs.fitView(cs.lastW, cs.lastH, hasMods)
-			}
-			if hasMods {
-				detLbl := "视图：任务"
-				switch cs.detail {
-				case collab.DetailModules:
-					detLbl = "视图：模块汇总"
-				case collab.DetailFull:
-					detLbl = "视图：完整详情"
-				}
-				ui.Text(c, detLbl).TextColor(p.MutedForeground).FontSize(12)
-			}
-			ui.Box(c).Grow(1)
-			ui.Text(c, fmt.Sprintf("活动节点 %d · 边 %d · 结构 v%d / 布局 v%d", len(cs.preview.Nodes), len(cs.preview.Edges), proj.GraphRevision, proj.LayoutRevision)).TextColor(p.MutedForeground).FontSize(12)
-			if canEdit && button("cv-enter-edit", "编辑结构", btnPrimary, cs.saveBusy) {
-				cur.TaskID = ""
-				cs.editor = collab.NewGraphSession(proj)
-				cs.nodeEditMode = false
-				cs.inspectorKind = ""
-				cs.inspectorNodeID = ""
-				cs.pendingCmd = nil
-				cs.errText = ""
-				cs.notice = "已进入草稿编辑模式：拖动移动节点，右侧圆点连线，右键菜单编辑属性。"
-				cs.invalidateCache()
-			}
-		} else {
+	if editing {
+		ui.Row(c.Key("cv-toolbar")).Shrink(0).FillWidth().Padding(8, 12).Gap(6).AlignItems(ui.Center).Wrap().
+			Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
 			ui.Text(c, fmt.Sprintf("编辑草稿（%d 项变更）", cs.editor.ChangeCount())).FontWeight(600).TextColor(p.Foreground)
 			neV := btnOutline
 			neLbl := "编辑节点"
@@ -129,8 +76,8 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 			if button("cv-save", "保存编辑", btnPrimary, cs.saveBusy || stale || cs.editor.ChangeCount() == 0) {
 				a.collabSaveCanvasDraft(false)
 			}
-		}
-	})
+		})
+	}
 
 	// Notices / errors / unknown-outcome retry.
 	if cs.notice != "" {
@@ -353,26 +300,39 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 				cs.fittedProjID = proj.ProjectID
 				cs.fitView(r.W, r.H, hasMods)
 			}
+			if !editing && cur.TaskID != "" && cs.selectedID != cur.TaskID {
+				cs.selectSingle(cur.TaskID)
+				cs.ensureNodeVisible(cur.TaskID)
+			}
 			cs.paint(painter, r, a.collabTheme(p), editing, stale)
 		})
 
+		if !editing {
+			ui.Column(c.Key("cv-controls")).Absolute().Left(14).Bottom(14).Radius(6).Background(cp.surface).Border(1, cp.line).Clip().Children(func() {
+				if button("cv-zoom-in", "+", btnGhost, false) {
+					cs.setZoomCentered(cs.zoom*1.2, hasMods)
+				}
+				cpDivider(c, cp)
+				if button("cv-zoom-out", "−", btnGhost, false) {
+					cs.setZoomCentered(cs.zoom/1.2, hasMods)
+				}
+				cpDivider(c, cp)
+				if mgBtn(c.Key("cv-fit"), p, btnOpt{V: btnGhost, IconOnly: true, Icon: icRefresh, Label: "适应视图", Sm: true}).Clicked() {
+					cs.fitView(cs.lastW, cs.lastH, hasMods)
+				}
+			})
+			ui.Row(c.Key("cv-select")).Absolute().Right(14).Bottom(14).Background(cp.surface).Radius(6).Children(func() {
+				v := btnGhost
+				if cs.boxSelectMode {
+					v = btnOutline
+				}
+				if button("cv-box-mode", "框选", v, false) {
+					cs.boxSelectMode = !cs.boxSelectMode
+				}
+			})
+		}
 		if cs.inspectorKind != "" && cs.editor != nil {
 			a.collabCanvasInspector(c, p, proj, stale, button)
-		} else if cs.editor == nil && cur.TaskID != "" {
-			var found *collab.ProjectTaskView
-			for i := range proj.Nodes {
-				if proj.Nodes[i].ID == cur.TaskID {
-					found = &proj.Nodes[i]
-					break
-				}
-			}
-			if found != nil {
-				ui.Scroll(c.Key("cv-task-drawer-scroll")).Width(388).Shrink(0).FillHeight().MinHeight(0).Children(func() {
-					a.collabTaskDrawer(c, p, proj, cur, found, button)
-				})
-			} else {
-				cur.TaskID = ""
-			}
 		}
 	})
 }
@@ -598,8 +558,8 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 				if n.AwaitingUpstream {
 					painter.Fill(ui.Rect{X: cr.X + 8*z, Y: cr.Y, W: max(float32(0), cr.W-16*z), H: max(float32(2), 3*z)}, cp.inReview.dot, 2*z)
 				}
-				padX := max(float32(5), 12*z)
-				padY := max(float32(4), 10*z)
+				padX := max(float32(5), 14*z)
+				padY := max(float32(2), 4*z)
 				innerW := cr.W - 2*padX
 				if innerW <= 6 {
 					return
@@ -623,7 +583,7 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 				}
 				curY := cr.Y + padY
 				// Measured status pill with vertically centered dot + text.
-				stSz := max(float32(8), min(float32(10.5), 10*z))
+				stSz := max(float32(8), 12*z)
 				dotR := max(float32(2), 2.8*z)
 				pillPadL := max(float32(5), 7*z)
 				dotGap := max(float32(4), 5*z)
@@ -638,34 +598,35 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 					painter.Stroke(pillR, tone.border, pillH/2, 1)
 					painter.FillCircle(pillR.X+pillPadL+dotR, pillR.Y+pillH/2, dotR, tone.dot)
 					cvDrawLine(painter, pillR.X+textLead, pillR.Y+(pillH-stH)/2, stStr, stSz, 600, tone.fg)
-					curY += pillH + max(float32(4), 6*z)
+					curY += pillH + max(float32(1), 2*z)
 				}
 				if showTitle {
-					tSz := max(float32(9), min(float32(13), 12.5*z))
+					tSz := max(float32(10), 14*z)
 					tStr, _, th := cvFitLine(painter, cs.nodeTitle[n.ID], tSz, 600, innerW)
 					if tStr != "" && curY+th <= cr.Y+cr.H-3 {
 						cvDrawLine(painter, cr.X+padX, curY, tStr, tSz, 600, titleCol)
-						curY += th + max(float32(2), 4*z)
+						curY += th
 					}
 				}
-				showDetail := (cs.detail == collab.DetailFull && zoom >= 0.80) || (zoom >= 0.72 && cs.descText[n.ID] == "")
+				showDetail := zoom >= 0.72
 				bottomLimit := cr.Y + cr.H - padY
 				if showDetail {
 					dt := cs.detailText[n.ID]
-					dSz := max(float32(8), min(float32(10.5), 10*z))
+					dSz := max(float32(8), 11*z)
 					dStr, _, dh := cvFitLine(painter, dt, dSz, 450, innerW)
 					detY := cr.Y + cr.H - padY - dh
 					if dStr != "" && detY >= curY+1 {
 						cvDrawLine(painter, cr.X+padX, detY, dStr, dSz, 450, cp.muted)
-						bottomLimit = detY - max(float32(2), 3*z)
+						bottomLimit = detY - 1
 					}
 				}
 				if showDesc {
 					if d := cs.descText[n.ID]; d != "" {
-						descSz := max(float32(8), min(float32(11), 10.5*z))
+						descSz := max(float32(8), 11*z)
 						descStr, _, descH := cvFitLine(painter, d, descSz, 450, innerW)
-						if descStr != "" && curY+descH <= bottomLimit {
-							cvDrawLine(painter, cr.X+padX, curY, descStr, descSz, 450, cp.muted)
+						// MyGo includes font leading on both sides. Center the glyphs in the free row, not another full line box.
+						if descStr != "" && bottomLimit-curY >= descSz+1 {
+							cvDrawLine(painter, cr.X+padX, (curY+bottomLimit-descH)/2, descStr, descSz, 450, cp.muted)
 						}
 					}
 				}

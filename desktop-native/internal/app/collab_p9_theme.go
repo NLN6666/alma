@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -108,9 +109,9 @@ func (a *App) collabTheme(base *theme.Palette) cpTheme {
 		cp.muted = ui.Hex("#A1A1AA")
 		cp.line = ui.Hex("#27272E")
 		cp.lineStrong = ui.Hex("#3F3F46")
-		cp.primary = ui.Hex("#F4F4F5")
-		cp.primaryHover = ui.Hex("#E4E4E7")
-		cp.onPrimary = ui.Hex("#18181B")
+		cp.primary = ui.Hex("#51A2FF")
+		cp.primaryHover = ui.Hex("#74B4FF")
+		cp.onPrimary = ui.Hex("#162456")
 		cp.brand = ui.Hex("#818CF8")
 		cp.brandSoft = ui.Hex("#1E1F38")
 		cp.brandBorder = ui.Hex("#3730A3")
@@ -247,33 +248,24 @@ func cpPageSheetMetrics(cp cpTheme) (py, px, gap float32) {
 	if cp.compact {
 		return 16, 20, 12
 	}
-	return 24, 28, 16
+	return 28, 36, 14
 }
 
 // cpPageSheet centers content inside a bounded max-width container so ultrawide monitors stay composed.
 func cpPageSheet(c *ui.Context, cp cpTheme, maxW float32, fn func()) {
 	py, px, gap := cpPageSheetMetrics(cp)
 	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(maxW).Padding(py, px).Gap(gap).Children(fn)
+		ui.Column(c).FillWidth().MaxWidth(maxW).Padding(py, px, 48, px).Gap(gap).Children(fn)
 	})
 }
 
-// cpPageSheetFill matches cpPageSheet's exact horizontal centering, padding, and gap
-// while stretching vertically to fill the remaining viewport (used by the workflow canvas).
-func cpPageSheetFill(c *ui.Context, cp cpTheme, maxW float32, fn func()) {
-	py, px, gap := cpPageSheetMetrics(cp)
-	ui.Row(c.Key("collab-canvas-host")).Grow(1).FillWidth().FillHeight().MinHeight(0).Justify(ui.Center).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(maxW).FillHeight().MinHeight(0).Padding(py, px).Gap(gap).Children(fn)
-	})
-}
-
-// cpPageHeader renders CollabPanel's standard 24px/650 heading + subtitle + right action slot.
+// cpPageHeader renders CollabPanel's standard 26px/650 heading + subtitle + right action slot.
 func cpPageHeader(c *ui.Context, cp cpTheme, title, subtitle string, right func()) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
 		ui.Column(c).Grow(1).MinWidth(200).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(22).FontWeight(650).TextColor(cp.ink)
+			ui.Text(c, title).FontSize(26).FontWeight(650).TextColor(cp.ink)
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(13).TextColor(cp.muted).Wrap()
+				ui.Text(c, subtitle).FontSize(14).TextColor(cp.muted).Wrap()
 			}
 		})
 		if right != nil {
@@ -408,8 +400,8 @@ func cpSegTabs(c *ui.Context, cp cpTheme, key string, items []cpSegItem, active 
 				Label(a11y).Disabled(item.disabled)
 			fg := cp.muted
 			if isActive {
-				b.Background(cp.surfaceRaised).Border(1, cp.line)
-				fg = cp.ink
+				b.Background(cp.primary.Alpha(0.16)).Border(1, cp.primary.Alpha(0.32))
+				fg = cp.primary
 			} else {
 				b.Border(1, ui.Transparent)
 				if b.Hovered() && !item.disabled {
@@ -422,11 +414,7 @@ func cpSegTabs(c *ui.Context, cp cpTheme, key string, items []cpSegItem, active 
 			}
 			b.Children(func() {
 				if item.icon != nil {
-					icCol := fg
-					if isActive {
-						icCol = cp.brand
-					}
-					ui.Icon(c, item.icon).Size(14, 14).TextColor(icCol).Shrink(0)
+					ui.Icon(c, item.icon).Size(14, 14).TextColor(fg).Shrink(0)
 				}
 				fw := 500
 				if isActive {
@@ -444,12 +432,12 @@ func cpSidebarItem(c *ui.Context, cp cpTheme, key, label, ariaLabel string, icon
 	if ariaLabel != "" {
 		a11y = ariaLabel
 	}
-	b := ui.ButtonBase(c.Key(key)).Height(34).FillWidth().Radius(9).AlignItems(ui.Center).Gap(9).
+	b := ui.ButtonBase(c.Key(key)).Height(40).FillWidth().Radius(10).AlignItems(ui.Center).Gap(12).
 		Label(a11y)
 	if collapsed {
 		b.Justify(ui.Center).Padding(0, 0).Tooltip(a11y)
 	} else {
-		b.Justify(ui.Start).Padding(0, 10)
+		b.Justify(ui.Start).Padding(0, 12)
 	}
 	fg := cp.muted
 	icFg := cp.muted
@@ -465,14 +453,14 @@ func cpSidebarItem(c *ui.Context, cp cpTheme, key, label, ariaLabel string, icon
 	clicked := b.Clicked()
 	b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(16, 16).TextColor(icFg).Shrink(0)
+			ui.Icon(c, icon).Size(18, 18).TextColor(icFg).Shrink(0)
 		}
 		if !collapsed {
 			fw := 500
 			if active {
 				fw = 620
 			}
-			ui.Text(c, label).FontSize(13).FontWeight(fw).TextColor(fg).Grow(1).MaxLines(1)
+			ui.Text(c, label).FontSize(14).FontWeight(fw).TextColor(fg).Grow(1).MaxLines(1)
 			if badge > 0 {
 				t := cp.toneFor(badgeTone)
 				if badgeTone == "danger" {
@@ -573,7 +561,7 @@ func cpActionRowButton(c *ui.Context, cp cpTheme, key, label string, body func()
 }
 
 // cpProjectCard draws a crisp CollabPanel ProjectList card with initial emblem, status pill, and enter action.
-func cpProjectCard(c *ui.Context, cp cpTheme, key, name string, archived bool, onEnter func()) {
+func cpProjectCard(c *ui.Context, cp cpTheme, key, name string, archived bool, done, total int, loaded bool, onEnter func()) {
 	emblemBg := cp.brandSoft
 	emblemBd := cp.brandBorder
 	emblemFg := cp.brand
@@ -601,7 +589,11 @@ func cpProjectCard(c *ui.Context, cp cpTheme, key, name string, archived bool, o
 				if archived {
 					cpTagPill(c, cp, "locked", "已归档 · 只读")
 				} else {
-					ui.Text(c, "进入项目工作空间").FontSize(12).TextColor(cp.muted)
+					if loaded {
+						cpProgressBar(c, cp, done, total, 100)
+						ui.Text(c, fmt.Sprintf("%.0f%%", 100*float64(done)/float64(max(1, total)))).FontSize(13).FontWeight(600).TextColor(cp.ink)
+						ui.Text(c, fmt.Sprintf("%d / %d 完成", done, total)).FontSize(12).TextColor(cp.muted)
+					}
 				}
 			})
 		})

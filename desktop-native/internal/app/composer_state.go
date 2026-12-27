@@ -1160,6 +1160,7 @@ func (a *App) cmpPayload(key string, parts []api.Part, meta map[string]any) map[
 	if v := a.cmpFastSet(key); v != nil {
 		payload["fastMode"] = *v
 	}
+	a.panelAgentHint(key, payload)
 	a.ux34Restrict(key, payload) // ux34_side_agent.go: a side question reads
 	return payload
 }

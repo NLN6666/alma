@@ -19,6 +19,9 @@ func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 	if root == nil || chat == nil || chat.WorkspaceID == nil {
 		return
 	}
+	if s.grant != nil && s.grant.thread == chat.ID && sButton(c.Key("collab-grant-stop"), p, btnGhost, "停止 Agent 访问", false).Clicked() {
+		s.grant = nil
+	}
 	if !sButton(c.Key("collab-back"), p, btnGhost, "返回关联任务或项目", false).Clicked() {
 		return
 	}
@@ -411,6 +414,7 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 
 			// Linked conversations card
 			cpCard(c, cp, "links-chats", cp.cardPad(), func() {
+				f.access.view(c, cp, i.Archived, f.busy)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Text(c, "关联任务对话").FontSize(15.5).FontWeight(640).TextColor(cp.ink)

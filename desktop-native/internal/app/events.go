@@ -709,6 +709,8 @@ func (a *App) sendTurn(threadID, text, model string, reference bool, experience 
 		if experience != "" {
 			payload["ephemeralContext"] = experience
 		}
+	} else {
+		a.panelAgentHint(threadID, payload)
 	}
 	if ts.data != nil && ts.data.ReasoningEffort != "" {
 		payload["reasoningEffort"] = ts.data.ReasoningEffort

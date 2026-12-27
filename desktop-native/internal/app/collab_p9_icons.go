@@ -2,6 +2,9 @@ package app
 
 // Lucide icons (ISC) matching CollabPanel's standalone React UI (lucide-react).
 var (
+	cpIcNext           = lucide(`<path d="m9 6 6 6-6 6"/>`)
+	cpIcEye            = lucide(`<path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>`)
+	cpIcEyeOff         = lucide(`<path d="M2 12Q12-3 22 12Q12 27 2 12Z M3 3L21 21"/>`)
 	cpIcNetwork        = lucide(`<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>`)
 	cpIcHouse          = lucide(`<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`)
 	cpIcFolder         = lucide(`<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>`)

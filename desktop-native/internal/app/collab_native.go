@@ -64,23 +64,26 @@ type nativeCollabState struct {
 	switching bool
 	wasShown  bool
 
-	panelInput   string
-	giteaInput   string
-	userName     string
-	password     string
-	curPassword  string
-	newPassword  string
-	confirmPass  string
-	linkPassword string
+	panelInput     string
+	giteaInput     string
+	userName       string
+	password       string
+	revealPassword bool
+	curPassword    string
+	newPassword    string
+	confirmPass    string
+	linkPassword   string
 
 	status  string
 	errText string
 
-	providers   collab.AuthProviders
-	session     *collab.SessionState
-	projects    []collab.ProjectSummary
-	projectsAt  time.Time
-	projectsErr string
+	providers    collab.AuthProviders
+	session      *collab.SessionState
+	projects     []collab.ProjectSummary
+	progress     map[string]collab.ProjectProgress
+	stopProgress context.CancelFunc
+	projectsAt   time.Time
+	projectsErr  string
 
 	giteaCLI      api.CodePage
 	giteaCLICheck bool
@@ -139,6 +142,7 @@ func (n *nativeCollabState) stopPending() {
 }
 
 func (n *nativeCollabState) clearPasswords() {
+	n.revealPassword = false
 	n.password = ""
 	n.curPassword = ""
 	n.newPassword = ""
@@ -147,6 +151,7 @@ func (n *nativeCollabState) clearPasswords() {
 }
 
 func (s *collabState) dropSession(logoutServer bool) {
+	s.grant = nil
 	s.stopAvatar()
 	n := &s.native
 	n.stopOAuth()
@@ -155,6 +160,11 @@ func (s *collabState) dropSession(logoutServer bool) {
 	n.ws.resetAll()
 	n.switching = false
 	n.projects = nil
+	n.progress = nil
+	if n.stopProgress != nil {
+		n.stopProgress()
+		n.stopProgress = nil
+	}
 	n.projectsAt = time.Time{}
 	n.projectsErr = ""
 	n.clearPasswords()
@@ -259,7 +269,7 @@ func (a *App) collabNativeConnect() {
 			}
 			n.connected = true
 			n.providers = providers
-			n.status = "已连接实例（未创建 WebView），请登录。"
+			n.status = ""
 			n.errText = ""
 			if gitea != "" {
 				a.collabNativeCheckGiteaCLI()
@@ -644,6 +654,45 @@ func (a *App) collabNativeFetchProjects() {
 				return
 			}
 			n.projects = rows
+			if n.stopProgress != nil {
+				n.stopProgress()
+			}
+			progressCtx, stop := context.WithCancel(a.collabNativeCtx())
+			n.stopProgress = stop
+			n.progress = make(map[string]collab.ProjectProgress, len(rows))
+			go func() {
+				for _, row := range rows {
+					if progressCtx.Err() != nil {
+						return
+					}
+					if row.ArchivedAt != nil {
+						continue
+					}
+					ctx, cancel := context.WithTimeout(progressCtx, 8*time.Second)
+					snap, err := client.Snapshot(ctx, row.ProjectID)
+					cancel()
+					if err != nil {
+						if collab.IsUnauthorized(err) {
+							a.update(func() {
+								if n.gen == gen && progressCtx.Err() == nil {
+									a.collabNativeRevoked()
+								}
+							})
+							return
+						}
+						continue
+					}
+					if snap.ProjectID != row.ProjectID {
+						continue
+					}
+					progress := snap.Progress
+					a.update(func() {
+						if n.gen == gen && progressCtx.Err() == nil {
+							n.progress[row.ProjectID] = progress
+						}
+					})
+				}
+			}()
 			n.projectsAt = time.Now()
 			n.projectsErr = ""
 		})

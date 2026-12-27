@@ -120,30 +120,59 @@ func (a *App) collabNativePane(c *ui.Context, base *theme.Palette) {
 			return
 		}
 
-		// Studio AuthPage layout matching CollabPanel's AuthPage.tsx
+		ww, wh := c.Size()
 		ui.Scroll(c.Key("collab-native-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-			ui.Row(c).FillWidth().Justify(ui.Center).Padding(40, 28).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(940).Gap(18).Children(func() {
-					ui.Row(c).FillWidth().Gap(24).AlignItems(ui.Start).Wrap().Children(func() {
-						a.collabAuthShowcase(c, cp)
-						ui.Column(c).Width(410).Shrink(0).Gap(12).Children(func() {
-							if !n.connected {
-								a.collabNativeConnectView(c, cp, button)
-								return
-							}
-							if n.session == nil {
-								a.collabNativeLoginView(c, cp, button, false)
-								return
-							}
-							if n.session.Session.MustChangePassword {
-								a.collabNativePasswordChangeView(c, cp, button)
-								return
-							}
-						})
-					})
-					if n.connected && n.session == nil && s.gitea != "" {
-						a.collabNativeCodeIdentityCard(c, cp, button)
+			layout := ui.Row(c).FillWidth().AlignItems(ui.Start)
+			if ww <= 960 {
+				layout.Wrap()
+			}
+			layout.Children(func() {
+				left := ww * .56
+				right := ww - left
+				h := max(float32(0), wh-41)
+				pad := min(float32(72), max(float32(36), ww*.05))
+				if ww <= 960 {
+					left = ww
+					right = ww
+					h = 0
+					pad = 24
+				}
+				top, bottom, brandTop := float32(44), float32(44), float32(36)
+				if ww <= 960 {
+					top, bottom, brandTop = 72, 28, 24
+				}
+				visual := ui.Column(c.Key("login-visual")).Width(left).MinHeight(h).Padding(top, pad, bottom, pad).Justify(ui.Center).Clip()
+				visual.Draw(func(p *ui.Painter, r ui.Rect) {
+					glow := ui.Hex("#dbeafe")
+					if cp.dark {
+						glow = ui.Hex("#1e1f38")
 					}
+					stops := [2]ui.GradientStop{{Color: glow.Alpha(.65), At: 0}, {Color: glow.Alpha(0), At: 1}}
+					p.FillRadialGradient(r, ui.RadialGradient{Center: ui.Point{X: .32, Y: .14}, Radius: r.W * .62, Stops: stops[:]}, 0)
+					p.FillRadialGradient(r, ui.RadialGradient{Center: ui.Point{X: .95, Y: .82}, Radius: r.W * .5, Stops: stops[:]}, 0)
+					for x := r.X + 1; x < r.X+r.W; x += 24 {
+						for y := r.Y + 1; y < r.Y+r.H; y += 24 {
+							p.FillCircle(x, y, 1, cp.canvasDots)
+						}
+					}
+				})
+				visual.Children(func() {
+					ui.Row(c).Absolute().Top(brandTop).Left(pad).Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Size(34, 34).Radius(9).Background(cp.brandSoft).Border(1, cp.brandBorder).Justify(ui.Center).AlignItems(ui.Center).Children(func() { ui.Icon(c, cpIcNetwork).Size(18, 18).TextColor(cp.brand) })
+						ui.Text(c, "协同面板").FontSize(16).FontWeight(650).TextColor(cp.ink)
+					})
+					a.collabAuthShowcase(c, cp)
+				})
+				ui.Column(c.Key("login-form-wrap")).Width(right).MinHeight(h).Padding(40, 24).Justify(ui.Center).AlignItems(ui.Center).Background(cp.surface).Children(func() {
+					ui.Column(c).FillWidth().MaxWidth(384).Gap(24).Children(func() {
+						if !n.connected {
+							a.collabNativeConnectView(c, cp, button)
+						} else if n.session == nil {
+							a.collabNativeLoginView(c, cp, button, false)
+						} else if n.session.Session.MustChangePassword {
+							a.collabNativePasswordChangeView(c, cp, button)
+						}
+					})
 				})
 			})
 		})
@@ -151,24 +180,15 @@ func (a *App) collabNativePane(c *ui.Context, base *theme.Palette) {
 }
 
 func (a *App) collabAuthShowcase(c *ui.Context, cp cpTheme) {
-	ui.Column(c.Key("collab-auth-showcase")).Grow(1).MinWidth(320).Padding(28).Gap(22).
-		Radius(16).Background(cp.surfaceSubtle).Border(1, cp.line).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Size(34, 34).Radius(9).Background(cp.brandSoft).Border(1, cp.brandBorder).
-				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Icon(c, cpIcNetwork).Size(18, 18).TextColor(cp.brand)
-			})
-			ui.Column(c).Gap(1).Children(func() {
-				ui.Text(c, "协同面板").FontSize(15).FontWeight(650).TextColor(cp.ink)
-				ui.Text(c, "项目流程与任务协作").FontSize(11.5).TextColor(cp.muted)
-			})
-		})
+	ww, _ := c.Size()
+	compact := ww <= 960
+	ui.Column(c.Key("collab-auth-showcase")).FillWidth().MaxWidth(560).Gap(28).Children(func() {
 		ui.Column(c).Gap(8).Children(func() {
-			ui.Text(c, "让课程工程协作井然有序。").FontSize(24).FontWeight(700).TextColor(cp.ink).Wrap()
-			ui.Text(c, "在同一工作空间编排任务依赖、关联 Gitea 交付并推进教师评审。").FontSize(13.5).TextColor(cp.muted).Wrap()
+			ui.Text(c, "让课程工程协作井然有序。").FontSize(36).FontWeight(700).TextColor(cp.ink).Wrap()
+			ui.Text(c, "在同一工作空间编排任务依赖、关联 Gitea 交付并推进教师评审。").MaxWidth(350).FontSize(14).TextColor(cp.muted).Wrap()
 		})
 		// Mini workflow preview card
-		ui.Column(c).Padding(16).Gap(12).Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
+		ui.Column(c).Padding(18, 20).Gap(14).Radius(16).Background(cp.surface).Border(1, cp.line).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Grow(1).Children(func() {
 					ui.Icon(c, cpIcNetwork).Size(14, 14).TextColor(cp.brand)
@@ -176,7 +196,14 @@ func (a *App) collabAuthShowcase(c *ui.Context, cp cpTheme) {
 				})
 				ui.Text(c, "依赖门控 · 实时同步").FontSize(11.5).TextColor(cp.muted)
 			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+			cpDivider(c, cp)
+			var flow ui.Element
+			if compact {
+				flow = ui.Column(c)
+			} else {
+				flow = ui.Row(c).AlignItems(ui.Center)
+			}
+			flow.FillWidth().Gap(8).Children(func() {
 				previewNode := func(tone, pill, title, sub string, active bool) {
 					bc := cp.line
 					bg := cp.surfaceSubtle
@@ -184,18 +211,30 @@ func (a *App) collabAuthShowcase(c *ui.Context, cp cpTheme) {
 						bc = cp.brandBorder
 						bg = cp.surfaceRaised
 					}
-					ui.Column(c).Grow(1).MinWidth(110).Padding(10).Gap(6).Radius(10).Background(bg).Border(1, bc).Children(func() {
+					card := ui.Column(c).MinWidth(0).Padding(11, 12).Gap(6).Radius(10).Background(bg).Border(1, bc).AlignItems(ui.Start)
+					if compact {
+						card.FillWidth()
+					} else {
+						card.Grow(1)
+					}
+					card.Children(func() {
 						cpStatusPill(c, cp, tone, pill)
 						ui.Text(c, title).FontSize(12.5).FontWeight(600).TextColor(cp.ink).MaxLines(1)
 						ui.Text(c, sub).FontSize(11).TextColor(cp.muted).MaxLines(1)
 					})
 				}
 				previewNode("done", "有效完成", "需求与架构确认", "前置条件已满足", false)
+				if !compact {
+					ui.Icon(c, cpIcNext).Size(14, 14).TextColor(cp.lineStrong)
+				}
 				previewNode("inprogress", "进行中", "核心功能交付", "PR 与附件已关联", true)
+				if !compact {
+					ui.Icon(c, cpIcNext).Size(14, 14).TextColor(cp.lineStrong)
+				}
 				previewNode("inreview", "待审核", "教师评审解锁", "通过后推进下游", false)
 			})
 		})
-		ui.Text(c, "原生桌面连接：仅使用本窗口受控会话，不创建 WebView，不读取浏览器 Cookie。").FontSize(12).TextColor(cp.muted).Wrap()
+
 	})
 }
 
@@ -209,7 +248,7 @@ func (a *App) collabNativeConnectView(c *ui.Context, cp cpTheme, button func(str
 			ui.Icon(c, cpIcNetwork).Size(19, 19).TextColor(cp.brand)
 		})
 		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, "连接协作实例").FontSize(19).FontWeight(650).TextColor(cp.ink)
+			ui.Text(c, "连接协作实例").FontSize(24).FontWeight(680).TextColor(cp.ink)
 			ui.Text(c, "输入学校或课程提供的 CollabPanel HTTPS 地址。").FontSize(12.5).TextColor(cp.muted).Wrap()
 		})
 		ui.Column(c).Gap(6).Children(func() {
@@ -236,29 +275,41 @@ func (a *App) collabNativeLoginView(c *ui.Context, cp cpTheme, button func(strin
 		title = "切换协作账号"
 		sub = "新账号登录成功前将保留当前会话。"
 	}
-	ui.Column(c.Key("collab-login-card")).FillWidth().Padding(26).Gap(14).
-		Radius(16).Background(cp.surface).Border(1, cp.line).Children(func() {
+	ui.Column(c.Key("collab-login-card")).FillWidth().Gap(18).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Row(c).Size(38, 38).Radius(10).Background(cp.brandSoft).Border(1, cp.brandBorder).
 				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Icon(c, cpIcLock).Size(18, 18).TextColor(cp.brand)
 			})
-			cpMonoChip(c, cp, cpURLHost(s.panel))
+
 		})
 		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(19).FontWeight(650).TextColor(cp.ink)
+			ui.Text(c, title).FontSize(24).FontWeight(680).TextColor(cp.ink)
 			ui.Text(c, sub).FontSize(12.5).TextColor(cp.muted).Wrap()
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "账户").FontSize(12.5).FontWeight(550).TextColor(cp.ink)
-			artGInput(c.Key("collab-user"), p, &n.userName, "请输入学号或教工账号", 36).FillWidth()
+			artGInput(c.Key("collab-user"), p, &n.userName, "请输入学号或教工账号", 42).FillWidth()
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "密码").FontSize(12.5).FontWeight(550).TextColor(cp.ink)
-			g5Input(c.Key("collab-pass"), p, &n.password, "请输入登录密码").Password().Height(36).FillWidth()
+			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+				pass := g5Input(c.Key("collab-pass"), p, &n.password, "请输入登录密码")
+				if !n.revealPassword {
+					pass.Password()
+				}
+				pass.Height(42).Grow(1)
+				icon, label := cpIcEye, "显示密码"
+				if n.revealPassword {
+					icon, label = cpIcEyeOff, "隐藏密码"
+				}
+				if mgBtn(c.Key("login-reveal"), p, btnOpt{V: btnGhost, IconOnly: true, Icon: icon, Label: label, Disabled: n.busy}).Size(32, 32).Clicked() {
+					n.revealPassword = !n.revealPassword
+				}
+			})
 		})
 		ui.Column(c).Gap(8).FillWidth().Children(func() {
-			if mgBtn(c.Key("collab-login-btn"), p, btnOpt{V: btnPrimary, Label: "密码登录", Icon: cpIcArrowRight, Disabled: n.busy || n.oauth != nil}).FillWidth().Clicked() {
+			if mgBtn(c.Key("collab-login-btn"), p, btnOpt{V: btnPrimary, Label: "登录", AriaLabel: "密码登录", Icon: cpIcArrowRight, Disabled: n.busy || n.oauth != nil}).FillWidth().Height(40).Clicked() {
 				a.collabNativeLoginPassword()
 			}
 			if n.providers.Gitea && n.oauth == nil {
@@ -290,27 +341,26 @@ func (n *nativeCollabState) cancelSwitch() {
 func (a *App) collabNativePasswordChangeView(c *ui.Context, cp cpTheme, button func(string, string, btnVariant, bool) bool) {
 	n := &a.collab.native
 	p := cp.pal
-	ui.Column(c.Key("collab-pw-card")).FillWidth().Padding(26).Gap(14).
-		Radius(16).Background(cp.surface).Border(1, cp.line).Children(func() {
+	ui.Column(c.Key("collab-pw-card")).FillWidth().Gap(18).Children(func() {
 		ui.Row(c).Size(38, 38).Radius(10).Background(cp.inReview.bg).Border(1, cp.inReview.border).
 			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, cpIcKeyRound).Size(18, 18).TextColor(cp.inReview.dot)
 		})
 		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, "修改初始密码").FontSize(19).FontWeight(650).TextColor(cp.ink)
-			ui.Text(c, "设置 12–256 位新密码后需重新登录。").FontSize(12.5).TextColor(cp.muted).Wrap()
+			ui.Text(c, "修改初始密码").FontSize(24).FontWeight(680).TextColor(cp.ink)
+			ui.Text(c, "设置不少于 12 个字符的新密码，修改完成后需重新登录。").FontSize(12.5).TextColor(cp.muted).Wrap()
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "当前密码").FontSize(12.5).FontWeight(550).TextColor(cp.ink)
-			g5Input(c.Key("collab-pw-cur"), p, &n.curPassword, "请输入当前使用的密码").Password().Height(36).FillWidth()
+			g5Input(c.Key("collab-pw-cur"), p, &n.curPassword, "请输入当前使用的密码").Password().Height(42).FillWidth()
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "新密码").FontSize(12.5).FontWeight(550).TextColor(cp.ink)
-			g5Input(c.Key("collab-pw-new"), p, &n.newPassword, "至少 12 个字符").Password().Height(36).FillWidth()
+			g5Input(c.Key("collab-pw-new"), p, &n.newPassword, "至少 12 个字符").Password().Height(42).FillWidth()
 		})
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, "确认新密码").FontSize(12.5).FontWeight(550).TextColor(cp.ink)
-			g5Input(c.Key("collab-pw-confirm"), p, &n.confirmPass, "再次输入新密码").Password().Height(36).FillWidth()
+			g5Input(c.Key("collab-pw-confirm"), p, &n.confirmPass, "再次输入新密码").Password().Height(42).FillWidth()
 		})
 		ui.Column(c).Gap(8).FillWidth().Children(func() {
 			if mgBtn(c.Key("collab-pw-submit"), p, btnOpt{V: btnPrimary, Label: "更新密码并重新登录", Disabled: n.busy}).FillWidth().Clicked() {

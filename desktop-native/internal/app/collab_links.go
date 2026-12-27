@@ -33,6 +33,7 @@ type linkSession struct {
 	returnScrollY float32
 }
 type linkFlow struct {
+	access                                                         panelAccess
 	learning                                                       *learningRoom
 	swarm                                                          *swarmRoom
 	githubHost, githubRepo                                         string
@@ -359,7 +360,7 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 		return
 	}
 	if f.action == "open" && book.Chats[f.chat] == (localChat{t.Root, t.Workspace, i.Task, linkDigest(t.Path)}) {
-		a.enterLinkedChat(chat)
+		a.enterTaskChat(f, chat)
 	}
 }
 func (a *App) enterLinkedChat(chat *api.Thread) {
@@ -374,9 +375,10 @@ func (a *App) finishLink(f *linkFlow, b linkBook, chat *api.Thread) {
 		return
 	}
 	f.book = b
+	a.collab.grant = nil
 	f.notice = "本机关联已更新。"
 	f.confirm = ""
 	if chat != nil {
-		a.enterLinkedChat(chat)
+		a.enterTaskChat(f, chat)
 	}
 }

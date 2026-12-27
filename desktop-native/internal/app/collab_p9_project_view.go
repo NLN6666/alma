@@ -71,14 +71,18 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 	ui.Row(c.Key("proj-head")).Shrink(0).FillWidth().AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
 		ui.Column(c).Grow(1).MinWidth(220).Gap(6).Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, proj.Name).FontSize(22).FontWeight(660).TextColor(cp.ink)
+				ui.Text(c, proj.Name).FontSize(26).FontWeight(660).TextColor(cp.ink)
 				if proj.ArchivedAt != nil {
 					cpTagPill(c, cp, "locked", "已归档 · 只读")
 				}
 			})
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-				cpProgressBar(c, cp, proj.Progress.EffectiveDone, proj.Progress.ActiveTasks, 120)
-				ui.Text(c, fmt.Sprintf("可见进度：%d / %d 有效完成 · 时区：%s", proj.Progress.EffectiveDone, proj.Progress.ActiveTasks, proj.TimeZone)).FontSize(12.5).TextColor(cp.muted)
+				cpProgressBar(c, cp, proj.Progress.EffectiveDone, proj.Progress.ActiveTasks, 112)
+				edgeCount, mode := len(proj.EffectiveEdges), "当前生效依赖"
+				if proj.ConfiguredEdges != nil && !ws.canvasShowEffective {
+					edgeCount, mode = len(proj.ConfiguredEdges), "最新配置依赖"
+				}
+				ui.Text(c, fmt.Sprintf("可见进度：%d / %d 有效完成 · %d 条%s", proj.Progress.EffectiveDone, proj.Progress.ActiveTasks, edgeCount, mode)).FontSize(13.5).TextColor(cp.muted)
 			})
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
@@ -111,7 +115,7 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 	tabs := []cpSegItem{
 		{id: "overview", label: "项目概览"},
 		{id: "canvas", label: "流程画布", icon: cpIcNetwork},
-		{id: "timeline", label: "时间线", icon: cpIcCalendarRange},
+		{id: "timeline", label: "时间轴", icon: cpIcCalendarRange},
 		{id: "tasks", label: "任务列表", icon: cpIcList},
 		{id: "knowledge", label: "知识库", icon: cpIcLibrary},
 		{id: "contributions", label: "贡献统计", icon: cpIcUsers},
@@ -120,35 +124,115 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 	if proj.Capabilities.Audit.CanView {
 		tabs = append(tabs, cpSegItem{id: "audit", label: "项目审计", icon: cpIcScrollText})
 	}
-	ui.Row(c.Key("proj-tabs")).Shrink(0).FillWidth().Padding(5, 6).Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
-		cpSegTabs(c, cp, "ptab", tabs, cur.Tab, func(nextTab string) {
-			if cur.Tab != nextTab {
-				next := *cur
-				next.Tab = nextTab
-				next.ScrollY = 0
-				a.collabNavTo(next)
-			}
-		})
-	})
-
-	switch cur.Tab {
-	case "overview":
-		a.collabProjectOverview(c, p, proj, button)
-	case "timeline":
-		a.collabProjectTimeline(c, p, proj, cur, button)
-	case "tasks":
-		a.collabProjectTasks(c, p, proj, cur, button)
-	case "knowledge":
-		a.collabProjectKnowledge(c, p, proj, cur, button)
-	case "contributions":
-		a.collabProjectContributions(c, p, proj, cur, button)
-	case "canvas":
-		a.collabProjectCanvas(c, p, proj, cur, button)
-	case "settings":
-		a.collabProjectSettingsView(c, p, proj, cur, button)
-	case "audit":
-		a.collabAuditPane(c, p, proj.ProjectID, proj.Capabilities.Audit, button)
+	ww, wh := c.Size()
+	rail := float32(260)
+	if ws.sidebarCollapsed {
+		rail = 76
 	}
+	_, px, _ := cpPageSheetMetrics(cp)
+	narrow := min(1440, ww-rail)-2*px <= 920
+	ui.Row(c.Key("proj-tabs")).Shrink(0).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Wrap().Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
+		navigation := func() {
+			cpSegTabs(c, cp, "ptab", tabs, cur.Tab, func(nextTab string) {
+				if cur.Tab != nextTab && (ws.canvas.editor == nil || nextTab == "canvas" || nextTab == "tasks") {
+					next := *cur
+					next.Tab = nextTab
+					next.ScrollY = 0
+					a.collabNavTo(next)
+				}
+			})
+		}
+		if narrow {
+			ui.ScrollHorizontal(c.Key("proj-tab-strip")).FillWidth().Height(41).Children(navigation)
+		} else {
+			navigation()
+		}
+		if cur.Tab == "canvas" && ws.canvas.editor == nil {
+			cs := &ws.canvas
+			if proj.ConfiguredEdges != nil {
+				ui.Text(c, "依赖").FontSize(12.5).TextColor(cp.muted)
+				mode := "configured"
+				if ws.canvasShowEffective {
+					mode = "effective"
+				}
+				cpSegTabs(c, cp, "cv-edges", []cpSegItem{{id: "configured", label: "最新配置"}, {id: "effective", label: "当前生效"}}, mode, func(id string) { ws.canvasShowEffective = id == "effective"; cs.invalidateCache() })
+			}
+			canEdit := proj.Capabilities.CanEditGraph && proj.ArchivedAt == nil
+			if canEdit && button("cv-enter-edit", "编辑结构", btnPrimary, cs.saveBusy) {
+				cur.TaskID = ""
+				cs.editor = collab.NewGraphSession(proj)
+				cs.nodeEditMode = false
+				cs.inspectorKind = ""
+				cs.inspectorNodeID = ""
+				cs.pendingCmd = nil
+				cs.errText = ""
+				cs.notice = "已进入草稿编辑模式：拖动移动节点，右侧圆点连线，右键菜单编辑属性。"
+				cs.invalidateCache()
+			}
+			if n := a.collab.native.session; n != nil && n.Session.Capabilities.CanManageWorkflowTemplates && proj.ConfiguredEdges != nil && len(proj.Nodes) > 0 && button("cv-template", "另存为模板", btnOutline, false) {
+				tpl := collab.TemplateFromProject(proj)
+				ws.admin.tplDraft = &tpl
+				ws.admin.tplEditingID = collab.NewUUID()
+				ws.admin.tplEditingVer = 0
+				a.collabNavTo(collabNavEntry{Kind: routeTemplates})
+			}
+		}
+
+	})
+	var node *collab.ProjectTaskView
+	if cur.TaskID != "" && cur.Tab != "settings" && ws.canvas.editor == nil {
+		for j := range proj.Nodes {
+			if proj.Nodes[j].ID == cur.TaskID {
+				node = &proj.Nodes[j]
+				break
+			}
+		}
+		if node == nil {
+			cpBanner(c, cp, "tk-missing", "danger", "", "任务不存在或没有访问权限。", nil)
+			cur.TaskID = ""
+		}
+	}
+	height := max(float32(440), min(float32(740), (wh-40)*.64))
+	content := func() {
+		switch cur.Tab {
+		case "overview":
+			a.collabProjectOverview(c, p, proj, button)
+		case "timeline":
+			a.collabProjectTimeline(c, p, proj, cur, button)
+		case "tasks":
+			a.collabProjectTasks(c, p, proj, cur, button)
+		case "knowledge":
+			a.collabProjectKnowledge(c, p, proj, cur, button)
+		case "contributions":
+			a.collabProjectContributions(c, p, proj, cur, button)
+		case "canvas":
+			ui.Column(c.Key("project-stage")).FillWidth().Height(height).Gap(12).Children(func() { a.collabProjectCanvas(c, p, proj, cur, button) })
+		case "settings":
+			a.collabProjectSettingsView(c, p, proj, cur, button)
+		case "audit":
+			a.collabAuditPane(c, p, proj.ProjectID, proj.Capabilities.Audit, button)
+		}
+	}
+	if node == nil {
+		content()
+		return
+	}
+	if narrow {
+		content()
+		a.collabTaskDrawer(c, p, proj, cur, node, 0, button)
+		return
+	}
+	ui.Row(c.Key("project-body")).FillWidth().Gap(18).AlignItems(ui.Start).Children(func() {
+		ui.Column(c.Key("project-main")).Grow(1).MinWidth(0).Gap(12).Children(content)
+		if cur.Tab != "canvas" {
+			height = max(440, wh-72)
+		}
+		if ws.drawerNode != node.ID {
+			ws.drawerNode = node.ID
+			ws.drawerScroll = ui.ScrollState{}
+		}
+		a.collabTaskDrawer(c, p, proj, cur, node, height, button)
+	})
 }
 
 func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection, button func(string, string, btnVariant, bool) bool) {
@@ -156,6 +240,153 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 	now := time.Now()
 	active := activeNodes(proj.Nodes)
 
+	// 4. Project description.
+	canEditDesc := proj.Capabilities.CanEditDescription != nil && *proj.Capabilities.CanEditDescription
+	ui.Column(c.Key("ov-desc")).Padding(22, 26).Gap(14).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(4).Children(func() {
+				ui.Text(c, "项目说明").FontSize(18).FontWeight(650).TextColor(p.Foreground)
+				ui.Text(c, "项目成员都能看到这份说明；@ 提到的成员会收到一条通知。").FontSize(13).TextColor(p.MutedForeground).Wrap()
+			})
+			if canEditDesc && ws.desc != nil && !ws.descEditing && button("desc-edit", "编辑说明", btnOutline, ws.descBusy) {
+				ws.descEditing = true
+				ws.descDraft = ws.desc.Text
+				ws.descCommitReadme = ws.desc.Readme != nil
+				ws.descConflict = nil
+				ws.descNotice = ""
+			}
+		})
+		if ws.descErr != "" {
+			ui.Text(c, ws.descErr).TextColor(p.Destructive)
+		}
+		if ws.descNotice != "" {
+			ui.Text(c, ws.descNotice).TextColor(p.MutedForeground)
+		}
+		switch {
+		case ws.desc == nil:
+			ui.Text(c, "正在读取项目说明…").TextColor(p.MutedForeground)
+		case ws.descEditing:
+			g3Textarea(c.Key("desc-ta"), p, &ws.descDraft, "介绍项目的目标、分工和约定", 6).FillWidth()
+			if ws.desc.Readme != nil {
+				lbl := "不同步 README.md"
+				if ws.descCommitReadme {
+					lbl = "同时提交到 Gitea README.md：" + ws.desc.Readme.Repository
+				}
+				if button("desc-readme-tog", lbl, btnGhost, false) {
+					ws.descCommitReadme = !ws.descCommitReadme
+				}
+			}
+			if ws.descConflict != nil {
+				ui.Column(c.Key("desc-conflict")).Padding(8).Gap(6).Border(1, p.Destructive).Children(func() {
+					ui.Text(c, "仓库中的 README.md 已被修改，尚未覆盖。").TextColor(p.Destructive)
+					if ws.descConflict.Text != nil {
+						ui.Text(c, *ws.descConflict.Text).TextColor(p.MutedForeground).Wrap()
+						if button("desc-adopt", "采用 Gitea 版本", btnOutline, ws.descBusy) {
+							ws.descDraft = strings.TrimSpace(*ws.descConflict.Text)
+							ws.descConflict = nil
+						}
+					}
+					if button("desc-overwrite", "仍然覆盖", btnOutline, ws.descBusy) {
+						a.collabSaveDescription(proj.ProjectID, ws.descConflict)
+					}
+				})
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				if button("desc-save", "保存说明", btnPrimary, ws.descBusy) {
+					a.collabSaveDescription(proj.ProjectID, nil)
+				}
+				if button("desc-cancel", "取消", btnGhost, ws.descBusy) {
+					ws.descEditing = false
+					ws.descConflict = nil
+				}
+			})
+		default:
+			if ws.desc.Text == "" {
+				ui.Text(c, "还没有项目说明。").TextColor(p.MutedForeground)
+			} else {
+				ui.Text(c, ws.desc.Text).TextColor(p.Foreground).Wrap()
+				a.collabGiteaReferencesSection(c, p, "ov-desc-refs", proj.ProjectID, "", "", ws.desc.Text, ws.desc.GiteaReferences, button)
+			}
+			for _, att := range ws.desc.Attachments {
+				aRow := att
+				if button("datt-"+aRow.FileID, fmt.Sprintf("下载附件：%s（%d B）", aRow.Name, aRow.Size), btnGhost, false) {
+					a.collabDownloadAttachment(proj.ProjectID, aRow)
+				}
+			}
+		}
+	})
+
+	// 5. Project announcements.
+	canPubAnn := proj.Capabilities.CanPublishAnnouncements != nil && *proj.Capabilities.CanPublishAnnouncements
+	ui.Column(c.Key("ov-ann")).Padding(22, 26).Gap(14).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "项目公告").FontWeight(600).TextColor(p.Foreground).Grow(1)
+			if canPubAnn && button("pann-new", "发布新公告", btnOutline, ws.projAnnBusy) {
+				ws.projAnnComposing = !ws.projAnnComposing
+			}
+		})
+		if ws.projAnnErr != "" {
+			ui.Text(c, ws.projAnnErr).TextColor(p.Destructive)
+		}
+		if ws.projAnnComposing && canPubAnn {
+			artGInput(c.Key("pann-title"), p, &ws.projAnnTitle, "公告标题", 32).FillWidth()
+			g3Textarea(c.Key("pann-body"), p, &ws.projAnnBody, "公告内容", 4).FillWidth()
+			if button("pann-send", "确认发布", btnPrimary, ws.projAnnBusy) {
+				a.collabPublishProjectAnnouncement(proj.ProjectID)
+			}
+		}
+		if ws.projAnn == nil {
+			ui.Text(c, "正在读取项目公告…").TextColor(p.MutedForeground)
+			return
+		}
+		items := ws.projAnn.Items
+		if len(items) == 0 {
+			ui.Text(c, "还没有公告。").TextColor(p.MutedForeground)
+			return
+		}
+		limit := 5
+		if ws.projAnnAll || len(items) < limit {
+			limit = len(items)
+		}
+		for i := 0; i < limit; i++ {
+			ann := items[i]
+			author := "已离开的成员"
+			if ann.AuthorName != nil && *ann.AuthorName != "" {
+				author = *ann.AuthorName
+			}
+			ui.Column(c.Key("pa-"+ann.ID)).Padding(10).Gap(4).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, ann.Title).FontWeight(500).TextColor(p.Foreground).Grow(1)
+					if ann.CanWithdraw {
+						if ws.projAnnWithdrawID == ann.ID {
+							if button("pawd-ok-"+ann.ID, "确认撤回", btnOutline, ws.projAnnBusy) {
+								a.collabWithdrawProjectAnnouncement(proj.ProjectID, ann.ID)
+							}
+							if button("pawd-no-"+ann.ID, "取消", btnGhost, false) {
+								ws.projAnnWithdrawID = ""
+							}
+						} else if button("pawd-"+ann.ID, "撤回", btnGhost, ws.projAnnBusy) {
+							ws.projAnnWithdrawID = ann.ID
+						}
+					}
+				})
+				ui.Text(c, author+" · "+ann.CreatedAt).TextColor(p.MutedForeground)
+				ui.Text(c, ann.Body).TextColor(p.Foreground).Wrap()
+				if ws.projAnn != nil {
+					a.collabGiteaReferencesSection(c, p, "pa-refs-"+ann.ID, proj.ProjectID, "", "", ann.Body, ws.projAnn.GiteaReferences, button)
+				}
+			})
+		}
+		if len(items) > 5 {
+			lbl := fmt.Sprintf("查看全部 %d 条", len(items))
+			if ws.projAnnAll {
+				lbl = "收起"
+			}
+			if button("pann-all", lbl, btnGhost, false) {
+				ws.projAnnAll = !ws.projAnnAll
+			}
+		}
+	})
 	// 1. Task progress distribution.
 	var done, review, progress, ready, locked, stale, overdue int
 	for _, n := range active {
@@ -234,156 +465,19 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 		if len(rows) == 0 {
 			ui.Text(c, "还没有任务开工，也没有任务设置截止时间。").TextColor(p.MutedForeground)
 		} else {
+			panelTrend(c, a.collabTheme(p), rows, len(active))
+			if button("ov-data", "查看数据表（"+strconv.Itoa(len(rows))+" 天）", btnGhost, false) {
+				ws.trendTable = !ws.trendTable
+			}
+			if !ws.trendTable {
+				return
+			}
 			for _, r := range rows {
 				ui.Text(c, fmt.Sprintf("%s · 计划 %d · 已开工 %d · 已完成 %d", r.day, r.planned, r.started, r.done)).TextColor(p.MutedForeground)
 			}
 		}
 	})
 
-	// 4. Project description.
-	canEditDesc := proj.Capabilities.CanEditDescription != nil && *proj.Capabilities.CanEditDescription
-	ui.Column(c.Key("ov-desc")).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "项目说明").FontWeight(600).TextColor(p.Foreground).Grow(1)
-			if canEditDesc && ws.desc != nil && !ws.descEditing && button("desc-edit", "编辑说明", btnOutline, ws.descBusy) {
-				ws.descEditing = true
-				ws.descDraft = ws.desc.Text
-				ws.descCommitReadme = ws.desc.Readme != nil
-				ws.descConflict = nil
-				ws.descNotice = ""
-			}
-		})
-		if ws.descErr != "" {
-			ui.Text(c, ws.descErr).TextColor(p.Destructive)
-		}
-		if ws.descNotice != "" {
-			ui.Text(c, ws.descNotice).TextColor(p.MutedForeground)
-		}
-		switch {
-		case ws.desc == nil:
-			ui.Text(c, "正在读取项目说明…").TextColor(p.MutedForeground)
-		case ws.descEditing:
-			g3Textarea(c.Key("desc-ta"), p, &ws.descDraft, "介绍项目的目标、分工和约定", 6).FillWidth()
-			if ws.desc.Readme != nil {
-				lbl := "不同步 README.md"
-				if ws.descCommitReadme {
-					lbl = "同时提交到 Gitea README.md：" + ws.desc.Readme.Repository
-				}
-				if button("desc-readme-tog", lbl, btnGhost, false) {
-					ws.descCommitReadme = !ws.descCommitReadme
-				}
-			}
-			if ws.descConflict != nil {
-				ui.Column(c.Key("desc-conflict")).Padding(8).Gap(6).Border(1, p.Destructive).Children(func() {
-					ui.Text(c, "仓库中的 README.md 已被修改，尚未覆盖。").TextColor(p.Destructive)
-					if ws.descConflict.Text != nil {
-						ui.Text(c, *ws.descConflict.Text).TextColor(p.MutedForeground).Wrap()
-						if button("desc-adopt", "采用 Gitea 版本", btnOutline, ws.descBusy) {
-							ws.descDraft = strings.TrimSpace(*ws.descConflict.Text)
-							ws.descConflict = nil
-						}
-					}
-					if button("desc-overwrite", "仍然覆盖", btnOutline, ws.descBusy) {
-						a.collabSaveDescription(proj.ProjectID, ws.descConflict)
-					}
-				})
-			}
-			ui.Row(c).Gap(8).Children(func() {
-				if button("desc-save", "保存说明", btnPrimary, ws.descBusy) {
-					a.collabSaveDescription(proj.ProjectID, nil)
-				}
-				if button("desc-cancel", "取消", btnGhost, ws.descBusy) {
-					ws.descEditing = false
-					ws.descConflict = nil
-				}
-			})
-		default:
-			if ws.desc.Text == "" {
-				ui.Text(c, "还没有项目说明。").TextColor(p.MutedForeground)
-			} else {
-				ui.Text(c, ws.desc.Text).TextColor(p.Foreground).Wrap()
-				a.collabGiteaReferencesSection(c, p, "ov-desc-refs", proj.ProjectID, "", "", ws.desc.Text, ws.desc.GiteaReferences, button)
-			}
-			for _, att := range ws.desc.Attachments {
-				aRow := att
-				if button("datt-"+aRow.FileID, fmt.Sprintf("下载附件：%s（%d B）", aRow.Name, aRow.Size), btnGhost, false) {
-					a.collabDownloadAttachment(proj.ProjectID, aRow)
-				}
-			}
-		}
-	})
-
-	// 5. Project announcements.
-	canPubAnn := proj.Capabilities.CanPublishAnnouncements != nil && *proj.Capabilities.CanPublishAnnouncements
-	ui.Column(c.Key("ov-ann")).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "项目公告").FontWeight(600).TextColor(p.Foreground).Grow(1)
-			if canPubAnn && button("pann-new", "发布新公告", btnOutline, ws.projAnnBusy) {
-				ws.projAnnComposing = !ws.projAnnComposing
-			}
-		})
-		if ws.projAnnErr != "" {
-			ui.Text(c, ws.projAnnErr).TextColor(p.Destructive)
-		}
-		if ws.projAnnComposing && canPubAnn {
-			artGInput(c.Key("pann-title"), p, &ws.projAnnTitle, "公告标题", 32).FillWidth()
-			g3Textarea(c.Key("pann-body"), p, &ws.projAnnBody, "公告内容", 4).FillWidth()
-			if button("pann-send", "确认发布", btnPrimary, ws.projAnnBusy) {
-				a.collabPublishProjectAnnouncement(proj.ProjectID)
-			}
-		}
-		if ws.projAnn == nil {
-			ui.Text(c, "正在读取项目公告…").TextColor(p.MutedForeground)
-			return
-		}
-		items := ws.projAnn.Items
-		if len(items) == 0 {
-			ui.Text(c, "还没有公告。").TextColor(p.MutedForeground)
-			return
-		}
-		limit := 5
-		if ws.projAnnAll || len(items) < limit {
-			limit = len(items)
-		}
-		for i := 0; i < limit; i++ {
-			ann := items[i]
-			author := "已离开的成员"
-			if ann.AuthorName != nil && *ann.AuthorName != "" {
-				author = *ann.AuthorName
-			}
-			ui.Column(c.Key("pa-"+ann.ID)).Padding(10).Gap(4).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, ann.Title).FontWeight(500).TextColor(p.Foreground).Grow(1)
-					if ann.CanWithdraw {
-						if ws.projAnnWithdrawID == ann.ID {
-							if button("pawd-ok-"+ann.ID, "确认撤回", btnOutline, ws.projAnnBusy) {
-								a.collabWithdrawProjectAnnouncement(proj.ProjectID, ann.ID)
-							}
-							if button("pawd-no-"+ann.ID, "取消", btnGhost, false) {
-								ws.projAnnWithdrawID = ""
-							}
-						} else if button("pawd-"+ann.ID, "撤回", btnGhost, ws.projAnnBusy) {
-							ws.projAnnWithdrawID = ann.ID
-						}
-					}
-				})
-				ui.Text(c, author+" · "+ann.CreatedAt).TextColor(p.MutedForeground)
-				ui.Text(c, ann.Body).TextColor(p.Foreground).Wrap()
-				if ws.projAnn != nil {
-					a.collabGiteaReferencesSection(c, p, "pa-refs-"+ann.ID, proj.ProjectID, "", "", ann.Body, ws.projAnn.GiteaReferences, button)
-				}
-			})
-		}
-		if len(items) > 5 {
-			lbl := fmt.Sprintf("查看全部 %d 条", len(items))
-			if ws.projAnnAll {
-				lbl = "收起"
-			}
-			if button("pann-all", lbl, btnGhost, false) {
-				ws.projAnnAll = !ws.projAnnAll
-			}
-		}
-	})
 }
 
 func (a *App) collabProjectTimeline(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection, cur *collabNavEntry, button func(string, string, btnVariant, bool) bool) {
@@ -391,15 +485,20 @@ func (a *App) collabProjectTimeline(c *ui.Context, p *theme.Palette, proj *colla
 	ordered := collabOrderTasks(activeNodes(proj.Nodes), proj.EffectiveEdges)
 	now := time.Now()
 	ui.Column(c.Key("tl-card")).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Text(c, "时间线（按依赖顺序 · "+proj.TimeZone+"）").FontWeight(600).TextColor(p.Foreground)
+		ui.Text(c, "时间轴（按依赖顺序 · "+proj.TimeZone+"）").FontWeight(600).TextColor(p.Foreground)
 		if ws.timelineNotice != "" {
 			ui.Text(c, ws.timelineNotice).TextColor(p.MutedForeground)
 		}
-		if len(ordered) == 0 {
-			ui.Text(c, "暂无活动任务。").TextColor(p.MutedForeground)
+		axis := newPanelTimeline(ordered, now, proj.TimeZone)
+		if !axis.scheduled {
+			ui.Text(c, "还没有任务设置计划开始、开放时间或截止时间。在任务详情里设置后，这里会按依赖顺序排出整个项目的节奏。").Wrap().TextColor(p.MutedForeground)
 			return
 		}
-		canShift := proj.Capabilities.CanSetInitialDue && proj.ArchivedAt == nil
+		canShift := proj.Capabilities.CanSetInitialDue && proj.ArchivedAt == nil && ws.syncState.Phase == collab.SyncLive
+		axis.header(c, a.collabTheme(p))
+		if canShift {
+			ui.Text(c, "拖动计划条按整天改期：拖整条会一起移动计划开始和截止，拖右边缘只改截止。松手后确认才会保存。").FontSize(13).TextColor(p.MutedForeground).Wrap()
+		}
 		for _, t := range ordered {
 			task := t
 			prefix := ""
@@ -407,13 +506,13 @@ func (a *App) collabProjectTimeline(c *ui.Context, p *theme.Palette, proj *colla
 				prefix = "◆ "
 			}
 			span := "未排期"
-			if task.PlannedStartAt != nil || task.DueAt != nil {
+			if planStart(task) != nil || task.DueAt != nil {
 				ps, pd := "—", "—"
-				if task.PlannedStartAt != nil {
-					ps = *task.PlannedStartAt
+				if planStart(task) != nil {
+					ps = panelTime(planStart(task), proj.TimeZone)
 				}
 				if task.DueAt != nil {
-					pd = *task.DueAt
+					pd = panelTime(task.DueAt, proj.TimeZone)
 				}
 				span = fmt.Sprintf("计划 %s → %s", ps, pd)
 			}
@@ -421,32 +520,51 @@ func (a *App) collabProjectTimeline(c *ui.Context, p *theme.Palette, proj *colla
 			if collabTaskOverdue(task, now) {
 				overdue = " · 已逾期"
 			}
-			ui.Row(c.Key("tl-"+task.ID)).Padding(8).Gap(8).Radius(swCardRadius).Border(1, p.Border).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, prefix+task.Title+" · "+collabTaskStateText(task)+overdue).FontWeight(500).TextColor(p.Foreground)
-					ui.Text(c, span).TextColor(p.MutedForeground)
+			editable := canShift && task.DueAt != nil && (task.State != "Done" || task.CompletionStale)
+			ui.Column(c.Key("tl-" + task.ID)).FillWidth().Gap(3).Children(func() {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					if button("tl-open-"+task.ID, prefix+task.Title+" · "+collabTaskStateText(task)+overdue, btnGhost, false) {
+						next := *cur
+						next.TaskID = task.ID
+						a.collabNavTo(next)
+					}
+					ui.Text(c, span).FontSize(12).TextColor(p.MutedForeground).Grow(1).Wrap()
+					if editable && button("tl-shift-"+task.ID, "改期", btnOutline, ws.timelineBusy) {
+						ws.timelineSel = task.ID
+						ws.timelineVersion = task.Version
+						ws.timelineMoveStart = task.PlannedStartAt != nil
+						ws.timelineShiftLat = false
+						ws.timelineShiftDays = "1"
+					}
 				})
-				if button("tl-open-"+task.ID, "查看任务", btnOutline, false) {
-					next := *cur
-					next.Tab = "tasks"
-					next.TaskID = task.ID
-					a.collabNavTo(next)
-				}
-				if canShift && task.DueAt != nil && (task.State != "Done" || task.CompletionStale) && button("tl-shift-"+task.ID, "改期", btnGhost, false) {
-					ws.timelineSel = task.ID
-					ws.timelineShiftDays = "1"
-				}
+				axis.bar(c, a.collabTheme(p), task, ws, editable)
 			})
-			if ws.timelineSel == task.ID && canShift && task.DueAt != nil {
-				ui.Row(c.Key("tl-edit-" + task.ID)).Padding(8).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "顺延天数（负数提前）").TextColor(p.MutedForeground)
-					artGInput(c.Key("tl-days"), p, &ws.timelineShiftDays, "1", 30).Width(70)
-					if button("tl-ok", "确认改期", btnPrimary, ws.timelineBusy) {
-						a.collabRescheduleTask(proj, task)
-					}
-					if button("tl-cancel", "取消", btnGhost, false) {
-						ws.timelineSel = ""
-					}
+			if ws.timelineSel == task.ID && editable {
+				if ws.timelineVersion != task.Version {
+					ws.timelineSel = ""
+					ws.timelineNotice = "任务已更新，请重新选择改期范围。"
+					continue
+				}
+				ui.Column(c.Key("tl-edit-" + task.ID)).Padding(12).Gap(6).Background(p.Card).Radius(10).Children(func() {
+					days, _ := strconv.Atoi(strings.TrimSpace(ws.timelineShiftDays))
+					target := shiftPanelDate(task.DueAt, proj.TimeZone, days)
+					ui.Text(c, task.Title+"：截止 "+panelTime(task.DueAt, proj.TimeZone)+" → "+strings.Replace(target, "T", " ", 1)).TextColor(p.Foreground).Wrap()
+					ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "顺延天数（负数提前）").TextColor(p.MutedForeground)
+						artGInput(c.Key("tl-days"), p, &ws.timelineShiftDays, "1", 30).Width(70)
+						if task.PlannedStartAt != nil && button("tl-start", map[bool]string{true: "计划开始一起移动", false: "仅修改截止时间"}[ws.timelineMoveStart], btnOutline, ws.timelineBusy) {
+							ws.timelineMoveStart = !ws.timelineMoveStart
+						}
+						if later := collab.DownstreamTasks(proj.Nodes, proj.EffectiveEdges, task.ID); len(later) > 0 && button("tl-later", fmt.Sprintf("同时调整后续 %d 个任务：%s", len(later), map[bool]string{true: "开", false: "关"}[ws.timelineShiftLat]), btnOutline, ws.timelineBusy) {
+							ws.timelineShiftLat = !ws.timelineShiftLat
+						}
+						if button("tl-ok", "确认改期", btnPrimary, ws.timelineBusy || days == 0 || target == "") {
+							a.collabRescheduleTask(proj, task)
+						}
+						if button("tl-cancel", "取消", btnGhost, ws.timelineBusy) {
+							ws.timelineSel = ""
+						}
+					})
 				})
 			}
 		}
@@ -466,22 +584,30 @@ func (a *App) collabProjectTasks(c *ui.Context, p *theme.Palette, proj *collab.P
 			{id: "archived", label: "已归档任务"},
 		}, filter, func(next string) {
 			cur.Filter = next
+			cur.TaskID = ""
 		})
-		cpSegTabs(c, cp, "tk-df", []cpSegItem{
-			{id: "all", label: "全部截止"},
-			{id: "overdue", label: "已逾期"},
-			{id: "none", label: "无截止"},
-		}, cur.DeadlineFilter, func(next string) {
-			cur.DeadlineFilter = next
+		ui.Column(c).Grow(1).MinWidth(150).Gap(6).Children(func() {
+			ui.Text(c, "筛选任务").FontSize(13).TextColor(cp.ink)
+			artGInput(c.Key("tk-search"), p, &cur.Search, "筛选任务", 34).FillWidth()
 		})
-		artGInput(c.Key("tk-search"), p, &cur.Search, "筛选任务标题…", 34).Grow(1).MinWidth(180)
-		sortLbl := "按截止排序：关"
-		if cur.SortByDue {
-			sortLbl = "按截止排序：开"
-		}
-		if button("tk-sort", sortLbl, btnGhost, false) {
-			cur.SortByDue = !cur.SortByDue
-		}
+		ui.Column(c).Gap(6).Children(func() {
+			ui.Text(c, "截止筛选").FontSize(13).TextColor(cp.ink)
+			cpSegTabs(c, cp, "tk-df", []cpSegItem{
+				{id: "all", label: "全部"},
+				{id: "overdue", label: "仅逾期"},
+				{id: "none", label: "未设截止"},
+			}, cur.DeadlineFilter, func(next string) {
+				cur.DeadlineFilter = next
+			})
+		})
+		ui.Column(c).Gap(6).Children(func() {
+			ui.Text(c, "任务排序").FontSize(13).TextColor(cp.ink)
+			order := "default"
+			if cur.SortByDue {
+				order = "due"
+			}
+			cpSegTabs(c, cp, "tk-sort", []cpSegItem{{id: "default", label: "默认顺序"}, {id: "due", label: "截止时间升序"}}, order, func(v string) { cur.SortByDue = v == "due" })
+		})
 	})
 
 	wantArchived := cur.Filter == "archived"
@@ -518,20 +644,6 @@ func (a *App) collabProjectTasks(c *ui.Context, p *theme.Palette, proj *collab.P
 		})
 	}
 
-	var found *collab.ProjectTaskView
-	if cur.TaskID != "" {
-		for i := range proj.Nodes {
-			if proj.Nodes[i].ID == cur.TaskID {
-				found = &proj.Nodes[i]
-				break
-			}
-		}
-		if found == nil {
-			cpBanner(c, cp, "tk-missing", "danger", "", "所选任务不存在或已无权查看。", nil)
-			cur.TaskID = ""
-		}
-	}
-
 	ui.Row(c.Key("tk-split")).FillWidth().Gap(16).AlignItems(ui.Start).Children(func() {
 		ui.Column(c.Key("tk-list-col")).Grow(1).MinWidth(280).Gap(8).Children(func() {
 			cpCard(c, cp, "tk-list-card", 8, func() {
@@ -549,8 +661,15 @@ func (a *App) collabProjectTasks(c *ui.Context, p *theme.Palette, proj *collab.P
 					if isSel {
 						rowBg = cp.brandSoft
 					}
-					ui.Row(c.Key("tkr-"+task.ID)).FillWidth().Padding(cp.rowPadY(), 12).Gap(10).Radius(8).
-						Background(rowBg).AlignItems(ui.Center).Children(func() {
+					row := ui.ButtonBase(c.Key("tkr-"+task.ID)).Label(task.Title).FillWidth().Padding(cp.rowPadY(), 12).Gap(10).Radius(8).
+						Background(rowBg).AlignItems(ui.Center)
+					if row.Hovered() {
+						row.Background(cp.hover)
+					}
+					if row.Clicked() {
+						cur.TaskID = task.ID
+					}
+					row.Children(func() {
 						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							title := task.Title
 							if task.Milestone {
@@ -558,7 +677,7 @@ func (a *App) collabProjectTasks(c *ui.Context, p *theme.Palette, proj *collab.P
 							}
 							ui.Text(c, title).FontSize(13.5).FontWeight(580).TextColor(cp.ink).MaxLines(1)
 							if task.DueAt != nil {
-								ui.Text(c, "截止 "+*task.DueAt).FontSize(12).TextColor(cp.muted)
+								ui.Text(c, "截止："+panelTime(task.DueAt, proj.TimeZone)).FontSize(12).TextColor(cp.muted)
 							}
 						})
 						if collabTaskOverdue(task, now) {
@@ -569,32 +688,57 @@ func (a *App) collabProjectTasks(c *ui.Context, p *theme.Palette, proj *collab.P
 							tone = "stale"
 						}
 						cpStatusPill(c, cp, tone, collabTaskStateText(task))
-						if button("tksel-"+task.ID, "详情", btnOutline, false) {
-							cur.TaskID = task.ID
-						}
+
 					})
 				}
 			})
 		})
-		if found != nil {
-			ui.Column(c.Key("tk-drawer-col")).Width(390).Shrink(0).Children(func() {
-				a.collabTaskDrawer(c, p, proj, cur, found, button)
-			})
-		}
+
 	})
 }
 
 func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection, cur *collabNavEntry, button func(string, string, btnVariant, bool) bool) {
 	ws := &a.collab.native.ws
-	ui.Column(c.Key("kn-card")).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Text(c, "项目知识库").FontWeight(600).TextColor(p.Foreground)
-		artGInput(c.Key("kn-search"), p, &cur.Search, "搜索节点或文件名…", 32).FillWidth()
+	ui.Column(c.Key("kn-card")).Padding(18, 22).Gap(14).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+		ui.Text(c, "项目知识库").FontSize(18).FontWeight(650).TextColor(p.Foreground)
+		artGInput(c.Key("kn-search"), p, &cur.Search, "搜索节点或文件", 32).FillWidth()
 		if ws.knowErr != "" {
 			ui.Text(c, ws.knowErr).TextColor(p.Destructive)
 		}
 		if ws.know == nil {
 			ui.Text(c, "正在读取知识库文件…").TextColor(p.MutedForeground)
 			return
+		}
+		if ws.know.CanAttach && proj.ArchivedAt == nil && ws.syncState.Phase == collab.SyncLive {
+			ui.Row(c.Key("knowledge-target")).FillWidth().Gap(6).Wrap().Children(func() {
+				ui.Text(c, "发布到节点").FontSize(13).TextColor(p.MutedForeground)
+				for _, node := range proj.Nodes {
+					if node.ArchivedAt != nil {
+						continue
+					}
+					v := btnGhost
+					if cur.TaskID == node.ID {
+						v = btnOutline
+					}
+					if button("kn-target-"+node.ID, node.Title, v, ws.task.busy || ws.task.pending != nil) {
+						cur.TaskID = node.ID
+					}
+				}
+			})
+			ts := &ws.task
+			if cur.TaskID != "" && ts.detail != nil && ts.detail.Task.ID == cur.TaskID && ts.detail.Task.ArchivedAt == nil && ts.detail.Capabilities.CanAttachCommentFiles && ts.detail.Capabilities.CanComment {
+				id := cur.TaskID
+				ui.Text(c, "发布后，能查看此节点的成员都能在评论和知识库中下载附件。切换节点会清空待发布文件。").FontSize(13).TextColor(p.MutedForeground).Wrap()
+				artGInput(c.Key("kn-update-note"), p, &ts.knowledgeNote, "文件更新说明", 32).FillWidth()
+				a.collabUploadQueueView(c, p, "knowledge", proj.ProjectID, id, nil, ts.busy, button)
+				if button("kn-post", "发布到节点评论", btnPrimary, ts.busy || ts.hasBusyUpload("knowledge") || len(ts.uploadedIDs("knowledge")) == 0) {
+					note := strings.TrimSpace(ts.knowledgeNote)
+					if note == "" {
+						note = "更新了知识库文件。"
+					}
+					a.collabExecTaskCmd("task.comment.add", "更新知识库文件", note, "knowledge", map[string]any{"projectId": proj.ProjectID, "nodeId": id, "body": note, "attachmentIds": ts.uploadedIDs("knowledge")}, func() { ts.knowledgeNote = ""; a.collabLoadProjectKnowledge(proj.ProjectID, "") })
+				}
+			}
 		}
 		// Read-only bound Gitea repository browser.
 		if ws.know.RepositoryURL != nil && *ws.know.RepositoryURL != "" {
@@ -638,13 +782,13 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 						for _, e := range ws.knowGiteaData.Items {
 							entry := e
 							if entry.Directory {
-								if button("gtdir-"+entry.Path, "📁 "+entry.Path, btnGhost, false) {
+								if button("gtdir-"+entry.Path, entry.Path+"/", btnGhost, false) {
 									ws.knowGiteaDir = entry.Path + "/"
 									ws.knowGiteaPrefix = ""
 									a.collabLoadGiteaPaths(proj.ProjectID, ws.knowGiteaDir, "")
 								}
 							} else {
-								ui.Text(c, "📄 "+entry.Path).TextColor(p.Foreground)
+								ui.Text(c, entry.Path).TextColor(p.Foreground)
 							}
 						}
 					}
@@ -652,7 +796,8 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 			}
 		}
 
-		// Group files by visible node: latest per filename vs history.
+		ui.Text(c, "最新文件").FontWeight(600).FontSize(15).TextColor(p.Foreground)
+		ui.Text(c, "按上传时间排列，同一节点的同名文件只显示最新版。时间为 "+proj.TimeZone+"。").FontSize(13).TextColor(p.MutedForeground).Wrap()
 		byID := make(map[string]collab.ProjectTaskView, len(proj.Nodes))
 		for _, n := range proj.Nodes {
 			byID[n.ID] = n
@@ -688,17 +833,22 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 			}
 		}
 		if len(groups) == 0 {
-			ui.Text(c, "还没有可查看的节点文件。").TextColor(p.MutedForeground)
+			empty := "还没有你可以查看的节点文件。"
+			if strings.TrimSpace(cur.Search) != "" {
+				empty = "已加载的文件中没有匹配项。"
+			}
+			ui.Text(c, empty).TextColor(p.MutedForeground)
 		}
 		for _, g := range groups {
 			grp := g
 			ui.Column(c.Key("kng-"+grp.node.ID)).Padding(10).Gap(4).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 				if button("knn-"+grp.node.ID, grp.node.Title+" · "+collabTaskStateText(grp.node), btnGhost, false) {
 					next := *cur
-					next.Tab = "tasks"
+					next.Tab = cur.Tab
 					next.TaskID = grp.node.ID
 					a.collabNavTo(next)
 				}
+
 				for _, fname := range grp.order {
 					item := grp.latest[fname]
 					if button("knf-"+item.File.FileID, fmt.Sprintf("%s（%d B · %s）", item.File.Name, item.File.Size, item.Source), btnOutline, false) {
@@ -706,7 +856,16 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 					}
 				}
 				if len(grp.history) > 0 {
-					ui.Text(c, fmt.Sprintf("历史版本（%d）", len(grp.history))).TextColor(p.MutedForeground)
+					if button("kn-history-"+grp.node.ID, fmt.Sprintf("文件历史（%d）", len(grp.history)), btnGhost, false) {
+						if ws.knowledgeHistory == grp.node.ID {
+							ws.knowledgeHistory = ""
+						} else {
+							ws.knowledgeHistory = grp.node.ID
+						}
+					}
+					if ws.knowledgeHistory != grp.node.ID {
+						return
+					}
 					for _, h := range grp.history {
 						item := h
 						if button("knh-"+item.File.FileID, fmt.Sprintf("%s（历史 · %d B · %s）", item.File.Name, item.File.Size, item.UploadedAt), btnGhost, false) {
@@ -775,37 +934,56 @@ func (a *App) collabProjectContributions(c *ui.Context, p *theme.Palette, proj *
 		ordered = append(ordered, r)
 		totalMin += r.minutes
 	}
+	ws := &a.collab.native.ws
 	slices.SortFunc(ordered, func(a, b *contribRow) int {
-		if c := cmp.Compare(b.minutes, a.minutes); c != 0 {
-			return c
+		var diff int
+		switch ws.contributionOrder {
+		case "成员":
+			diff = cmp.Compare(b.name, a.name)
+		case "已完成":
+			diff = cmp.Compare(b.done, a.done)
+		case "未完成":
+			diff = cmp.Compare(b.open, a.open)
+		case "逾期":
+			diff = cmp.Compare(b.overdue, a.overdue)
+		default:
+			diff = cmp.Compare(b.minutes, a.minutes)
 		}
-		if c := cmp.Compare(b.done, a.done); c != 0 {
-			return c
+		if diff == 0 {
+			return cmp.Compare(a.name, b.name)
 		}
-		return cmp.Compare(a.name, b.name)
+		if ws.contributionAsc {
+			return -diff
+		}
+		return diff
 	})
-	ui.Column(c.Key("ct-card")).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Text(c, "贡献统计").FontWeight(600).TextColor(p.Foreground)
+	cp := a.collabTheme(p)
+	cpCard(c, cp, "ct-card", 20, func() {
+		ui.Text(c, "贡献统计").FontSize(18).FontWeight(650).TextColor(cp.ink)
+		ui.Text(c, "工时由成员在任务详情里自己登记，仅供分工和评分参考；任务数按负责人统计，已完成指审核通过或里程碑已确认。").FontSize(13).TextColor(cp.muted).Wrap()
 		if len(ordered) == 0 {
-			ui.Text(c, "项目里还没有成员。").TextColor(p.MutedForeground)
+			ui.Text(c, "项目里还没有成员。").TextColor(cp.muted)
 			return
 		}
-		for _, r := range ordered {
-			share := "0%"
-			if totalMin > 0 {
-				share = fmt.Sprintf("%d%%", (r.minutes*100)/totalMin)
+		ui.Row(c).FillWidth().Children(func() {
+			for _, col := range []string{"成员", "登记工时", "占比", "已完成", "未完成", "逾期"} {
+				ui.Column(c).Grow(1).Width(0).Children(func() {
+					if button("contrib-"+col, col, btnGhost, false) {
+						ws.contributionAsc = ws.contributionOrder == col && !ws.contributionAsc
+						ws.contributionOrder = col
+					}
+				})
 			}
-			ui.Text(c, fmt.Sprintf("%s · 工时 %d 分钟（%s）· 完成 %d · 未完成 %d · 逾期 %d", r.name, r.minutes, share, r.done, r.open, r.overdue)).TextColor(p.Foreground)
+		})
+		for _, r := range ordered {
+			cpDivider(c, cp)
+			ui.Row(c).FillWidth().Padding(cp.rowPadY(), 0).Children(func() {
+				for _, v := range []string{r.name, fmt.Sprintf("%d 分钟", r.minutes), fmt.Sprintf("%.1f%%", 100*float64(r.minutes)/float64(max(totalMin, 1))), strconv.Itoa(r.done), strconv.Itoa(r.open), strconv.Itoa(r.overdue)} {
+					ui.Text(c, v).Width(0).Grow(1).FontSize(14).TextColor(cp.ink).Wrap()
+				}
+			})
 		}
 		ui.Text(c, fmt.Sprintf("全组共登记 %d 分钟。", totalMin)).TextColor(p.MutedForeground)
-	})
-}
-
-func (a *App) collabProjectSettingsSummary(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection) {
-	ui.Column(c.Key("st-card")).Padding(14).Gap(6).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Text(c, "项目设置（完整成员/角色/归档/预览管理将于 P9-05 接入）").FontWeight(600).TextColor(p.Foreground)
-		ui.Text(c, "项目时区："+proj.TimeZone).TextColor(p.Foreground)
-		ui.Text(c, fmt.Sprintf("成员 %d 人 · 角色 %d 个 · 模块 %d 个", len(proj.AssignableMembers), len(proj.Roles), len(proj.Modules))).TextColor(p.MutedForeground)
 	})
 }
 
@@ -980,31 +1158,35 @@ func (a *App) collabRescheduleTask(proj *collab.ProjectProjection, task collab.P
 		ws.timelineNotice = "请输入非零整数天数。"
 		return
 	}
-	loc, lerr := time.LoadLocation(proj.TimeZone)
-	if lerr != nil {
-		loc = time.UTC
-	}
-	dueTime, derr := time.Parse(time.RFC3339Nano, *task.DueAt)
-	if derr != nil {
-		dueTime, derr = time.Parse(time.RFC3339, *task.DueAt)
-	}
-	if derr != nil {
-		ws.timelineNotice = "无法解析当前截止时间。"
+	newDue := shiftPanelDate(task.DueAt, proj.TimeZone, days)
+	if newDue == "" || task.Version != ws.timelineVersion {
+		ws.timelineNotice = "任务已变更或时间无效，请重新选择。"
 		return
 	}
-	newDue := dueTime.In(loc).AddDate(0, 0, days).Format("2006-01-02T15:04")
+	payload := map[string]any{"projectId": proj.ProjectID, "nodeId": task.ID, "expectedVersion": task.Version, "expectedTimeZone": proj.TimeZone, "localDueAt": newDue}
+	var plan map[string]any
+	if ws.timelineMoveStart && task.PlannedStartAt != nil {
+		v := shiftPanelDate(task.PlannedStartAt, proj.TimeZone, days)
+		if v == "" {
+			ws.timelineNotice = "计划开始时间无效。"
+			return
+		}
+		plan = map[string]any{"projectId": proj.ProjectID, "nodeId": task.ID, "expectedTimeZone": proj.TimeZone, "localPlannedStartAt": v}
+	}
+	if ws.timelineShiftLat && len(collab.DownstreamTasks(proj.Nodes, proj.EffectiveEdges, task.ID)) > 0 {
+		payload["shiftDownstreamGraphRevision"] = proj.GraphRevision
+	}
 	ws.timelineBusy = true
 	gen, client := n.gen, n.session.Client
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
-		err := client.ExecuteCommand(ctx, "task.due.update", qwPaUUID(), map[string]any{
-			"projectId":        proj.ProjectID,
-			"nodeId":           task.ID,
-			"expectedVersion":  task.Version,
-			"expectedTimeZone": proj.TimeZone,
-			"localDueAt":       newDue,
-		}, "", nil)
+		err := client.ExecuteCommand(ctx, "task.due.update", qwPaUUID(), payload, "", nil)
+		// The server commits the deadline independently. Never retry that command on a failed plan update.
+		dueSaved := err == nil
+		if dueSaved && plan != nil {
+			err = client.ExecuteCommand(ctx, "task.plan.update", qwPaUUID(), plan, "", nil)
+		}
 		a.update(func() {
 			if n.gen != gen {
 				return
@@ -1016,10 +1198,17 @@ func (a *App) collabRescheduleTask(proj *collab.ProjectProjection, task collab.P
 					a.collabNativeRevoked()
 					return
 				}
-				ws.timelineNotice = "改期失败：" + err.Error()
+				if dueSaved {
+					ws.timelineNotice = "截止时间已更新，请单独核对计划开始：" + collab.DescribeError(err)
+				} else {
+					ws.timelineNotice = "请核对改期结果：" + collab.DescribeError(err)
+				}
 				return
 			}
 			ws.timelineNotice = "已更新截止时间。"
+			if plan != nil {
+				ws.timelineNotice = "已更新计划开始和截止时间。"
+			}
 		})
 	}()
 }

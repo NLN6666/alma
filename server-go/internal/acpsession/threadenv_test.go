@@ -8,11 +8,19 @@ import (
 	"regexp"
 	"runtime"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/collabcaller"
 )
 
 func TestThreadEnv(t *testing.T) {
 	want := map[string]string{"ALMA_THREAD_ID": "t-1", TurnFileEnv: "/x/turn.json", "ALMA_API_URL": "http://localhost:23005"}
-	if got := ThreadEnv("t-1", "/x/turn.json", "23005"); !reflect.DeepEqual(got, want) {
+	got := ThreadEnv("t-1", "/x/turn.json", "23005")
+	proof := got["ALMA_COLLAB_PROOF"]
+	delete(got, "ALMA_COLLAB_PROOF")
+	if !collabcaller.Valid("t-1", proof) || collabcaller.Valid("t-2", proof) {
+		t.Fatal("command not bound to spawning thread")
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v", got)
 	}
 	if _, ok := ThreadEnv("t-1", "/x", "")["ALMA_API_URL"]; ok {

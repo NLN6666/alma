@@ -348,7 +348,7 @@ func TestCollabP902SingleSubscriptionAcrossRepeatedSwitches(t *testing.T) {
 		t.Fatal("missing 流程画布 tab before loop")
 	}
 	// Switch across all project tabs repeatedly — must stay on the exact same 1 stream and tab position!
-	for _, tab := range []string{"流程画布", "时间线", "任务列表", "知识库", "贡献统计", "项目设置", "项目概览", "任务列表", "知识库", "时间线", "项目概览"} {
+	for _, tab := range []string{"流程画布", "时间轴", "任务列表", "知识库", "贡献统计", "项目设置", "项目概览", "任务列表", "知识库", "时间轴", "项目概览"} {
 		if err := tt.Click(tab); err != nil {
 			t.Fatal(tab, err)
 		}
@@ -371,8 +371,12 @@ func TestCollabP902SingleSubscriptionAcrossRepeatedSwitches(t *testing.T) {
 		t.Fatal("knowledge not loaded")
 	}
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "历史版本（1）") {
-		t.Fatalf("missing knowledge history dedup: %v", tt.Texts())
+	if err := tt.Click("文件历史（1）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "spec.md（历史 · 10 B") {
+		t.Fatalf("older version is not available: %v", tt.Texts())
 	}
 
 	// Revoke via SSE view.revoked -> restricted task immediately disappears.
@@ -537,7 +541,7 @@ func TestCollabP902RealKestrel(t *testing.T) {
 	}) {
 		t.Fatalf("real Kestrel ProjectSync did not become live: phase=%s", a.collab.native.ws.syncState.Phase)
 	}
-	for _, tab := range []string{"项目概览", "时间线", "知识库", "贡献统计"} {
+	for _, tab := range []string{"项目概览", "时间轴", "知识库", "贡献统计"} {
 		if err := tt.Click(tab); err != nil {
 			t.Fatal(tab, err)
 		}

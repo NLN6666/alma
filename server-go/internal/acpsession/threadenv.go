@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/yetone/alma/server-go/internal/collabcaller"
 )
 
 // acp-thread-env.ts: which conversation (and turn) a command run by an ACP
@@ -37,6 +39,7 @@ func TurnFilePath(sessionKey, dir string) string {
 // ThreadEnv is acpThreadEnv; apiPort is API_SERVER_PORT.
 func ThreadEnv(threadID, turnFile, apiPort string) map[string]string {
 	env := map[string]string{"ALMA_THREAD_ID": threadID, TurnFileEnv: turnFile}
+	env["ALMA_COLLAB_PROOF"] = collabcaller.Proof(threadID)
 	if apiPort != "" {
 		env["ALMA_API_URL"] = "http://localhost:" + apiPort
 	}

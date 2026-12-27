@@ -94,6 +94,9 @@ type collabAuditState struct {
 	exportErr   string
 	exportNote  string
 	requestedAt string
+	anonymous   bool
+	undo        *collab.ManagedAccount
+	undoBusy    bool
 }
 
 func (as *collabAuditState) resetForScope(scope string) {
@@ -148,47 +151,48 @@ func (rd *roleDraftState) ensureMaps() {
 
 type collabAdminState struct {
 	// Project settings sub-tab & caches (scoped to syncProjID).
-	settingsTab      string // general | members | permissions | automation | gitea | management
-	settingsBusy     bool
-	settingsNotice   string
-	settingsErr      string
-	confirmPassword  string
-	tzDraft          string
-	tzDraftRev       collab.Int64
-	tzDraftInit      bool
-	memberSearch     string
-	memberResults    []collab.ProjectMemberView
-	memberSearched   bool
-	rosterFileName   string
-	rosterBytes      []byte
-	rosterWithGitea  bool
-	rosterPreview    *collab.RosterPreview
-	rosterBatchID    string
-	rosterGitea      *collab.RosterGiteaStatus
-	rosterNotice     string
-	roles            roleDraftState
-	permExplain      *collab.ProjectPermissionExplanation
-	permExplainVer   collab.ProjectPermissionVersion
-	permExplainErr   string
-	permExplainBusy  bool
-	automation       *collab.ProjectAutomationView
-	automationErr    string
-	autoTrigger      string
-	autoAllTasks     bool
-	autoNodeIDs      map[string]bool
-	autoRecipients   map[string]bool
-	autoNotifyOwner  bool
-	giteaBinding     *collab.GiteaBindingView
-	giteaOwned       *collab.GiteaOwnedRepositories
-	giteaErr         string
-	giteaChoice      string
-	transferUserID   string
-	transferNewName  string
-	deleteProjName   string
-	projAudit        collabAuditState
+	settingsTab     string // general | members | permissions | automation | gitea | management
+	settingsBusy    bool
+	settingsNotice  string
+	settingsErr     string
+	confirmPassword string
+	tzDraft         string
+	tzDraftRev      collab.Int64
+	tzDraftInit     bool
+	memberSearch    string
+	memberResults   []collab.ProjectMemberView
+	memberSearched  bool
+	rosterFileName  string
+	rosterBytes     []byte
+	rosterWithGitea bool
+	rosterPreview   *collab.RosterPreview
+	rosterBatchID   string
+	rosterGitea     *collab.RosterGiteaStatus
+	rosterNotice    string
+	roles           roleDraftState
+	permExplain     *collab.ProjectPermissionExplanation
+	permExplainVer  collab.ProjectPermissionVersion
+	permExplainErr  string
+	permExplainBusy bool
+	automation      *collab.ProjectAutomationView
+	automationErr   string
+	autoTrigger     string
+	autoAllTasks    bool
+	autoNodeIDs     map[string]bool
+	autoRecipients  map[string]bool
+	autoNotifyOwner bool
+	giteaBinding    *collab.GiteaBindingView
+	giteaOwned      *collab.GiteaOwnedRepositories
+	giteaErr        string
+	giteaChoice     string
+	transferUserID  string
+	transferNewName string
+	deleteProjName  string
+	projAudit       collabAuditState
 
 	// Workspace-level admin states.
-	globalAudit collabAuditState
+	globalAudit  collabAuditState
+	accountAudit collabAuditState
 
 	templates       *collab.WorkflowTemplateList
 	tplErr          string
@@ -198,13 +202,11 @@ type collabAdminState struct {
 	tplEditingVer   collab.Int64
 	tplDraft        *collab.WorkflowTemplateContent
 	tplNodeTitle    string
-	tplNodeDesc     string
-	tplNodeDueDays  string
-	tplNodeOpenDays string
-	tplRoleKey      string
+	tplSelected     string
+	tplModuleName   string
+	tplDates        [3]string
 	tplRoleName     string
 	tplEdgeFrom     string
-	tplEdgeTo       string
 	tplInstID       string
 	tplInstName     string
 	tplInstDate     string
@@ -212,29 +214,35 @@ type collabAdminState struct {
 	tplInstDesc     string
 	tplDelConfirmID string
 
-	batches           *collab.ProjectBatchList
-	batchErr          string
-	batchBusy         bool
-	batchNotice       string
-	batchTplID        string
-	batchName         string
-	batchDate         string
-	batchTZ           string
-	batchGroupsText   string // one group per line
-	batchShiftDays    string
-	batchShiftID      string
-	batchSyncPreviews map[string]string
+	batches             *collab.ProjectBatchList
+	batchErr            string
+	batchBusy           bool
+	batchNotice         string
+	batchTplID          string
+	batchName           string
+	batchCancel         context.CancelFunc
+	batchDate           string
+	batchTZ             string
+	batchPassword       string
+	batchRoster         []byte
+	batchContinue       string
+	batchGroups         []courseGroup
+	batchPreviewVersion collab.Int64
+	batchPlan           *panelBatchPlan
+	batchCreateOpen     bool
 
-	accounts      *collab.ManagedAccountDirectory
-	acctErr       string
-	acctBusy      bool
-	acctNotice    string
-	acctLookupIn  string
-	acctSelected  *collab.ManagedAccount
-	acctRenameIn  string
-	acctPassword  string
-	acctTempPass  string // one-time reset temp password; cleared on route change/logout
-	acctDelConf   bool
+	accounts     *collab.ManagedAccountDirectory
+	acctErr      string
+	acctBusy     bool
+	acctNotice   string
+	acctLookupIn string
+	acctQuery    string
+	acctMatches  []collab.ManagedAccountEntry
+	acctSelected *collab.ManagedAccount
+	acctRenameIn string
+	acctPassword string
+	acctTempPass string // one-time reset temp password; cleared on route change/logout
+	acctPending  string
 
 	platformRoles   *collab.PlatformRoleList
 	prErr           string
@@ -249,26 +257,27 @@ type collabAdminState struct {
 	prOrderIDs      []string
 	prOrderPreview  *collab.PlatformRoleOrderPreview
 
-	agentTokens      *collab.AgentTokenList
-	atErr            string
-	atBusy           bool
-	atNotice         string
-	atName           string
-	atWrite          bool
-	atManage         bool
-	atDays           int
-	atRestrictProj   bool
-	atProjectIDs     map[string]bool
-	atOneTimeSecret  string // shown once on creation; cleared on route leave/logout
-	atRevokeConfirm  string
+	agentTokens     *collab.AgentTokenList
+	atErr           string
+	atBusy          bool
+	atNotice        string
+	atName          string
+	atWrite         bool
+	atManage        bool
+	atDays          int
+	atProjectIDs    map[string]bool
+	atOneTimeSecret string // shown once on creation; cleared on route leave/logout
+	atRevokeConfirm string
 }
 
 func (ad *collabAdminState) clearSecrets() {
+	ad.acctPending = ""
 	ad.confirmPassword = ""
 	ad.acctPassword = ""
 	ad.acctTempPass = ""
 	ad.prPassword = ""
 	ad.atOneTimeSecret = ""
+	ad.batchPassword = ""
 }
 
 func (ad *collabAdminState) clearProjectServerCaches() {
@@ -318,18 +327,21 @@ func (ad *collabAdminState) clearProjectAll() {
 }
 
 func (ad *collabAdminState) resetAll() {
+	if ad.batchCancel != nil {
+		ad.batchCancel()
+	}
 	tplKeep := ad.tplDraft
 	*ad = collabAdminState{
-		settingsTab:    "general",
-		autoTrigger:    "Submitted",
-		autoAllTasks:   true,
-		autoNodeIDs:    map[string]bool{},
-		autoRecipients: map[string]bool{},
+		settingsTab:     "general",
+		autoTrigger:     "Submitted",
+		autoAllTasks:    true,
+		autoNodeIDs:     map[string]bool{},
+		autoRecipients:  map[string]bool{},
 		autoNotifyOwner: true,
-		atDays:         30,
-		atProjectIDs:   map[string]bool{},
-		roles:          roleDraftState{active: "Owner", tplID: collab.RoleTemplateTimeZoneID},
-		tplDraft:       tplKeep,
+		atDays:          30,
+		atProjectIDs:    map[string]bool{},
+		roles:           roleDraftState{active: "Owner", tplID: collab.RoleTemplateTimeZoneID},
+		tplDraft:        tplKeep,
 	}
 	ad.roles.ensureMaps()
 	ad.projAudit.resetForScope("")
@@ -739,6 +751,7 @@ func (a *App) collabDownloadRosterTemplate(projectID string) {
 
 func (a *App) collabPickRosterFile() {
 	n := &a.collab.native
+	course := n.ws.current() != nil && n.ws.current().Kind == routeBatches
 	ws := &n.ws
 	pickHook := ws.pickFileHook
 	win := a.win
@@ -766,7 +779,25 @@ func (a *App) collabPickRosterFile() {
 				return
 			}
 			if err != nil {
-				ws.admin.settingsErr = "读取名单失败：" + err.Error()
+				if course {
+					ws.admin.batchErr = "读取名单失败：" + err.Error()
+				} else {
+					ws.admin.settingsErr = "读取名单失败：" + err.Error()
+				}
+				return
+			}
+			if course {
+				if cur := ws.current(); cur == nil || cur.Kind != routeBatches || !ws.admin.batchCreateOpen || ws.admin.batchBusy {
+					return
+				}
+				ws.admin.batchGroups = nil
+				ws.admin.batchRoster = nil
+				if !strings.EqualFold(filepath.Ext(name), ".csv") {
+					ws.admin.batchErr = "批量生成只支持 CSV 课程名单。"
+					return
+				}
+				ws.admin.batchErr = ""
+				ws.admin.batchRoster = data
 				return
 			}
 			ws.admin.rosterFileName = name
@@ -1096,6 +1127,10 @@ func (a *App) collabAuditLoad(as *collabAuditState) {
 	if len(as.cursors) > 0 {
 		before = as.cursors[len(as.cursors)-1]
 	}
+	as.requestedAt = collab.NewUUID()
+	request := as.requestedAt
+	as.page = nil
+	as.detailBusy = false
 	as.loading = true
 	as.errText = ""
 	as.selID = ""
@@ -1107,7 +1142,7 @@ func (a *App) collabAuditLoad(as *collabAuditState) {
 		defer cancel()
 		page, err := client.ListAudit(ctx, scope, filter, before)
 		a.update(func() {
-			if n.gen != gen {
+			if n.gen != gen || request != as.requestedAt {
 				return
 			}
 			as.loading = false
@@ -1130,6 +1165,7 @@ func (a *App) collabAuditLoadDetail(as *collabAuditState, auditID string) {
 		return
 	}
 	as.selID = auditID
+	as.undo = nil
 	as.detailBusy = true
 	as.detailErr = ""
 	as.detail = nil
@@ -1280,6 +1316,8 @@ func (a *App) collabLoadManagedAccounts() {
 				return
 			}
 			n.ws.admin.accounts = &res
+			n.ws.admin.acctQuery = ""
+			n.ws.admin.acctMatches = nil
 			n.ws.admin.acctErr = ""
 		})
 	}()

@@ -36,6 +36,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/collabcaller"
 	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -1476,6 +1477,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	effective := command
 	if remote == nil && envThread != "" {
 		extra["ALMA_THREAD_ID"] = envThread
+		extra["ALMA_COLLAB_PROOF"] = collabcaller.Proof(envThread)
 		if envMessage != "" {
 			extra["ALMA_MESSAGE_ID"] = envMessage
 		}

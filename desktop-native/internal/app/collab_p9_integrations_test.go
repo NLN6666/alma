@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/design"
 	"github.com/yetone/alma/desktop-native/internal/theme"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *testing.T) {
@@ -272,7 +272,9 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 	if err := tt.Click("选择工作区 · " + childID); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.tree.Workspace == childID && !a.collab.links.flow.busy }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.tree.Workspace == childID && !a.collab.links.flow.busy
+	}) {
 		t.Fatal("child inspect failed")
 	}
 	tt.Frame()
@@ -287,7 +289,9 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 	if err := tt.Click("确认操作"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && strings.Contains(a.collab.links.flow.notice, "已更新") }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && strings.Contains(a.collab.links.flow.notice, "已更新")
+	}) {
 		t.Fatal("bind failed")
 	}
 	tt.Frame()
@@ -301,6 +305,39 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 	if !waitFor(func() bool { return a.current == chat1ID && !a.collab.shown }) {
 		t.Fatalf("did not enter linked chat1: current=%q shown=%v", a.current, a.collab.shown)
 	}
+	control := func(thread, action string, want int) string {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{"thread": thread, "action": action, "version": "2"})
+		type response struct {
+			status int
+			text   string
+		}
+		ch := make(chan response, 1)
+		go func() {
+			status, body := a.brIabHandle(api.BrIabRequest{Op: "collab", Body: raw})
+			text, _ := json.Marshal(body)
+			ch <- response{status, string(text)}
+		}()
+		if !waitFor(func() bool { return len(ch) > 0 }) {
+			t.Fatal("panel command timed out")
+		}
+		res := <-ch
+		if res.status != want {
+			t.Fatalf("panel command %s: %d %s", action, res.status, res.text)
+		}
+		return res.text
+	}
+	if msg := control(chat1ID, "read", 403); !strings.Contains(msg, "本机推理") {
+		t.Fatal(msg)
+	}
+	almaLocalOnly.Store(true)
+	if msg := control(chat1ID, "read", 200); !strings.Contains(msg, "任务说明本体") || strings.Contains(msg, "UNPICKED_SECRET_FILE") {
+		t.Fatal(msg)
+	}
+	control(chat2ID, "read", 403)
+	control(chat1ID, "submit", 403)
+	control(chat1ID, "review", 403)
+	almaLocalOnly.Store(false)
 
 	// Simulate fresh restart (cleared selection.User) and verify native linkReturn restores exact task!
 	a.collab.links.selection.User = ""
@@ -473,9 +510,9 @@ func TestCollabP908UnifiedSessionDesignSwarmLeaseBudgetAndLearningReturn(t *test
 				cur = []collab.AttachmentView{{FileID: fileID, Name: "art.png", Size: 3}}
 			}
 			_ = json.NewEncoder(w).Encode(collab.ProjectTaskDetail{
-				ProjectID: projID,
-				Task:      collab.ProjectTaskView{ID: nodeID, Deliverable: "Files", Version: 2},
-				Capabilities: collab.TaskCapabilities{CanSubmit: true, CanComment: true},
+				ProjectID:          projID,
+				Task:               collab.ProjectTaskView{ID: nodeID, Deliverable: "Files", Version: 2},
+				Capabilities:       collab.TaskCapabilities{CanSubmit: true, CanComment: true},
 				CurrentAttachments: cur,
 			})
 		case "/api/files":

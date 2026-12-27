@@ -252,7 +252,7 @@ func TestCollabP905PermissionMatrixPreviewIsolationAndRefreshDrafts(t *testing.T
 		t.Fatal("student login failed")
 	}
 	ttS.Frame()
-	for _, forbidden := range []string{"流程模板", "项目批次", "账号管理", "平台角色", "全局审计"} {
+	for _, forbidden := range []string{"流程模板", "批次总览", "账号管理", "平台角色", "全局审计"} {
 		if ttS.HasText(forbidden) {
 			t.Fatalf("student must not see admin entry %q", forbidden)
 		}
@@ -287,7 +287,7 @@ func TestCollabP905PermissionMatrixPreviewIsolationAndRefreshDrafts(t *testing.T
 		t.Fatal("admin login failed")
 	}
 	tt.Frame()
-	for _, required := range []string{"流程模板", "项目批次", "账号管理", "平台角色", "全局审计"} {
+	for _, required := range []string{"流程模板", "批次总览", "账号管理", "平台角色", "全局审计"} {
 		if !tt.HasText(required) {
 			t.Fatalf("admin should see %q", required)
 		}

@@ -22,29 +22,29 @@ import (
 )
 
 type p904MockServer struct {
-	mu           sync.Mutex
-	server       *httptest.Server
-	projID       string
-	userID       string
-	otherID      string
-	node1ID      string
-	node2ID      string
-	nodes        []collab.ProjectTaskView
-	edges        []collab.ProjectEdgeView
-	comments     []collab.TaskCommentView
-	history      []collab.TaskSubmissionView
-	files        map[string][]byte
-	fileMeta     map[string]collab.AttachmentView
-	uploadQuery  []string
-	submitKeys   []string
-	submitCount  int
-	dropSubmit   bool
-	commentMent  []string
-	commentAtts  []string
-	curSubID     *string
-	curSubAtts   []collab.AttachmentView
-	htmlHits     atomic.Int64
-	eventsHits   atomic.Int64
+	mu          sync.Mutex
+	server      *httptest.Server
+	projID      string
+	userID      string
+	otherID     string
+	node1ID     string
+	node2ID     string
+	nodes       []collab.ProjectTaskView
+	edges       []collab.ProjectEdgeView
+	comments    []collab.TaskCommentView
+	history     []collab.TaskSubmissionView
+	files       map[string][]byte
+	fileMeta    map[string]collab.AttachmentView
+	uploadQuery []string
+	submitKeys  []string
+	submitCount int
+	dropSubmit  bool
+	commentMent []string
+	commentAtts []string
+	curSubID    *string
+	curSubAtts  []collab.AttachmentView
+	htmlHits    atomic.Int64
+	eventsHits  atomic.Int64
 }
 
 func newP904MockServer(t *testing.T) *p904MockServer {
@@ -375,8 +375,23 @@ func TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce(t *testing.T) {
 		t.Fatal("expected clickable downstream dependency link in drawer")
 	}
 
+	// The canvas and drawer have independent scroll areas. Click only visible actions.
+	clickDrawer := func(label string) error {
+		tt.Frame()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing drawer control %q", label)
+		}
+		scroll := &a.collab.native.ws.drawerScroll
+		view := p903CanvasRect(t, a)
+		if r.Y < view.Y || r.Y+r.H > view.Y+view.H {
+			scroll.Y = max(0, min(scroll.MaxY, scroll.Y+r.Y-view.Y-view.H/2))
+			tt.Frame()
+		}
+		return tt.Click(label)
+	}
 	// Toggle required checklist item.
-	if err := tt.Click("☐ 自检通过 [必做]"); err != nil {
+	if err := clickDrawer("☐ 自检通过 [必做]"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(func() bool {
@@ -397,7 +412,7 @@ func TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce(t *testing.T) {
 	}
 	a.collab.native.ws.task.commentBody = "请 @teacher 查收"
 	tt.Frame()
-	if err := tt.Click("发表评论"); err != nil {
+	if err := clickDrawer("发表评论"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(func() bool {
@@ -437,7 +452,7 @@ func TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce(t *testing.T) {
 	// Submit deliverable -> server commits then drops receipt (502).
 	a.collab.native.ws.task.subNote = "交付说明"
 	tt.Frame()
-	if err := tt.Click("提交审核"); err != nil {
+	if err := clickDrawer("提交审核"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(func() bool { return a.collab.native.ws.task.pending != nil && a.collab.native.ws.task.pending.unknown }) {
@@ -448,7 +463,7 @@ func TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce(t *testing.T) {
 		t.Fatal("retry button must be hidden until remote state is verified")
 	}
 	// Verify remote state first.
-	if err := tt.Click("先核实远端状态"); err != nil {
+	if err := clickDrawer("先核实远端状态"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(func() bool {
@@ -458,7 +473,7 @@ func TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce(t *testing.T) {
 		t.Fatal("verify remote state did not complete")
 	}
 	tt.Frame()
-	if err := tt.Click("使用原请求重试"); err != nil {
+	if err := clickDrawer("使用原请求重试"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(func() bool { return a.collab.native.ws.task.pending == nil && !a.collab.native.ws.task.busy }) {

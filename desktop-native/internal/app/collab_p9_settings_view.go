@@ -51,9 +51,23 @@ func (a *App) collabProjectSettingsView(c *ui.Context, p *theme.Palette, proj *c
 		ad.settingsTab = "general"
 	}
 
-	ui.Row(c.Key("st-split")).FillWidth().MinHeight(360).Radius(12).Background(cp.surface).Border(1, cp.line).Clip().Children(func() {
-		// Left .settings-rail
-		ui.Column(c.Key("st-rail")).Width(196).Shrink(0).FillHeight().Padding(16, 10).Gap(3).Background(cp.surfaceSubtle).Children(func() {
+	ww, _ := c.Size()
+	rail := min(float32(232), max(float32(180), ww*.16))
+	compact := ww < 1000
+	var split ui.Element
+	if compact {
+		split = ui.Column(c.Key("st-split-compact"))
+	} else {
+		split = ui.Row(c.Key("st-split")).AlignItems(ui.Start).MinHeight(360)
+	}
+	split.FillWidth().Radius(12).Background(cp.surface).Border(1, cp.line).Clip().Children(func() {
+		menu := ui.Column(c.Key("st-rail")).Shrink(0).Padding(20, 12).Gap(3).Background(cp.surfaceSubtle)
+		if compact {
+			menu.FillWidth()
+		} else {
+			menu.Width(rail).MinHeight(360)
+		}
+		menu.Children(func() {
 			ui.Text(c, "项目设置").FontSize(12).FontWeight(650).TextColor(cp.muted).Padding(0, 8, 6, 8)
 			for _, tb := range tabs {
 				if cpSidebarItem(c, cp, "stab-"+tb.id, tb.label, tb.label, tb.icon, ad.settingsTab == tb.id, false, 0, "", false) {
@@ -63,9 +77,19 @@ func (a *App) collabProjectSettingsView(c *ui.Context, p *theme.Palette, proj *c
 				}
 			}
 		})
-		ui.Box(c).Width(1).FillHeight().Background(cp.line).Shrink(0)
+		if compact {
+			cpDivider(c, cp)
+		} else {
+			ui.Box(c).Width(1).FillHeight().Background(cp.line).Shrink(0)
+		}
 		// Right .settings-detail
-		ui.Column(c.Key("st-detail")).Grow(1).MinWidth(0).Padding(22, 26).Gap(14).Children(func() {
+		detail := ui.Column(c.Key("st-detail")).MinWidth(0).Padding(24, min(float32(36), max(float32(20), ww*.024)), 32, min(float32(36), max(float32(20), ww*.024))).Gap(20).Justify(ui.Start)
+		if compact {
+			detail.FillWidth()
+		} else {
+			detail.Grow(1)
+		}
+		detail.Children(func() {
 			ui.Text(c, activeLabel).FontSize(18).FontWeight(650).TextColor(cp.ink)
 			cpDivider(c, cp)
 			if ad.settingsNotice != "" {
@@ -145,7 +169,7 @@ func (a *App) collabSettingsMembers(c *ui.Context, p *theme.Palette, proj *colla
 				if mem.IsTeacher {
 					roleTxt = "教师"
 				}
-				ui.Row(c.Key("st-rm-"+mem.UserID)).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("st-rm-" + mem.UserID)).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, mem.UserName+" · "+roleTxt).TextColor(p.Foreground).Grow(1)
 					if caps.CanRemoveMembers && proj.ArchivedAt == nil {
 						if button("st-rm-btn-"+mem.UserID, "移除", btnOutline, ad.settingsBusy) {
@@ -173,7 +197,7 @@ func (a *App) collabSettingsMembers(c *ui.Context, p *theme.Palette, proj *colla
 					}
 					for _, u := range ad.memberResults {
 						usr := u
-						ui.Row(c.Key("st-add-"+usr.UserID)).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key("st-add-" + usr.UserID)).Gap(8).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, usr.UserName).TextColor(p.Foreground).Grow(1)
 							if button("st-add-btn-"+usr.UserID, "添加", btnPrimary, ad.settingsBusy || ad.confirmPassword == "") {
 								a.collabExecSettingsCmd("project.member.add", "添加成员 "+usr.UserName, ad.confirmPassword, map[string]string{
@@ -414,7 +438,7 @@ func (a *App) collabSettingsPermissions(c *ui.Context, p *theme.Palette, proj *c
 								break
 							}
 						}
-						ui.Row(c.Key("st-ord-"+rid)).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key("st-ord-" + rid)).Gap(6).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, fmt.Sprintf("%d. %s", idx+1, nm)).TextColor(p.Foreground).Grow(1)
 							if idx > 0 && button("st-oup-"+rid, "上移", btnGhost, false) {
 								rd.orderIDs[idx-1], rd.orderIDs[idx] = rd.orderIDs[idx], rd.orderIDs[idx-1]
@@ -526,7 +550,7 @@ func (a *App) collabSettingsPermissions(c *ui.Context, p *theme.Palette, proj *c
 					ui.Text(c, "直接时区授权").FontWeight(600).FontSize(12).TextColor(p.Foreground)
 					for _, g := range proj.DirectTimeZoneGrants {
 						gr := g
-						ui.Row(c.Key("st-dg-"+gr.UserID)).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key("st-dg-" + gr.UserID)).Gap(6).AlignItems(ui.Center).Children(func() {
 							kind := "允许"
 							if gr.IsDeny {
 								kind = "拒绝"
@@ -653,7 +677,7 @@ func (a *App) collabSettingsAutomation(c *ui.Context, p *theme.Palette, proj *co
 		if ad.automation != nil {
 			for _, r := range ad.automation.Rules {
 				rule := r
-				ui.Row(c.Key("st-ar-"+rule.ID)).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("st-ar-" + rule.ID)).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s · 节点 %d · 收件人 %d · 通知负责人=%v", rule.Trigger, len(rule.NodeIDs), len(rule.RecipientIDs), rule.NotifyOwner)).FontSize(12).TextColor(p.Foreground).Grow(1).Wrap()
 					if button("st-ard-"+rule.ID, "删除", btnOutline, ad.settingsBusy) {
 						a.collabExecSettingsCmd("project.automation.delete", "删除规则", "", map[string]string{
@@ -708,7 +732,14 @@ func (a *App) collabSettingsGitea(c *ui.Context, p *theme.Palette, proj *collab.
 			ui.Text(c, ad.giteaErr).TextColor(p.Destructive)
 		}
 		if ad.giteaBinding == nil {
-			ui.Text(c, "正在读取绑定状态…").TextColor(p.MutedForeground)
+			if ad.giteaErr != "" {
+				if button("st-gt-reload", "重新读取绑定状态", btnOutline, ad.settingsBusy) {
+					ad.giteaErr = ""
+					a.collabLoadGiteaBinding(proj.ProjectID)
+				}
+			} else {
+				ui.Text(c, "正在读取绑定状态…").TextColor(p.MutedForeground)
+			}
 			return
 		}
 		b := ad.giteaBinding
@@ -828,6 +859,12 @@ func (a *App) collabAuditPane(c *ui.Context, p *theme.Palette, projectID string,
 	ad.ensureInit()
 	as := &ad.globalAudit
 	title := "全局审计"
+	account := false
+	if cur := a.collab.native.ws.current(); cur != nil && cur.Kind == routeAccountAudit && projectID == "" {
+		account = true
+		as = &ad.accountAudit
+		title = "审计"
+	}
 	if projectID != "" {
 		as = &ad.projAudit
 		title = "项目审计"
@@ -842,11 +879,21 @@ func (a *App) collabAuditPane(c *ui.Context, p *theme.Palette, projectID string,
 	}
 
 	ui.Column(c.Key("aud-"+projectID)).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-		ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.Foreground)
+		ui.Text(c, title).FontSize(26).FontWeight(650).TextColor(p.Foreground)
+		if account {
+			ui.Text(c, "按日期查看平台账号与权限操作；账号停用／恢复和 Gitea 绑定可以撤回。").TextColor(p.MutedForeground).Wrap()
+		}
 		ui.Row(c).Gap(6).Wrap().Children(func() {
+			artGInput(c.Key("aud-from"), p, &as.filter.from, "开始日期 YYYY-MM-DD", 30).Width(170)
+			artGInput(c.Key("aud-to"), p, &as.filter.through, "结束日期 YYYY-MM-DD", 30).Width(170)
+			artGInput(c.Key("aud-actor"), p, &as.filter.actorID, "操作人 ID", 30).Width(150)
+			artGInput(c.Key("aud-target"), p, &as.filter.targetID, "对象 ID", 30).Width(150)
+			if account && button("aud-anon", map[bool]string{true: "排除匿名", false: "包含匿名"}[as.anonymous], btnGhost, as.loading) {
+				as.anonymous = !as.anonymous
+			}
 			artGInput(c.Key("aud-act-"+projectID), p, &as.filter.action, "操作名", 30).Width(180)
 			artGInput(c.Key("aud-res-"+projectID), p, &as.filter.result, "结果(Success/Denied)", 30).Width(160)
-			if caps.CanViewSecurity {
+			if caps.CanViewSecurity && !account {
 				lbl := "☐ 包含安全记录"
 				if as.filter.includeSecurity {
 					lbl = "☑ 包含安全记录"
@@ -856,17 +903,10 @@ func (a *App) collabAuditPane(c *ui.Context, p *theme.Palette, projectID string,
 				}
 			}
 			if button("aud-apply-"+projectID, "应用筛选", btnPrimary, as.loading || as.exportBusy) {
-				as.applied = collab.AuditFilter{IncludeSecurity: caps.CanViewSecurity && as.filter.includeSecurity}
-				if s := strings.TrimSpace(as.filter.action); s != "" {
-					cp := s
-					as.applied.Action = &cp
+				if !caps.CanViewSecurity {
+					as.filter.includeSecurity = false
 				}
-				if s := strings.TrimSpace(as.filter.result); s != "" {
-					cp := s
-					as.applied.Result = &cp
-				}
-				as.cursors = []*collab.AuditCursor{nil}
-				a.collabAuditLoad(as)
+				a.applyPanelAudit(as, account)
 			}
 			if caps.CanExport && button("aud-exp-"+projectID, "导出筛选结果 CSV", btnOutline, as.exportBusy || as.loading) {
 				a.collabAuditExport(as)
@@ -902,10 +942,23 @@ func (a *App) collabAuditPane(c *ui.Context, p *theme.Palette, projectID string,
 						a.collabAuditLoadDetail(as, entry.AuditID)
 					}
 				})
+				if as.selID == entry.AuditID && as.detailErr != "" {
+					ui.Text(c, as.detailErr).TextColor(p.Destructive)
+				}
 				if as.selID == entry.AuditID && as.detail != nil {
+					ui.Text(c, "请求 "+entry.RequestID+" · 事务 "+entry.TransactionID).FontSize(12).TextColor(p.MutedForeground).Wrap()
+					if account && entry.Result == "Success" && (entry.Action == "account.availability.set" || entry.Action == "auth.gitea.link") {
+						a.panelAuditUndo(c, p, entry, button)
+					}
 					if as.detail.PermissionChange != nil {
 						pc := as.detail.PermissionChange
 						ui.Text(c, fmt.Sprintf("权限变更：%s", pc.Kind)).FontSize(12).TextColor(p.MutedForeground)
+						if pc.Before != nil {
+							ui.Text(c, "变更前："+strings.Join(pc.Before.Values, "、")).TextColor(p.Foreground).Wrap()
+						}
+						if pc.After != nil {
+							ui.Text(c, "变更后："+strings.Join(pc.After.Values, "、")).TextColor(p.Foreground).Wrap()
+						}
 					}
 					for _, de := range as.detail.DerivedEvents {
 						ui.Text(c, "派生事件："+de.Type).FontSize(11).TextColor(p.MutedForeground)

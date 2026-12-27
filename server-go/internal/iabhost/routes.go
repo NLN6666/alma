@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/collabcaller"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -22,6 +23,22 @@ var HostOps = []string{
 // (app.all; GET routes answer HEAD too).
 func Register(r *router.Registry, h *Hub) {
 	r.Handle(http.MethodGet, "/api/iab/host", Group, false, h.hostState)
+	// Node-spawned shells carry Node's process-local proof. Let Node
+	// authenticate those, never forward an unverified thread to the desktop.
+	r.Handle(http.MethodPost, "/api/iab/collab", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+		thread := r.Header.Get("X-Alma-Thread-Id")
+		if !collabcaller.Valid(thread, r.Header.Get("X-Alma-Collab-Proof")) {
+			return httpx.ErrDefer
+		}
+		req, ok := httpx.JSONBody(r, body, over)
+		if !ok {
+			return httpx.ErrDefer
+		}
+		req.Set("thread", thread)
+		status, out := h.Request(r.Context(), "collab", req)
+		httpx.JSON(w, r, status, out)
+		return nil
+	})
 	for _, op := range HostOps {
 		for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 			r.Handle(m, "/api/iab/"+op, Group, m != http.MethodGet, h.forward(op))

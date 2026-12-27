@@ -84,7 +84,8 @@ type collabTaskDrawerState struct {
 	subManualPRURL string
 	subConfirm     bool
 
-	commentBody string
+	commentBody   string
+	knowledgeNote string
 
 	reviewApprove        bool
 	reviewReason         string
@@ -94,9 +95,11 @@ type collabTaskDrawerState struct {
 	reopenReason string
 	gateReason   string
 
-	planLocal       string
-	dueLocal        string
-	shiftDownstream bool
+	planSource, dueSource string
+	scheduleZone          string
+	planLocal             string
+	dueLocal              string
+	shiftDownstream       bool
 
 	milestoneNote string
 
@@ -130,6 +133,51 @@ type collabTaskDrawerState struct {
 	showDanger   bool
 }
 
+// Bind each input to its own server value. Unrelated SSE updates must not discard an edit.
+func (ts *collabTaskDrawerState) bindSchedule(task *collab.ProjectTaskView, zone string) bool {
+	value := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	plan, due := value(task.PlannedStartAt), value(task.DueAt)
+	if zone != "" && ts.scheduleZone == zone && plan == ts.planSource && due == ts.dueSource {
+		return true
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil || zone == "" {
+		return false
+	}
+	local := func(raw string) (string, bool) {
+		if raw == "" {
+			return "", true
+		}
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return "", false
+		}
+		return t.In(loc).Format("2006-01-02T15:04:05.999"), true
+	}
+	p, ok := local(plan)
+	if !ok {
+		return false
+	}
+	d, ok := local(due)
+	if !ok {
+		return false
+	}
+	if ts.scheduleZone != zone || ts.planSource != plan {
+		ts.planLocal, ts.planSource = p, plan
+	}
+	if ts.scheduleZone != zone || ts.dueSource != due {
+		ts.dueLocal, ts.dueSource = d, due
+		ts.shiftDownstream = false
+	}
+	ts.scheduleZone = zone
+	return true
+}
+
 func (ts *collabTaskDrawerState) stopTimer() {
 	if ts.gateTimer != nil {
 		ts.gateTimer.Stop()
@@ -146,7 +194,7 @@ func (ts *collabTaskDrawerState) reset() {
 		accessViewers:  map[string]bool{},
 		signersDraft:   map[string]bool{},
 		reviewApprove:  true,
-		showHistory:    true,
+		showSchedule:   true,
 	}
 }
 
@@ -192,7 +240,7 @@ func (ts *collabTaskDrawerState) resetForNode(nodeID string) {
 		accessViewers:  map[string]bool{},
 		signersDraft:   map[string]bool{},
 		reviewApprove:  true,
-		showHistory:    true,
+		showSchedule:   true,
 	}
 }
 
@@ -494,6 +542,10 @@ func (a *App) collabRunTaskCmd(p *pendingTaskCmd) {
 					return
 				}
 				if collab.IsUncertainCommandError(err) {
+					// Recovery actions are above the form that submitted the command.
+					if ts.activeNodeID == nodeID && ws.syncProjID == projID {
+						ws.drawerScroll.Y = 0
+					}
 					p.unknown = true
 					p.verified = false
 					p.verifyNote = ""
