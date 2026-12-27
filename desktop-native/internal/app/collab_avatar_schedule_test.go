@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -104,9 +105,11 @@ func TestCollabAvatarWakeWithoutDrawer(t *testing.T) {
 	a.post = func(fn func()) { updates <- fn }
 	s := &a.collab
 	s.host = a
-	s.ready = true
+	s.native.connected = true
+	s.native.session = &collab.SessionState{Session: collab.SessionView{UserID: "u"}}
 	s.shown = true
-	s.links.selection = linkSelection{User: "u", Project: "p"}
+	s.native.ws.syncProjID = "p"
+	s.native.ws.syncState.Phase = collab.SyncLive
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Params struct{ Name string } }
 		json.NewDecoder(r.Body).Decode(&req)
@@ -154,7 +157,7 @@ func TestCollabAvatarWakeWithoutDrawer(t *testing.T) {
 	if err != nil || !ok || rec.BlockedReason != "task_locked" {
 		t.Fatalf("not waiting on dependency: %+v %v", rec, err)
 	}
-	s.links.selection.User = "other"
+	s.native.session.Session.UserID = "other"
 	a.wakeAvatar()
 	if s.delivery != nil && s.delivery.path == avatarGrantPath(dir, linkStoreKey(a.client.Base, s.panel, "u"), "p") {
 		t.Fatal("old identity still scheduled")

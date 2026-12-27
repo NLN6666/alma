@@ -1,14 +1,17 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
-	"github.com/yetone/alma/desktop-native/internal/theme"
+	"path/filepath"
 	"sort"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 	s := &a.collab
-	if s.shown || a.current == "" || s.pending.ID != "" || a.linkKey() == "" {
+	if s.shown || a.current == "" || a.linkKey() == "" {
 		return
 	}
 	root := a.threadProjectWS(a.current)
@@ -23,6 +26,10 @@ func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 	book, err := readLinks(key)
 	binding := book.Roots[root.ID]
 	edge := book.Chats[chat.ID]
+	user := s.activeUserID()
+	if user == "" {
+		return
+	}
 	s.shown = true
 	s.dropFlow()
 	s.status = ""
@@ -30,12 +37,17 @@ func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 		s.status = "当前工作区没有匹配的关联。请打开项目或任务并选择关联。"
 		return
 	}
-	f := &linkFlow{key: key, current: a.current, book: book, target: linkIdentity{User: s.links.selection.User, Project: binding.Project, Task: edge.Task}}
+	s.links.selection.Epoch++
+	s.links.selection.User = user
+	s.links.selection.Project = binding.Project
+	s.links.selection.Task = edge.Task
+	f := &linkFlow{key: key, current: a.current, book: book, target: linkIdentity{User: user, Project: binding.Project, Task: edge.Task}}
 	s.links.flow = f
 	a.loadLink(f, *chat.WorkspaceID, "return")
 }
 
 func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
+	cp := a.collabTheme(p)
 	s := &a.collab
 	if f.key == "" {
 		f.key = a.linkKey()
@@ -54,19 +66,19 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		return
 	}
 	if f.learning != nil {
-		a.learningView(c, p, f)
+		a.learningView(c, cp.pal, f)
 		return
 	}
 	if f.swarm != nil {
-		a.swarmView(c, p, f)
+		a.swarmView(c, cp.pal, f)
 		return
 	}
 	if f.avatar != nil {
-		a.avatarView(c, p, f)
+		a.avatarView(c, cp.pal, f)
 		return
 	}
 	if f.design != nil {
-		a.designView(c, p, f)
+		a.designView(c, cp.pal, f)
 		return
 	}
 	if f.dev != nil {
@@ -75,197 +87,402 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			s.status = "工作区不再受信任，已暂停开发。"
 			return
 		}
-		a.devView(c, p, f)
+		a.devView(c, cp.pal, f)
 		return
 	}
-	text := func(label string) { ui.Text(c, label).TextColor(p.Foreground).FontSize(13).MaxLines(3) }
+	text := func(label string) { ui.Text(c, label).TextColor(cp.ink).FontSize(13).MaxLines(3) }
 	button := func(key, label string) bool {
-		return mgBtn(c.Key(key), p, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).Clicked()
+		return mgBtn(c.Key(key), cp.pal, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).Clicked()
 	}
-	ui.Scroll(c.Key("links")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).Padding(20).Gap(9).FillWidth().Children(func() {
-			if sButton(c.Key("cancel-link"), p, btnGhost, "取消，返回协作页面", false).Clicked() {
-				s.dropFlow()
-				return
-			}
-			text("项目 ID · " + f.target.Project)
-			if f.target.Task != "" {
-				text("任务 ID · " + f.target.Task + "  版本 " + f.target.Version)
-			}
+
+	projName := a.collabProjectTitleByID(f.target.Project)
+	taskTitle := a.collabTaskTitleByID(f.target.Project, f.target.Task)
+
+	ui.Scroll(c.Key("links")).Grow(1).FillWidth().MinHeight(0).Background(cp.shell).Children(func() {
+		cpPageSheet(c, cp, 880, func() {
+			// Top navigation row
+			ui.Row(c.Key("links-top")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				if mgBtn(c.Key("cancel-link"), cp.pal, btnOpt{Label: "取消，返回协作页面", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
+					a.collabLeaveFlow()
+					return
+				}
+				ui.Box(c).Grow(1)
+				if f.assist {
+					cpStatusPill(c, cp, "ready", "AI 引用与交付")
+				} else {
+					cpStatusPill(c, cp, "locked", "本地工作区关联")
+				}
+			})
+
+			// Target Context Card (human-readable titles + compact short-ID chips)
+			cpCard(c, cp, "links-target", cp.cardPad(), func() {
+				heading := projName
+				sub := ""
+				if taskTitle != "" {
+					heading = taskTitle
+					sub = projName
+				}
+				if heading == "" {
+					if f.target.Task != "" {
+						heading = "关联任务工作区"
+					} else {
+						heading = "关联项目工作区"
+					}
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
+					ui.Row(c).Size(38, 38).Radius(10).Background(cp.brandSoft).Border(1, cp.brandBorder).
+						Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
+						ic := cpIcFolderKanban
+						if f.assist {
+							ic = cpIcSparkles
+						}
+						ui.Icon(c, ic).Size(18, 18).TextColor(cp.brand)
+					})
+					ui.Column(c).Grow(1).MinWidth(200).Gap(3).Children(func() {
+						ui.Text(c, heading).FontSize(18).FontWeight(650).TextColor(cp.ink).Wrap()
+						if sub != "" {
+							ui.Text(c, sub).FontSize(12.5).TextColor(cp.muted)
+						}
+					})
+				})
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					cpMonoChip(c, cp, "项目 "+cpShortID(f.target.Project))
+					if f.target.Task != "" {
+						vLbl := "任务 " + cpShortID(f.target.Task)
+						if f.target.Version != "" {
+							vLbl += " · v" + f.target.Version
+						}
+						cpMonoChip(c, cp, vLbl)
+					}
+				})
+				if f.assist && f.work == nil {
+					cpBanner(c, cp, "links-assist-note", "info", "", "选择已关联的工作树和对话以引用任务并交付；发送前可以删减引用。", nil)
+				}
+				if f.target.Task != "" && !f.busy && f.work == nil && f.confirm == "" && (f.spaces != nil || f.workspace == "") {
+					hasTools := learningEnabled() || (!webBuild && swarmEnabled()) || (!f.target.Archived && !webBuild && designEnabled())
+					if hasTools {
+						cpDivider(c, cp)
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+							ui.Text(c, "任务扩展工具").FontSize(12).FontWeight(550).TextColor(cp.muted)
+							if learningEnabled() && mgBtn(c.Key("learning"), cp.pal, btnOpt{Label: "项目学习", AriaLabel: "项目学习 · 证据与经验", V: btnOutline, Icon: cpIcBookOpen, Sm: true}).Clicked() {
+								a.openLearning(f, "")
+								return
+							}
+							if !webBuild && swarmEnabled() && mgBtn(c.Key("swarm"), cp.pal, btnOpt{Label: "成员与分身", AriaLabel: "成员与分身 · 打开任务讨论", V: btnOutline, Icon: cpIcUsers, Sm: true}).Clicked() {
+								f.swarm = &swarmRoom{selected: map[string]bool{}, purpose: "discuss"}
+								a.swarmSend(f, []swarmRequest{{Op: "sync"}}, nil)
+								return
+							}
+							if i := f.target; !i.Archived && !webBuild && designEnabled() && mgBtn(c.Key("design"), cp.pal, btnOpt{Label: "Design 设计画布", AriaLabel: "Design · 打开设计画布", V: btnOutline, Icon: cpIcPalette, Sm: true}).Clicked() {
+								f.design = &designRoom{}
+								a.designRequest(f, "open", designAsset{})
+								return
+							}
+						})
+					}
+				}
+			})
+
 			if f.notice != "" {
-				text(f.notice)
+				cpBanner(c, cp, "links-notice", "info", "", f.notice, nil)
 			}
 			if f.busy {
-				text("正在核对身份、权限和本地工作树…")
+				cpCard(c, cp, "links-busy", 24, func() {
+					ui.Text(c, "正在核对身份、权限和本地工作树…").FontSize(13).TextColor(cp.muted)
+				})
 				return
 			}
 			if f.work != nil {
-				a.workView(c, p, f, button)
+				a.workView(c, cp.pal, f, button)
 				return
-			}
-			if f.assist {
-				text("交给 AI · 选择已关联的工作树和对话。发送前可以删减引用。")
 			}
 			if f.confirm != "" {
-				text(f.confirm)
-				if button("confirm", "确认操作") {
-					f.confirm = ""
-					a.loadLink(f, f.workspace, f.action)
-				}
-				if button("back", "返回选择") {
-					f.confirm = ""
-				}
+				cpCard(c, cp, "links-confirm", cp.cardPad(), func() {
+					cpBanner(c, cp, "links-confirm-box", "warn", "请确认此操作", f.confirm, func() {
+						if mgBtn(c.Key("back"), cp.pal, btnOpt{Label: "返回选择", V: btnGhost, Sm: true}).Clicked() {
+							f.confirm = ""
+						}
+						if mgBtn(c.Key("confirm"), cp.pal, btnOpt{Label: "确认操作", V: btnPrimary, Sm: true}).Clicked() {
+							f.confirm = ""
+							a.loadLink(f, f.workspace, f.action)
+						}
+					})
+				})
 				return
 			}
+
+			// Workspace selection list
 			if f.spaces != nil || f.workspace == "" {
-				if f.target.Task != "" && learningEnabled() && button("learning", "项目学习 · 证据与经验") {
-					a.openLearning(f, "")
+				if !webBuild && a.githubChooser(c, cp.pal, f, button, text) {
 					return
 				}
-				if !webBuild && f.target.Task != "" && swarmEnabled() && button("swarm", "成员与分身 · 打开任务讨论") {
-					f.swarm = &swarmRoom{selected: map[string]bool{}, purpose: "discuss"}
-					a.swarmSend(f, []swarmRequest{{Op: "sync"}}, nil)
-					return
-				}
-				if !webBuild && a.githubChooser(c, p, f, button, text) {
-					return
-				}
-				if i := f.target; i.Task != "" && !i.Archived && !webBuild && designEnabled() && button("design", "Design · 打开设计画布") {
-					f.design = &designRoom{}
-					a.designRequest(f, "open", designAsset{})
-					return
-				}
-				text("选择实际工作区。子工作树沿用根项目关联，执行目录仍为所选工作树。")
-				for _, w := range f.spaces {
-					if w.IsTemporary || sbWsArchived(&w) {
-						continue
+				cpCard(c, cp, "links-ws-card", cp.cardPad(), func() {
+					ui.Column(c).Gap(2).Children(func() {
+						ui.Text(c, "选择本地工作区").FontSize(15.5).FontWeight(640).TextColor(cp.ink)
+						ui.Text(c, "子工作树沿用根项目关联，执行目录仍为所选工作树。").FontSize(12.5).TextColor(cp.muted)
+					})
+					wsShown := 0
+					for _, w := range f.spaces {
+						if w.IsTemporary || sbWsArchived(&w) {
+							continue
+						}
+						wsShown++
+						ws := w
+						displayName := ws.Name
+						if displayName == "" || displayName == ws.Path {
+							displayName = filepath.Base(ws.Path)
+						}
+						b, isLinked := f.book.Roots[ws.ID]
+						linkedHere := isLinked && b.Project == f.target.Project
+						ui.Row(c.Key("wsrow-"+ws.ID)).FillWidth().Padding(12, 14).Gap(12).AlignItems(ui.Center).
+							Radius(10).Background(cp.surfaceSubtle).Border(1, cp.line).Children(func() {
+							emblemBg, emblemBd, emblemFg := cp.surfaceWell, cp.line, cp.muted
+							if linkedHere {
+								emblemBg, emblemBd, emblemFg = cp.done.bg, cp.done.border, cp.done.dot
+							}
+							ui.Row(c).Size(36, 36).Radius(8).Background(emblemBg).Border(1, emblemBd).
+								Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
+								ui.Icon(c, cpIcFolder).Size(17, 17).TextColor(emblemFg)
+							})
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+									ui.Text(c, displayName).FontSize(14).FontWeight(600).TextColor(cp.ink).MaxLines(1)
+									if linkedHere {
+										cpStatusPill(c, cp, "done", "已关联本项目")
+									}
+								})
+								ui.Text(c, ws.Path).FontSize(12).TextColor(cp.muted).MaxLines(1)
+							})
+							if ws.RemoteHostID != nil {
+								cpTagPill(c, cp, "locked", "远程目录未映射")
+								return
+							}
+							v := btnOutline
+							if linkedHere || f.assist {
+								v = btnPrimary
+							}
+							if mgBtn(c.Key("ws:"+ws.ID), cp.pal, btnOpt{
+								Label:     "选择工作区",
+								AriaLabel: "选择工作区 · " + ws.ID,
+								V:         v,
+								Sm:        true,
+								Disabled:  f.busy,
+							}).Clicked() {
+								a.loadLink(f, ws.ID, "inspect")
+								return
+							}
+						})
 					}
-					text(w.Name + " · " + w.Path)
-					if w.RemoteHostID != nil {
-						text("远程目录尚未映射，不能作为本机目标。")
-						continue
+					if wsShown == 0 {
+						cpEmptyState(c, cp, cpIcFolder, "暂无可用的本地工作区", "请先在 Alma 中添加一个本地项目目录。", nil)
 					}
-					if button("ws:"+w.ID, "选择工作区 · "+w.ID) {
-						a.loadLink(f, w.ID, "inspect")
-						return
+
+					// Existing project root associations that can be removed
+					var linkedRoots []string
+					for root, b := range f.book.Roots {
+						if b.Project == f.target.Project {
+							linkedRoots = append(linkedRoots, root)
+						}
 					}
-				}
-				for root, b := range f.book.Roots {
-					if b.Project == f.target.Project && button("remove:"+root, "解除根工作区关联 · "+root) {
-						f.tree.Root = root
-						f.action = "unlink"
-						f.confirm = "仅移除此工作区与项目、任务对话的本机关联，保留文件和对话。"
+					sort.Strings(linkedRoots)
+					if len(linkedRoots) > 0 {
+						cpDivider(c, cp)
+						ui.Text(c, "已关联到本项目的根工作区").FontSize(12).FontWeight(600).TextColor(cp.muted)
+						for _, root := range linkedRoots {
+							rID := root
+							rLabel := rID
+							for _, w := range f.spaces {
+								if w.ID == rID && w.Name != "" {
+									rLabel = w.Name + " · " + w.Path
+									break
+								}
+							}
+							ui.Row(c.Key("rmrow-"+rID)).FillWidth().Padding(8, 12).Gap(10).AlignItems(ui.Center).
+								Radius(8).Background(cp.surfaceSubtle).Border(1, cp.line).Children(func() {
+								ui.Text(c, rLabel).FontSize(12.5).TextColor(cp.ink).Grow(1).MaxLines(1)
+								if mgBtn(c.Key("remove:"+rID), cp.pal, btnOpt{
+									Label:     "解除关联",
+									AriaLabel: "解除根工作区关联 · " + rID,
+									V:         btnDanger,
+									Sm:        true,
+									Disabled:  f.busy,
+								}).Clicked() {
+									f.tree.Root = rID
+									f.action = "unlink"
+									f.confirm = "仅移除此工作区与项目、任务对话的本机关联，保留文件和对话。"
+								}
+							})
+						}
 					}
-				}
+				})
 				return
 			}
+
+			// Inspected workspace, Git remotes & binding status card
 			t, i := f.tree, f.target
 			b := f.book.Roots[t.Root]
-			text("根工作区 · " + t.Root + " · " + t.RootPath)
-			text("实际目录 · " + t.Path + "  " + t.Branch)
-			if i.URL != "" {
-				text("项目仓库 · " + i.URL + "  ID " + i.Repository)
-				text("绑定 ID · " + i.Binding)
-			} else {
-				text("项目没有可验证的仓库绑定，仅关联项目和对话。")
-			}
-			var names []string
-			for name := range t.Remotes {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				url := t.Remotes[name]
-				if url == "" {
-					text(name + " · 请使用不含凭据的单一 HTTPS 地址")
-					continue
-				}
-				text(name + " · " + url)
-				if i.URL != "" && url == i.URL && button("remote:"+name, "选择远端 · "+name) {
-					f.remote = name
-				}
-			}
-			if f.remote != "" {
-				text("已选择 · " + f.remote)
-			}
-			if !t.matches(b, i, s.gitea) || f.remote != b.Remote {
-				if b.Project != "" {
-					text("原项目 ID · " + b.Project)
-				}
-				if t.matches(t.binding(i, f.remote), i, s.gitea) {
-					if button("bind", "关联此工作区") {
-						f.action = "bind"
-						f.confirm = "将 " + t.RootPath + " 关联到 " + i.Project + "。改绑其他项目将移除原任务关联，不删除对话。"
+			cpCard(c, cp, "links-inspect", cp.cardPad(), func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					ui.Text(c, "工作树与仓库核验").FontSize(15.5).FontWeight(640).TextColor(cp.ink).Grow(1)
+					if t.Branch != "" {
+						cpMonoChip(c, cp, "分支 "+t.Branch)
 					}
-				} else {
-					text("请核对 Gitea 配置和远端，确认匹配后再关联。")
+				})
+				cpSubtleCard(c, cp, "links-paths", 12, func() {
+					ui.Text(c, "根工作区："+t.RootPath).FontSize(12.5).TextColor(cp.ink).Wrap()
+					ui.Text(c, "实际目录："+t.Path).FontSize(12).TextColor(cp.muted).Wrap()
+					if i.URL != "" {
+						ui.Text(c, "项目仓库："+i.URL+"（ID "+i.Repository+" · 绑定 "+cpShortID(i.Binding)+"）").FontSize(12).TextColor(cp.muted).Wrap()
+					} else {
+						ui.Text(c, "项目没有可验证的仓库绑定，仅关联项目和对话。").FontSize(12).TextColor(cp.muted)
+					}
+				})
+				var names []string
+				for name := range t.Remotes {
+					names = append(names, name)
 				}
-				return
-			}
-			text("已关联 · " + i.Project)
-			if !webBuild && avatarEnabled() && button("avatar", "项目分身与预授权 (ADE)") {
-				f.avatar = &avatarDesk{}
-				return
-			}
-			if i.URL != "" && button("browse", "浏览关联仓库") {
-				f.code = &codeBrowser{url: i.URL}
-				a.codeGo(f, codeLocation{kind: "identity"}, false)
-				return
-			}
+				sort.Strings(names)
+				if len(names) > 0 {
+					ui.Text(c, "Git 远端").FontSize(12.5).FontWeight(600).TextColor(cp.muted)
+					for _, name := range names {
+						rName := name
+						url := t.Remotes[rName]
+						ui.Row(c.Key("rem-"+rName)).FillWidth().Padding(9, 12).Gap(10).AlignItems(ui.Center).
+							Radius(8).Background(cp.surfaceSubtle).Border(1, cp.line).Children(func() {
+							cpMonoChip(c, cp, rName)
+							if url == "" {
+								ui.Text(c, "请使用不含凭据的单一 HTTPS 地址").FontSize(12).TextColor(cp.danger.fg).Grow(1)
+								return
+							}
+							ui.Text(c, url).FontSize(12).TextColor(cp.ink).Grow(1).MaxLines(1)
+							if f.remote == rName {
+								cpStatusPill(c, cp, "done", "已选择")
+							} else if i.URL != "" && url == i.URL && button("remote:"+rName, "选择远端 · "+rName) {
+								f.remote = rName
+							}
+						})
+					}
+				}
+
+				if !t.matches(b, i, s.gitea) || f.remote != b.Remote {
+					if b.Project != "" {
+						ui.Text(c, "当前已绑定其他项目："+cpShortID(b.Project)).FontSize(12).TextColor(cp.muted)
+					}
+					if t.matches(t.binding(i, f.remote), i, s.gitea) {
+						ui.Row(c).Justify(ui.End).Children(func() {
+							if mgBtn(c.Key("bind"), cp.pal, btnOpt{Label: "关联此工作区", V: btnPrimary, Sm: true}).Clicked() {
+								f.action = "bind"
+								f.confirm = "将 " + t.RootPath + " 关联到 " + i.Project + "。改绑其他项目将移除原任务关联，不删除对话。"
+							}
+						})
+					} else {
+						cpBanner(c, cp, "links-mismatch", "warn", "", "请核对 Gitea 配置和远端，确认匹配后再关联。", nil)
+					}
+					return
+				}
+
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					cpStatusPill(c, cp, "done", "已关联工作区")
+					ui.Box(c).Grow(1)
+					if avatarEnabled() && button("avatar", "项目分身与预授权 (ADE)") {
+						f.avatar = &avatarDesk{}
+						return
+					}
+					if i.URL != "" && mgBtn(c.Key("browse"), cp.pal, btnOpt{Label: "浏览关联仓库", V: btnOutline, Icon: cpIcGitBranch, Sm: true}).Clicked() {
+						f.code = &codeBrowser{url: i.URL}
+						a.codeGo(f, codeLocation{kind: "identity"}, false)
+						return
+					}
+					if i.Task != "" && !i.Archived && !webBuild && devEnabled() {
+						if !a.tpTrusted(t.Root) {
+							ui.Text(c, "轻量开发需先信任此工作区").FontSize(12).TextColor(cp.muted)
+						} else if mgBtn(c.Key("dev"), cp.pal, btnOpt{Label: "轻量开发", V: btnOutline, Icon: cpIcTerminal, Sm: true}).Clicked() {
+							f.dev = &devDesk{client: a.client}
+							a.devRequest(f, "list", ".")
+							return
+						}
+					}
+				})
+			})
+
 			if i.Task == "" {
 				return
 			}
-			if !i.Archived && !webBuild && devEnabled() {
-				if !a.tpTrusted(t.Root) {
-					text("轻量开发需要受信任的本地工作区。请先在项目菜单核对信任设置。")
-				} else if button("dev", "轻量开发") {
-					f.dev = &devDesk{client: a.client}
-					a.devRequest(f, "list", ".")
-					return
-				}
-			}
-			if i.Archived {
-				text("已归档，只能打开已关联对话。")
-			} else if button("new", "新建并关联对话") {
-				f.action = "new"
-				f.confirm = "在 " + t.Path + " 新建空白对话，不发送消息。"
-			}
-			for _, chat := range f.chats {
-				if chat.WorkspaceID == nil || *chat.WorkspaceID != t.Workspace || chat.IsIncognito {
-					continue
-				}
-				edge := f.book.Chats[chat.ID]
-				same := edge == (localChat{t.Root, t.Workspace, i.Task, linkDigest(t.Path)})
-				if i.Archived && !same {
-					continue
-				}
-				text(chat.Title + " · " + chat.ID)
-				if same {
-					if !i.Archived && button("work:"+chat.ID, "引用任务与交付 · "+chat.Title) {
-						f.chat = chat.ID
-						f.work = &workState{model: a.pickModelFor(chat.ID), op: "preview"}
-						a.loadLink(f, t.Workspace, "work")
-						return
+
+			// Linked conversations card
+			cpCard(c, cp, "links-chats", cp.cardPad(), func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Text(c, "关联任务对话").FontSize(15.5).FontWeight(640).TextColor(cp.ink)
+						if i.Archived {
+							ui.Text(c, "任务已归档，只能打开已关联对话。").FontSize(12).TextColor(cp.muted)
+						}
+					})
+					if !i.Archived && mgBtn(c.Key("new"), cp.pal, btnOpt{Label: "新建并关联对话", V: btnPrimary, Icon: cpIcPlus, Sm: true}).Clicked() {
+						f.action = "new"
+						f.confirm = "在 " + t.Path + " 新建空白对话，不发送消息。"
 					}
-					if button("open:"+chat.ID, "打开已关联对话") {
-						f.chat = chat.ID
-						a.loadLink(f, t.Workspace, "open")
-						return
+				})
+				chatCount := 0
+				for _, chat := range f.chats {
+					if chat.WorkspaceID == nil || *chat.WorkspaceID != t.Workspace || chat.IsIncognito {
+						continue
 					}
-					if button("detach:"+chat.ID, "解除对话关联") {
-						f.chat = chat.ID
-						f.action = "detach"
-						f.confirm = "解除关联，保留对话和历史消息。"
+					edge := f.book.Chats[chat.ID]
+					same := edge == (localChat{t.Root, t.Workspace, i.Task, linkDigest(t.Path)})
+					if i.Archived && !same {
+						continue
 					}
-				} else if button("attach:"+chat.ID, "关联此对话") {
-					f.chat = chat.ID
-					f.action = "attach"
-					f.confirm = "关联对话 " + chat.ID + "，不移动历史消息。"
-					if edge.Task != "" {
-						f.confirm += " 将替换原任务关联：" + edge.Task
-					}
+					chatCount++
+					ch := chat
+					ui.Row(c.Key("chatrow-"+ch.ID)).FillWidth().Padding(11, 14).Gap(10).AlignItems(ui.Center).
+						Radius(10).Background(cp.surfaceSubtle).Border(1, cp.line).Wrap().Children(func() {
+						ui.Column(c).Grow(1).MinWidth(180).Gap(2).Children(func() {
+							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, ch.Title).FontSize(13.5).FontWeight(580).TextColor(cp.ink).MaxLines(1)
+								if same {
+									cpTagPill(c, cp, "done", "已关联")
+								}
+							})
+							ui.Text(c, cpShortID(ch.ID)).FontSize(11.5).TextColor(cp.muted)
+						})
+						if same {
+							if !i.Archived && mgBtn(c.Key("work:"+ch.ID), cp.pal, btnOpt{
+								Label:     "引用并交给 AI",
+								AriaLabel: "引用任务与交付 · " + ch.Title,
+								V:         btnPrimary,
+								Icon:      cpIcSparkles,
+								Sm:        true,
+							}).Clicked() {
+								f.chat = ch.ID
+								f.work = &workState{model: a.pickModelFor(ch.ID), op: "preview"}
+								a.loadLink(f, t.Workspace, "work")
+								return
+							}
+							if mgBtn(c.Key("open:"+ch.ID), cp.pal, btnOpt{Label: "打开已关联对话", V: btnOutline, Sm: true}).Clicked() {
+								f.chat = ch.ID
+								a.loadLink(f, t.Workspace, "open")
+								return
+							}
+							if mgBtn(c.Key("detach:"+ch.ID), cp.pal, btnOpt{Label: "解除关联", AriaLabel: "解除对话关联", V: btnGhost, Sm: true}).Clicked() {
+								f.chat = ch.ID
+								f.action = "detach"
+								f.confirm = "解除关联，保留对话和历史消息。"
+							}
+						} else if mgBtn(c.Key("attach:"+ch.ID), cp.pal, btnOpt{Label: "关联此对话", V: btnOutline, Sm: true}).Clicked() {
+							f.chat = ch.ID
+							f.action = "attach"
+							f.confirm = "关联对话 " + ch.ID + "，不移动历史消息。"
+							if edge.Task != "" {
+								f.confirm += " 将替换原任务关联：" + edge.Task
+							}
+						}
+					})
 				}
-			}
+				if chatCount == 0 {
+					cpEmptyState(c, cp, cpIcInbox, "当前工作树暂无可用对话", "点击右上角“新建并关联对话”开始协作。", nil)
+				}
+			})
 		})
 	})
 }

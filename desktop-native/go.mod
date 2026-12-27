@@ -2,6 +2,8 @@ module github.com/yetone/alma/desktop-native
 
 go 1.27.3
 
+godebug x509sslcertoverrideplatform=0
+
 tool github.com/egoist/mygo/cmd/mygo
 
 require (

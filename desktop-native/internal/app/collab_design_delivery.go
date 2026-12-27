@@ -82,8 +82,14 @@ var errDesignUnknown = errors.New("未取得有效回执。请先核实发布状
 type designCall func(context.Context, string, any, any) error
 
 func designAgent(panel string, i linkIdentity) (designCall, error) {
+	if collabBase(panel) != panel {
+		return nil, errDesignAuth
+	}
+	if nc := collabNativeClient(panel, i.User); nc != nil {
+		return nativeDesignCall(nc, i), nil
+	}
 	ag, e := panelAgentFor(os.Getenv("ALMA_DESIGN_MCP_FILE"), panel, i)
-	if e != nil || collabBase(panel) != panel {
+	if e != nil {
 		return nil, errDesignAuth
 	}
 	return ag.call, nil

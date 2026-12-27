@@ -89,7 +89,8 @@ type btnOpt struct {
 	Spin     bool
 	Label    string
 	Disabled bool
-	IconOnly bool // a square button with just the icon; Label is its tooltip
+	IconOnly  bool   // a square button with just the icon; Label is its tooltip
+	AriaLabel string // optional accessibility/test label overriding Label on ButtonBase.Label(...)
 }
 
 type btnBgKey struct{}
@@ -148,10 +149,14 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 	if o.Sm || o.V == btnOutlineSm {
 		h, px = 26, sgButtonSmX
 	}
+	a11y := o.Label
+	if o.AriaLabel != "" {
+		a11y = o.AriaLabel
+	}
 	b := ui.ButtonBase(c).Height(h).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Gap(sgIconX).
-		Label(o.Label).Disabled(o.Disabled)
+		Label(a11y).Disabled(o.Disabled)
 	if o.IconOnly {
-		b.Width(h).Tooltip(o.Label)
+		b.Width(h).Tooltip(a11y)
 	} else {
 		b.Padding(0, px)
 	}

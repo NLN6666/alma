@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -37,8 +38,8 @@ func TestCollabGitHubNoProviderFallback(t *testing.T) {
 	cancelled := false
 	b := &codeBrowser{github: &githubTarget{host: "https://github.test", repo: "one/repo"}, here: codeLocation{kind: "pull", number: "4"}, lines: []string{"private"}}
 	f := &linkFlow{code: b, cancel: func() { cancelled = true }}
-	s := collabState{shown: true, ready: true, links: linkSession{nonce: "session", selection: linkSelection{User: "u", Epoch: 1}, flow: f}}
-	s.refreshCode(collabMessage{ID: "session", Payload: `{"epoch":2,"user":"u"}`})
+	s := collabState{shown: true, links: linkSession{selection: linkSelection{User: "u", Epoch: 1}, flow: f}}
+	s.invalidateCodeSelection()
 	if !cancelled || s.links.flow != nil {
 		t.Fatal("Gitea event restarted GitHub locator")
 	}
@@ -48,9 +49,9 @@ func TestCollabGitHubManualPRView(t *testing.T) {
 	a.client = api.NewClient("http://127.0.0.1:23001")
 	s := &a.collab
 	s.panel = "https://panel.test/"
-	s.ready = true
 	s.shown = true
-	s.links.selection.User = "u"
+	s.native.connected = true
+	s.native.session = &collab.SessionState{Session: collab.SessionView{UserID: "u"}}
 	i := linkIdentity{Task: "task", Binding: "existing", URL: "https://git.test/org/private/", Repository: "10"}
 	g := &githubTarget{host: "https://github.test", repo: "team/demo", repository: "11"}
 	b := &codeBrowser{github: g, user: "reader", account: "8", here: codeLocation{kind: "pull", number: "4"}, url: g.host + "/" + g.repo + "/", page: api.CodePage{Head: strings.Repeat("a", 40), CI: "failure"}, lines: []string{"public title"}}

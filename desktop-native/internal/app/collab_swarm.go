@@ -1,17 +1,15 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
-	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"reflect"
 	"time"
 
-	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 )
 
 type swarmCard struct {
@@ -82,53 +80,21 @@ func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route s
 	if panel == "" || collabBase(panel) != panel || !validLinkID.MatchString(i.Project) || !validLinkID.MatchString(i.Task) {
 		return v, errSwarm
 	}
-	const name = "__Host-CollabPanel.Session"
-	cookies, err := mygo.NewSession("alma-collab:" + panel).Cookies.List(mygo.CookieFilter{URL: panel, Name: name, Path: "/"})
-	u := collabURL(panel)
-	if err != nil || len(cookies) != 1 || cookies[0].Domain != u.Hostname() || !cookies[0].Secure || !cookies[0].HTTPOnly {
-		return v, errSwarm
+	if nc := collabNativeClient(panel, i.User); nc != nil {
+		err := nc.PostProjectJSON(ctx, i.Project, route, q, func(body io.Reader) error {
+			return decode(body, &v)
+		})
+		if err != nil {
+			var apiErr *collab.APIError
+			if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
+				return v, errSwarm
+			}
+			var empty T
+			return empty, errSwarmUnknown
+		}
+		return v, nil
 	}
-	jar, _ := cookiejar.New(nil)
-	jar.SetCookies(u, []*http.Cookie{{Name: name, Value: cookies[0].Value, Secure: true, Path: "/"}})
-	client := http.Client{Jar: jar, Timeout: 6 * time.Second, CheckRedirect: swarmNoRedirect}
-	get, err := http.NewRequestWithContext(ctx, "GET", panel+"auth/csrf", nil)
-	if err != nil {
-		return v, errSwarm
-	}
-	res, err := client.Do(get)
-	if err != nil {
-		return v, errSwarmUnknown
-	}
-	var csrf struct{ Token string }
-	err = json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&csrf)
-	res.Body.Close()
-	if res.StatusCode != 200 || err != nil || csrf.Token == "" {
-		return v, errSwarm
-	}
-	data, err := json.Marshal(q)
-	if err != nil {
-		return v, errSwarm
-	}
-	post, err := http.NewRequestWithContext(ctx, "POST", panel+"api/projects/"+i.Project+"/"+route, bytes.NewReader(data))
-	if err != nil {
-		return v, errSwarm
-	}
-	post.Header.Set("Content-Type", "application/json")
-	post.Header.Set("Origin", "https://"+u.Host)
-	post.Header.Set("X-CSRF-Token", csrf.Token)
-	res, err = client.Do(post)
-	if err != nil {
-		return v, errSwarmUnknown
-	}
-	defer res.Body.Close()
-	if res.StatusCode >= 400 && res.StatusCode < 500 {
-		return v, errSwarm
-	}
-	if res.StatusCode != 200 || decode(res.Body, &v) != nil {
-		var empty T
-		return empty, errSwarmUnknown
-	}
-	return v, nil
+	return v, errSwarm
 }
 
 type swarmApproval struct {

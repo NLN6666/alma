@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/design"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -19,18 +20,18 @@ func TestCollabDesignOfflineBeforeStage(t *testing.T) {
 	a, _ := liveApp()
 	a.client = api.NewClient("http://127.0.0.1:23001")
 	s := &a.collab
-	s.shown, s.ready, s.panel = true, true, "https://panel.invalid/"
-	s.links.selection.User = "owner"
+	s.shown, s.panel = true, "https://panel.invalid/"
+	s.native.connected = true
+	s.native.session = &collab.SessionState{Session: collab.SessionView{UserID: "owner"}}
 	id := linkIdentity{User: "owner", Project: "project", Task: "poster", Version: "7"}
 	path := filepath.Join(t.TempDir(), "receipt.json")
-	open := func(target linkIdentity, raw string) *linkFlow {
+	open := func(target linkIdentity, resolved linkIdentity, ok bool) *linkFlow {
 		f := &linkFlow{current: a.current, key: a.linkKey(), action: "design", target: target, design: &designRoom{pending: designRequest{op: "open", path: path}}}
 		s.links.flow = f
-		a.linkResolved(f, raw)
+		a.applyLinkResolved(f, resolved, ok)
 		return f
 	}
-	raw, _ := json.Marshal(id)
-	f := open(id, string(raw))
+	f := open(id, id, true)
 	if f.design.designDraft == nil {
 		t.Fatal(s.status)
 	}
@@ -38,7 +39,7 @@ func TestCollabDesignOfflineBeforeStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.design.pending = designRequest{op: "stage", path: path, identity: id}
-	a.linkResolved(f, "unavailable")
+	a.applyLinkResolved(f, linkIdentity{}, false)
 	if s.links.flow != nil {
 		t.Fatal("unverified editor remained visible")
 	}
@@ -47,14 +48,13 @@ func TestCollabDesignOfflineBeforeStage(t *testing.T) {
 	}
 	other := id
 	other.Task = "another"
-	b, _ := json.Marshal(other)
-	if r := open(other, string(b)).design; r.designDraft == nil || len(r.doc.Layers) != 0 {
+	if r := open(other, other, true).design; r.designDraft == nil || len(r.doc.Layers) != 0 {
 		t.Fatal("draft crossed tasks")
 	}
-	if r := open(id, "unavailable").design; r.designDraft != nil {
+	if r := open(id, linkIdentity{}, false).design; r.designDraft != nil {
 		t.Fatal("failed verification restored draft")
 	}
-	r := open(id, string(raw)).design
+	r := open(id, id, true).design
 	if r.designDraft == nil || !r.dirty || len(r.doc.Layers) != 1 || r.pending.op != "" || r.preview.Data != nil {
 		t.Fatal("lost draft or replayed intent")
 	}

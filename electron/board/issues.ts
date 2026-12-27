@@ -61,7 +61,7 @@ export interface CliResult {
     timedOut?: boolean;
 }
 
-export type CliRunner = (cmd: string, args: string[], opts: { cwd?: string; signal?: AbortSignal; storedLogin?: boolean }) => Promise<CliResult>;
+export type CliRunner = (cmd: string, args: string[], opts: { cwd?: string; signal?: AbortSignal; storedLogin?: boolean; stdin?: string }) => Promise<CliResult>;
 
 export const ISSUE_SYNC_MS = 3 * 60_000;
 export const ISSUE_LIST_LIMIT = 100;
@@ -367,7 +367,17 @@ export const runCli: CliRunner = (cmd, args, opts) =>
         };
         let child: ReturnType<typeof spawn>;
         try {
-            child = spawn(cmd, args, { cwd: opts.cwd && isDir(opts.cwd) ? opts.cwd : undefined, env, signal: opts.signal, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+            child = spawn(cmd, args, {
+                cwd: opts.cwd && isDir(opts.cwd) ? opts.cwd : undefined,
+                env,
+                signal: opts.signal,
+                stdio: [opts.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+                windowsHide: true,
+            });
+            if (opts.stdin !== undefined && child.stdin) {
+                child.stdin.on('error', () => {});
+                child.stdin.end(opts.stdin, 'utf8');
+            }
         } catch (e) {
             const code = (e as NodeJS.ErrnoException).code;
             resolve({ code: -1, stdout: '', stderr: e instanceof Error ? e.message : String(e), missing: code === 'ENOENT' });

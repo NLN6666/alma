@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 )
 
 // The authenticated project session owns polling, not the settings drawer.
@@ -33,14 +34,14 @@ func (s *collabState) stopAvatar() {
 
 func (a *App) avatarSessionPath() string {
 	s := &a.collab
-	if !avatarEnabled() || !s.shown || s.links.selection.Project == "" || a.ctx == nil || a.ctx.Err() != nil {
+	if !avatarEnabled() || !s.shown || s.native.ws.syncState.Phase != collab.SyncLive || s.native.ws.syncProjID == "" || a.ctx == nil || a.ctx.Err() != nil {
 		return ""
 	}
 	key := a.linkKey()
 	if key == "" {
 		return ""
 	}
-	return avatarGrantPath(avatarStoreDir(), key, s.links.selection.Project)
+	return avatarGrantPath(avatarStoreDir(), key, s.native.ws.syncProjID)
 }
 
 func (a *App) wakeAvatar() {
@@ -74,7 +75,7 @@ func (a *App) scheduleAvatar(job *avatarSchedule, delay time.Duration) {
 				return
 			}
 			g, ok, err := loadAvatarGrant(job.path)
-			if err != nil || !ok || g.Panel != s.panel || g.User != s.links.selection.User || g.Project != s.links.selection.Project || (!g.Automatic && g.PendingSyncOp != "revoke") || (g.Status != "Active" && g.PendingSyncOp != "revoke") {
+			if err != nil || !ok || g.Panel != s.panel || g.User != s.activeUserID() || g.Project != s.native.ws.syncProjID || (!g.Automatic && g.PendingSyncOp != "revoke") || (g.Status != "Active" && g.PendingSyncOp != "revoke") {
 				s.stopAvatar()
 				return
 			}

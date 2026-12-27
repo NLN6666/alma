@@ -44,35 +44,49 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		s.dropFlow()
 		return
 	}
+	cp := a.collabTheme(p)
 	btn := func(k, label string) bool {
-		return mgBtn(c.Key(k), p, btnOpt{Label: label, V: btnOutline, Sm: true}).Clicked()
+		return mgBtn(c.Key(k), cp.pal, btnOpt{Label: label, V: btnOutline, Sm: true}).Clicked()
 	}
-	text := func(v string) { ui.Text(c, v).TextColor(p.Foreground).FontSize(13).FillWidth() }
-	if b.review != nil {
-		a.reviewPane(c, f, btn, text)
-		return
-	}
-	if btn("leave-code", "返回协作页面") {
-		s.dropFlow()
+	text := func(v string) { ui.Text(c, v).TextColor(cp.ink).FontSize(13).FillWidth() }
+	if b.github == nil && b.nativeSurface != nil {
+		a.giteaNativeSurfaceView(c, cp.pal, f, btn, text)
 		return
 	}
 	provider := "Gitea"
 	gh := b.github
 	if gh != nil {
 		provider = "GitHub"
-		if btn("change-code", "重新选择代码来源") {
-			s.dropFlow()
-			s.links.flow = &linkFlow{target: f.target}
+	}
+	ui.Row(c.Key("code-topbar")).Shrink(0).FillWidth().Padding(8, 16).Gap(8).AlignItems(ui.Center).Background(cp.rail).Children(func() {
+		if mgBtn(c.Key("leave-code"), cp.pal, btnOpt{Label: "返回协作页面", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
+			a.collabLeaveFlow()
 			return
 		}
-	}
+		if gh != nil {
+			cpStatusPill(c, cp, "inreview", "GitHub 只读")
+			if btn("change-code", "重新选择代码来源") {
+				s.dropFlow()
+				s.links.flow = &linkFlow{target: f.target}
+				return
+			}
+		} else {
+			cpStatusPill(c, cp, "done", "Gitea 已绑定核验")
+		}
+	})
+	cpDivider(c, cp)
 	if f.busy {
-		text("正在核对权限并读取 " + provider + "…")
+		cpPageSheet(c, cp, 1280, func() {
+			cpCard(c, cp, "code-busy", 24, func() {
+				ui.Text(c, "正在核对权限并读取 "+provider+"…").FontSize(13).TextColor(cp.muted)
+			})
+		})
 		return
 	}
 	loc, page := b.here, b.page
-	ui.Scroll(c.Key("code-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(16).Gap(8).Children(func() {
+	ui.Scroll(c.Key("code-scroll")).Grow(1).FillWidth().MinHeight(0).Background(cp.shell).Children(func() {
+		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(1320).Padding(20, 24).Gap(10).Children(func() {
 			original := b.url
 			if gh != nil {
 				text("GitHub · " + gh.host + "/" + gh.repo)
@@ -85,6 +99,19 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				}
 			} else {
 				text(f.target.URL + " · ID " + f.target.Repository)
+				if f.target.Project != "" {
+					ctxLine := "协作上下文 · 项目 " + f.target.Project
+					if f.target.Task != "" {
+						ctxLine += " · 任务 " + f.target.Task
+						if f.target.Version != "" {
+							ctxLine += " v" + f.target.Version
+						}
+					}
+					if f.target.Binding != "" {
+						ctxLine += " · 绑定 " + f.target.Binding
+					}
+					text(ctxLine)
+				}
 			}
 			if btn("original", "在浏览器中打开原对象") {
 				go openExternal(original)
@@ -143,14 +170,15 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				return
 			}
 			if gh == nil && btn("actions", "Actions · 运行与日志") {
-				a.openReview(f, "actions")
+				a.collabOpenNativeGiteaSurface(f, "actions")
 				return
 			}
-			for _, link := range []struct{ path, label string }{
+			for _, link := range []struct{ mode, label string }{
 				{"wiki", "Wiki"}, {"releases", "Release"}, {"settings", "仓库设置"},
 			} {
-				if gh == nil && btn(link.path, "在 Gitea 打开 · "+link.label) {
-					go openExternal(f.target.URL + link.path)
+				if gh == nil && btn(link.mode, link.label) {
+					a.collabOpenNativeGiteaSurface(f, link.mode)
+					return
 				}
 			}
 			if page.Empty {
@@ -175,13 +203,16 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				text("base " + page.Base)
 			}
 			if loc.kind == "pull" || loc.kind == "checks" {
-				pull := "pulls/" + loc.number
 				if gh == nil && btn("deep-review", "文件树、行评论与评审") {
-					a.openReview(f, pull+"/files")
+					a.collabOpenNativeGiteaSurface(f, "pr_review")
 					return
 				}
-				if gh == nil && btn("conflict", "在 Gitea 查看合并与冲突") {
-					go openExternal(f.target.URL + pull)
+				if gh == nil && btn("conflict", "合并与冲突处理") {
+					a.collabOpenNativeGiteaSurface(f, "pr_review")
+					if f.code.nativeSurface != nil {
+						f.code.nativeSurface.tab = "merge"
+					}
+					return
 				}
 				ci := codeCI[page.CI]
 				if ci == "" {
@@ -226,6 +257,8 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							next.branch = loc.branch
 							next.tip = loc.tip
 							next.path = loc.path + "/" + row.Label
+						} else if loc.kind == "commit" && next.kind == "tree" {
+							next.tip = loc.ref
 						}
 						a.codeGo(f, next, true)
 						return
@@ -248,16 +281,73 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				b.offset += block
 			}
 			if b.selected > 0 {
-				text("已选 · " + b.selectionLabel() + " · " + b.lines[b.selected-1])
+				selDisplay, _ := truncateCodeLineDisplay(b.lines[b.selected-1], 300)
+				text("已选 · " + b.selectionLabel() + " · " + selDisplay)
+				if gh == nil && (loc.kind == "diff" || loc.kind == "blob") && f.target.Task != "" {
+					if btn("return-with-ref", "带所选行引用返回原任务") {
+						repoName := strings.TrimSuffix(strings.TrimPrefix(f.target.URL, s.gitea), "/")
+						a.collab.native.ws.task.lastCodeRef = &collabCodeSelectionRef{
+							Provider:       "gitea",
+							Host:           strings.TrimSuffix(s.gitea, "/"),
+							User:           b.user,
+							Account:        b.account,
+							Repo:           repoName,
+							RepositoryID:   f.target.Repository,
+							Kind:           loc.kind,
+							Number:         loc.number,
+							HeadSHA:        page.Head,
+							BaseSHA:        page.Base,
+							RefSHA:         loc.ref,
+							Location:       b.selectionLabel(),
+							LineText:       selDisplay,
+							ProjectID:      f.target.Project,
+							TaskID:         f.target.Task,
+							TaskVersion:    f.target.Version,
+							ReadOnlyManual: false,
+						}
+						a.collabLeaveFlow()
+						return
+					}
+				}
+				if gh != nil && loc.kind == "diff" && f.target.Task != "" {
+					if btn("return-with-gh-ref", "带只读行引用返回原任务") {
+						a.collab.native.ws.task.lastCodeRef = &collabCodeSelectionRef{
+							Provider:       "github",
+							Host:           gh.host,
+							User:           b.user,
+							Account:        b.account,
+							Repo:           gh.repo,
+							RepositoryID:   gh.repository,
+							Kind:           loc.kind,
+							Number:         loc.number,
+							HeadSHA:        page.Head,
+							BaseSHA:        page.Base,
+							Location:       b.selectionLabel(),
+							LineText:       selDisplay,
+							ProjectID:      f.target.Project,
+							TaskID:         f.target.Task,
+							TaskVersion:    f.target.Version,
+							ReadOnlyManual: true,
+						}
+						a.collabLeaveFlow()
+						return
+					}
+				}
 				if gh == nil && loc.kind == "diff" && f.target.Task != "" && !f.target.Archived && btn("quote", "交给 AI · 仅引用所选行") {
-					s.links.flow = &linkFlow{target: f.target, assist: true, quote: workQuote{loc.number, page.Head, page.Base, b.user, b.account, b.selectionLabel(), b.lines[b.selected-1]}}
+					target := f.target
+					quote := workQuote{loc.number, page.Head, page.Base, b.user, b.account, b.selectionLabel(), b.lines[b.selected-1]}
+					retY := s.links.returnScrollY
+					s.dropFlow()
+					s.links.returnScrollY = retY
+					s.links.flow = &linkFlow{target: target, assist: true, quote: quote, directFromTask: true}
 					return
 				}
 			}
 			for j := b.offset; j < min(len(b.lines), b.offset+block); j++ {
 				line := b.lines[j]
+				displayLine, _ := truncateCodeLineDisplay(artDiffTabs(line), maxCodeDisplayLineRunes)
 				if loc.kind != "diff" && loc.kind != "blob" {
-					text(line)
+					text(displayLine)
 					continue
 				}
 				lineNo := strconv.Itoa(j + 1)
@@ -273,9 +363,10 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							color = p.Destructive
 						}
 					}
-					ui.Text(c, artDiffTabs(line)).FontSize(13).TextColor(color).Grow(1).MinWidth(0)
+					ui.Text(c, displayLine).FontSize(13).TextColor(color).Grow(1).MinWidth(0)
 				})
 			}
+		})
 		})
 	})
 }

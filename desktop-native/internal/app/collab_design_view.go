@@ -16,18 +16,19 @@ func (a *App) designView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		return mgBtn(c.Key(id), p, btnOpt{V: v, Label: label, Sm: true, Disabled: f.busy}).Clicked()
 	}
 	text := func(v string) { ui.Text(c, v).FontSize(13).TextColor(p.Foreground).Wrap().FillWidth() }
-	ui.Column(c.Key("design")).FillWidth().Grow(1).MinHeight(0).Gap(9).Padding(12).Children(func() {
+	cp := a.collabTheme(p)
+	ui.Column(c.Key("design")).FillWidth().Grow(1).MinHeight(0).Gap(10).Padding(12).Background(cp.shell).Children(func() {
 		if f.busy || r.designDraft == nil {
 			text("正在核对任务或处理文件…")
 			return
 		}
 		doc := r.doc
-		ui.Row(c).Gap(6).AlignItems(ui.Center).FillWidth().Wrap().Children(func() {
-			if button("back", "返回任务", btnGhost) {
+		ui.Row(c).Padding(6, 10).Gap(6).AlignItems(ui.Center).FillWidth().Wrap().Radius(10).Background(cp.surface).Border(1, cp.line).Children(func() {
+			if mgBtn(c.Key("back"), p, btnOpt{Label: "返回任务", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
 				if r.dirty {
 					r.confirm = "leave"
 				} else {
-					a.collab.dropFlow()
+					a.collabLeaveFlow()
 				}
 				return
 			}
@@ -64,7 +65,7 @@ func (a *App) designView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					r.confirm = ""
 				}
 				if button("leave", "仍然返回任务", btnGhost) {
-					a.collab.dropFlow()
+					a.collabLeaveFlow()
 				}
 			})
 			return

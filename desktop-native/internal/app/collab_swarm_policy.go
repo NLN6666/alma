@@ -216,7 +216,7 @@ func swarmInfer(ctx context.Context, p swarmPolicy, x swarmItem) (string, int, e
 	if p.Key != "" {
 		req.Header.Set("Authorization", "Bearer "+p.Key)
 	}
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 30 * time.Second, CheckRedirect: swarmNoRedirect}
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true, Proxy: http.ProxyFromEnvironment, TLSClientConfig: x3CustomTLS()}, Timeout: 30 * time.Second, CheckRedirect: swarmNoRedirect}
 	res, err := client.Do(req)
 	if err != nil {
 		return "", 0, errSwarmUnknown

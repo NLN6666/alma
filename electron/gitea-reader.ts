@@ -2,23 +2,19 @@ import { z } from 'zod';
 import { runCli, type CliRunner } from './board/issues';
 import { parse, readerCli, ReadError } from './collab-code-cli';
 
-const id = z.string().regex(/^[1-9][0-9]{0,18}$/);
-const sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-const name = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$/);
-const query = z.strictObject({
-    host: z.string().max(512).regex(/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w.-]+)*$/),
-    repo: z.string().regex(/^[\w][\w.-]{0,99}\/[\w][\w.-]{0,99}$/), repository: id,
-    user: name.optional(), account: id.optional(), page: z.number().int().min(1).max(10000).default(1),
-    kind: z.enum(['identity', 'branches', 'tree', 'blob', 'commits', 'commit', 'issues', 'issue', 'pulls', 'pull', 'files', 'reviews', 'diff']),
-    number: id.optional(), ref: sha.optional(), head: sha.optional(), base: sha.optional(),
-});
+import {
+    codeGiteaShaSchema as sha,
+    codeGiteaUserSchema as name,
+    codeNumericIdSchema as id,
+    giteaCodeQuerySchema as query,
+    type CollabCodeRow as Row,
+    type GiteaCodeQuery as Query,
+} from '../shared/lib/collabCodeContract';
 const pageSize = 20;
 const commit = z.object({ sha, commit: z.object({ message: z.string(), tree: z.object({ sha }) }) });
 const ticket = z.object({ number: id, title: z.string(), state: z.string(), body: z.string().nullish(), html_url: z.string() });
 const pull = ticket.extend({ head: z.object({ sha }), base: z.object({ sha }) });
 const login = z.object({ host: z.string(), user: name, credential_available: z.boolean() });
-type Query = z.infer<typeof query>;
-type Row = { label: string; kind?: Query['kind']; number?: string; ref?: string; note?: string };
 type Page = { rows?: Row[]; more?: boolean; text?: string; head?: string; base?: string; ci?: string; empty?: boolean };
 function requireValue<T>(value: T | undefined): T {
     if (value === undefined) throw new ReadError('invalid');
@@ -45,7 +41,7 @@ export async function readGitea(input: unknown, signal: AbortSignal, run: CliRun
             return me.id;
         };
         const account = await who();
-        if (q.kind === 'identity') return { account, user };
+        if (q.kind === 'identity') return { provider: 'gitea' as const, host: q.host, account, user };
         if (!q.account || !q.user) throw new ReadError('account');
         const root = `repos/${q.repo}`;
         const verify = async () => {
@@ -57,7 +53,7 @@ export async function readGitea(input: unknown, signal: AbortSignal, run: CliRun
         const page = repo.empty && !['issues', 'issue'].includes(q.kind) ? { empty: true } : await readPage(q, path => get(root + path));
         await verify();
         if (await active() !== user || await who() !== account) throw new ReadError('account');
-        return { ...page, account, user, at: new Date().toISOString() };
+        return { provider: 'gitea' as const, host: q.host, repo: q.repo, repository: q.repository, ...page, account, user, at: new Date().toISOString() };
     } catch (err) {
         if (signal.aborted) return { error: 'cancelled' };
         if (err instanceof ReadError) return { error: err.message };

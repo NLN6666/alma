@@ -70,7 +70,7 @@ func (d *devDesk) stopTerm() {
 }
 
 func (a *App) devRequest(f *linkFlow, op, arg string) {
-	if f.busy || a.collab.pending.ID != "" || !a.linkActive(f) {
+	if f.busy || !a.linkActive(f) {
 		return
 	}
 	f.dev.op, f.dev.arg, f.dev.confirm = op, arg, ""

@@ -35,17 +35,26 @@ func (a *App) learningView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			r.confirm = ""
 		}
 	}
-	ui.Scroll(c.Key("learning")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(18).Gap(9).Children(func() {
-			if sButton(c.Key("leave-learning"), p, btnGhost, "返回任务关联", false).Clicked() {
-				if f.cancel != nil {
-					f.cancel()
+	cp := a.collabTheme(p)
+	ui.Scroll(c.Key("learning")).Grow(1).MinHeight(0).FillWidth().Background(cp.shell).Children(func() {
+		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(920).Padding(22, 24).Gap(12).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				if mgBtn(c.Key("leave-learning"), p, btnOpt{Label: "返回任务关联", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
+					if f.cancel != nil {
+						f.cancel()
+					}
+					r.stop()
+					f.learning = nil
+					if f.directFromTask {
+						a.collabLeaveFlow()
+					}
+					return
 				}
-				r.stop()
-				f.learning = nil
-				return
-			}
-			text("项目学习 · 任务 " + f.target.Task + " · 版本 " + f.target.Version)
+				ui.Box(c).Grow(1)
+				cpMonoChip(c, cp, "任务 "+cpShortID(f.target.Task)+" · v"+f.target.Version)
+			})
+			cpPageHeader(c, cp, "项目学习 · 证据与经验", "记录任务证据、判断与反例，并在受控策略下审批经验回流。", nil)
 			if r.notice != "" {
 				text(r.notice)
 			}
@@ -229,6 +238,7 @@ func (a *App) learningView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				q.Op = "revoke"
 				confirm("revoke-"+row.ID, "撤销回流", "冻结该经验及文字 Skill，保留项目原始证据。", q)
 			}
+		})
 		})
 	})
 }

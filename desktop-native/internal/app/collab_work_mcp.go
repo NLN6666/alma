@@ -39,7 +39,10 @@ type panelRefusal string
 func (e panelRefusal) Error() string { return "协作服务拒绝了操作：" + string(e) }
 
 func (ag workAgent) call(ctx context.Context, name string, args any, out any) error {
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{
+		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: x3CustomTLS()},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
 	req, err := http.NewRequestWithContext(ctx, "POST", ag.Panel+"mcp", bytes.NewReader(data))
 	if err != nil {

@@ -25,14 +25,23 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 		return mgBtn(c.Key(k), p, btnOpt{V: btnOutline, Sm: true, Label: label, Disabled: r.busy}).Clicked()
 	}
 	send := func(q swarmRequest) { a.swarmSend(f, []swarmRequest{q}, nil) }
-	ui.Scroll(c.Key("swarm")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(18).Gap(9).Children(func() {
-			text("任务讨论 · " + i.Task + " · 版本 " + i.Version)
-			if sButton(c.Key("stop-swarm"), p, btnGhost, "停止本机派发并返回", false).Clicked() {
-				r.stop()
-				f.swarm = nil
-				return
-			}
+	cp := a.collabTheme(p)
+	ui.Scroll(c.Key("swarm")).Grow(1).FillWidth().MinHeight(0).Background(cp.shell).Children(func() {
+		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(920).Padding(22, 24).Gap(12).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				if mgBtn(c.Key("stop-swarm"), p, btnOpt{Label: "停止本机派发并返回", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
+					r.stop()
+					f.swarm = nil
+					if f.directFromTask {
+						a.collabLeaveFlow()
+					}
+					return
+				}
+				ui.Box(c).Grow(1)
+				cpMonoChip(c, cp, "任务 "+cpShortID(i.Task)+" · v"+i.Version)
+			})
+			cpPageHeader(c, cp, "成员与分身 · 任务讨论", "围绕当前任务进行受限摘录讨论与逐次审批的分身协助。", nil)
 			if r.notice != "" {
 				text(r.notice)
 			}
@@ -207,6 +216,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					}
 				})
 			}
+		})
 		})
 	})
 }

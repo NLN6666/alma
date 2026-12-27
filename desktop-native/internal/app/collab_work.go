@@ -83,11 +83,12 @@ func (a *App) workResolved(f *linkFlow, raw string) {
 	f.cancel = cancel
 	f.busy = true
 	client, tree, panel, gitea := a.client, f.tree, s.panel, s.gitea
+	readCode := a.collabReadGiteaFn()
 	next := *w
 	// Never share mutable form state with a running operation.
 	go func() {
 		defer cancel()
-		err := next.check(ctx, client, tree, panel, gitea, f.chat, f.quote)
+		err := next.check(ctx, client, readCode, tree, panel, gitea, f.chat, f.quote)
 		a.update(func() {
 			if !a.linkActive(f) || f.work != w {
 				return
@@ -117,9 +118,12 @@ func (a *App) workResolved(f *linkFlow, raw string) {
 				return
 			}
 			if op == "offer" {
-				payload, _ := json.Marshal(map[string]any{"epoch": s.links.selection.Epoch, "user": p.User, "project": p.Project, "task": p.Task, "version": p.Version, "cycle": p.Reference.Cycle, "url": p.URL + "pulls/" + next.number, "head": next.pullHead})
+				if s.hasActiveSession() {
+					a.collabApplyNativeOfferPull(p, next.number, next.pullHead)
+					return
+				}
 				s.dropFlow()
-				s.send("offerPull", string(payload))
+				s.status = "请先登录并退出角色预览。"
 				return
 			}
 			*w = next
@@ -148,7 +152,13 @@ func checkWorkTrust(ctx context.Context, c *api.Client, root string) error {
 	return nil
 }
 
-func (w *workState) check(ctx context.Context, c *api.Client, t linkTree, panel, gitea, chat string, q workQuote) error {
+func (w *workState) check(ctx context.Context, c *api.Client, readCode func(context.Context, api.CodeQuery) (api.CodePage, error), t linkTree, panel, gitea, chat string, q workQuote) error {
+	if c == nil {
+		return errors.New("请连接本机 Alma 服务后重试。")
+	}
+	if readCode == nil {
+		readCode = c.ReadCode
+	}
 	snap, err := workSnapshot(ctx, t.Path)
 	if err != nil {
 		return err
@@ -221,24 +231,24 @@ func (w *workState) check(ctx context.Context, c *api.Client, t linkTree, panel,
 		w.proposal = content
 	}
 	if w.op == "send" && w.picked[4] && q.Head != "" {
-		page, e := c.ReadCode(ctx, api.CodeQuery{Host: strings.TrimSuffix(gitea, "/"), Repo: strings.TrimSuffix(strings.TrimPrefix(p.URL, gitea), "/"), Repository: p.Repository, Kind: "pull", Number: q.Number, User: q.User, Account: q.Account})
+		page, e := readCode(ctx, api.CodeQuery{Host: strings.TrimSuffix(gitea, "/"), Repo: strings.TrimSuffix(strings.TrimPrefix(p.URL, gitea), "/"), Repository: p.Repository, Kind: "pull", Number: q.Number, User: q.User, Account: q.Account})
 		if e != nil || page.Error != "" || page.Head != q.Head || page.Base != q.Base {
 			return errWorkRemote
 		}
 	}
 	switch w.op {
 	case "verify", "push", "create", "offer", "choose", "list":
-		return w.checkRemote(ctx, c, t, gitea)
+		return w.checkRemote(ctx, readCode, t, gitea)
 	}
 	return nil
 }
-func (w *workState) checkRemote(ctx context.Context, c *api.Client, t linkTree, gitea string) error {
+func (w *workState) checkRemote(ctx context.Context, readCode func(context.Context, api.CodeQuery) (api.CodePage, error), t linkTree, gitea string) error {
 	p := w.proof
 	if !p.Reference.Submit || p.Binding == "" {
 		return errors.New("任务不可提交或尚未绑定仓库。")
 	}
 	q := api.CodeQuery{Host: strings.TrimSuffix(gitea, "/"), Repo: strings.TrimSuffix(strings.TrimPrefix(p.URL, gitea), "/"), Repository: p.Repository, Kind: "identity", User: p.Login}
-	me, e := c.ReadCode(ctx, q)
+	me, e := readCode(ctx, q)
 	if e != nil || me.Error != "" || me.Account == "" || me.User == "" {
 		return errWorkRemote
 	}
@@ -254,7 +264,7 @@ func (w *workState) checkRemote(ctx context.Context, c *api.Client, t linkTree, 
 			q.Kind = "pull"
 			q.Number = w.number
 		}
-		page, err := c.ReadCode(ctx, q)
+		page, err := readCode(ctx, q)
 		if err != nil || page.Error != "" {
 			return errWorkRemote
 		}

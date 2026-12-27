@@ -28,9 +28,9 @@ type linkSelection struct {
 	URL                          string `json:"url,omitempty"`
 }
 type linkSession struct {
-	nonce     string
-	selection linkSelection
-	flow      *linkFlow
+	selection     linkSelection
+	flow          *linkFlow
+	returnScrollY float32
 }
 type linkFlow struct {
 	learning                                                       *learningRoom
@@ -42,6 +42,7 @@ type linkFlow struct {
 	work                                                           *workState
 	quote                                                          workQuote
 	assist                                                         bool
+	directFromTask                                                 bool
 	code                                                           *codeBrowser
 	key, current, workspace, remote, chat, action, confirm, notice string
 	busy                                                           bool
@@ -85,72 +86,50 @@ func (s *collabState) dropFlow() {
 		f.cancel()
 	}
 	s.links.flow = nil
-	if s.pending.Type == "resolve" || s.pending.Type == "resolveCode" || s.pending.Type == "resolveWork" || s.pending.Type == "openLink" || s.pending.Type == "offerPull" {
-		if s.timer != nil {
-			s.timer.Stop()
-		}
-		s.pending = collabMessage{}
-	}
-}
-func (s *collabState) contextEvent(source string, m collabMessage) {
-	var next linkSelection
-	fields := 5
-	if m.Type == "openCode" {
-		fields++
-	}
-	if !s.ready || s.links.nonce == "" || s.links.nonce != m.ID || !decodeCollabLink(m.Payload, &next, fields) || next.Epoch <= s.links.selection.Epoch {
-		return
-	}
-	if m.Type == "openCode" && (s.gitea == "" || next.Project == "" || !strings.HasPrefix(next.URL, s.gitea)) {
-		return
-	}
-	if next.User != "" && !validLinkID.MatchString(next.User) {
-		return
-	}
-	if next.Project != "" {
-		match := collabRoute.FindStringSubmatch(s.route(source))
-		if next.User == "" || match == nil || !strings.EqualFold(match[4], next.Project) {
-			return
-		}
-		if next.Task != "" && (!validLinkID.MatchString(next.Task) || !linkNumber(next.Version) || collabURL(source).Query().Get("task") != next.Task) {
-			return
-		}
-	} else if next.Task != "" || next.Version != "" {
-		return
-	}
-	s.dropFlow()
-	if next.User == "" || next.User != s.links.selection.User {
-		s.designDrafts = nil
-	}
-	s.links.selection = next
-	if s.host != nil {
-		s.host.wakeAvatar()
-	}
-	if next.Project != "" && s.shown && !s.blocked && !s.confirmClose && s.pending.ID == "" {
-		s.links.flow = &linkFlow{target: linkIdentity{Project: next.Project, Task: next.Task, User: next.User, Version: next.Version}}
-		s.links.flow.assist = m.Type == "assist"
-		if m.Type == "openCode" {
-			s.links.flow.code = &codeBrowser{url: next.URL}
-		}
-	}
 }
 func (a *App) linkKey() string {
 	s := &a.collab
-	if !s.ready || s.oauth || s.blocked || s.links.selection.User == "" || a.client == nil || a.client.Remote || !loopbackLink(a.client.Base) {
+	if !s.hasActiveSession() {
 		return ""
 	}
-	return linkStoreKey(a.client.Base, s.panel, s.links.selection.User)
+	user := s.activeUserID()
+	if user == "" {
+		return ""
+	}
+	if a.client != nil {
+		if !a.client.Remote && loopbackLink(a.client.Base) {
+			return linkStoreKey(a.client.Base, s.panel, user)
+		}
+		return ""
+	}
+	if a.client == nil && (s.native.readCode != nil || s.native.readGitHub != nil || s.native.inspectGitea != nil || s.native.mutateGitea != nil) {
+		return linkStoreKey("http://127.0.0.1:23001", s.panel, user)
+	}
+	return ""
 }
 
 var localLinkServer = regexp.MustCompile(`^https?://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+$`)
 
 func loopbackLink(base string) bool { return localLinkServer.MatchString(base) }
 func (a *App) linkActive(f *linkFlow) bool {
-	return a.collab.shown && a.collab.links.flow == f && f.current == a.current && f.key != "" && f.key == a.linkKey()
+	if !a.collab.shown || a.collab.links.flow != f || f.current != a.current || f.key == "" {
+		return false
+	}
+	if f.key == a.linkKey() {
+		return true
+	}
+	// Allow direct native Design/Swarm/Learning subflows to run against the
+	// unified CollabPanel session even when no local alma-server is attached.
+	return a.client == nil && f.directFromTask && (f.design != nil || f.swarm != nil || f.learning != nil) &&
+		a.collab.hasActiveSession() && f.key == linkStoreKey("http://127.0.0.1:23001", a.collab.panel, a.collab.activeUserID())
 }
 func (a *App) loadLink(f *linkFlow, workspace, action string) {
 	s := &a.collab
-	if f.busy || s.pending.ID != "" || !a.linkActive(f) {
+	if f.busy || !a.linkActive(f) {
+		return
+	}
+	if a.client == nil {
+		f.notice = "请连接本机 Alma 服务后重试。"
 		return
 	}
 	f.busy = true
@@ -208,12 +187,17 @@ func (a *App) loadLink(f *linkFlow, workspace, action string) {
 			}
 			f.workspace = workspace
 			f.busy = true
-			payload, _ := json.Marshal(map[string]any{"user": f.target.User, "epoch": s.links.selection.Epoch, "project": f.target.Project, "task": f.target.Task})
-			if action == "work" {
-				s.send("resolveWork", string(payload))
-			} else {
-				s.send("resolve", string(payload))
+			if s.hasActiveSession() && s.native.session != nil && s.native.session.Client != nil {
+				if action == "work" {
+					a.collabResolveWorkNative(f)
+				} else {
+					a.collabResolveFlowNative(f, false)
+				}
+				return
 			}
+			f.busy = false
+			s.dropFlow()
+			s.status = "请先登录并退出角色预览。"
 		})
 	}()
 }
@@ -226,22 +210,9 @@ func (f *linkFlow) thread(id string) *api.Thread {
 	}
 	return nil
 }
-func (a *App) linkResolved(f *linkFlow, raw string) {
-	if !a.linkActive(f) {
-		return
-	}
+func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 	s := &a.collab
-	f.busy = false
-	if f.code != nil {
-		a.codeResolved(f, raw)
-		return
-	}
-	if f.action == "work" && f.work != nil {
-		a.workResolved(f, raw)
-		return
-	}
-	var i linkIdentity
-	if !decodeCollabLink(raw, &i, 8) || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Task != "" && !linkNumber(i.Version) || i.Task == "" && i.Version != "" ||
+	if !ok || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Task != "" && !linkNumber(i.Version) || i.Task == "" && i.Version != "" ||
 		(i.Binding != "" || i.Repository != "" || i.URL != "") && (!validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.URL == "" || collabBase(i.URL) != i.URL) {
 		// The bridge also returns unavailable on transport failure. Hide the
 		// editor, but leave its scoped draft behind the next successful resolve.
@@ -295,7 +266,26 @@ func (a *App) linkResolved(f *linkFlow, raw string) {
 			return
 		}
 		s.dropFlow()
-		s.send("openLink", strings.Join([]string{i.User, strconv.Itoa(s.links.selection.Epoch), i.Project, i.Task}, "|"))
+		if !s.hasActiveSession() {
+			s.status = "请先登录并退出角色预览。"
+			return
+		}
+		tab := "overview"
+		if i.Task != "" {
+			tab = "tasks"
+		}
+		if cur := s.native.ws.current(); cur != nil && cur.Kind == routeProject && cur.ProjectID == i.Project && (cur.Tab == "canvas" || cur.Tab == "tasks") {
+			tab = cur.Tab
+		}
+		s.shown = true
+		a.collabNavTo(collabNavEntry{
+			Kind:           routeProject,
+			ProjectID:      i.Project,
+			Tab:            tab,
+			TaskID:         i.Task,
+			Filter:         "active",
+			DeadlineFilter: "all",
+		})
 		return
 	}
 	if f.target != i {

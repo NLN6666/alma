@@ -2,18 +2,14 @@ import { z } from 'zod';
 import { runCli, type CliRunner } from './board/issues';
 import { parse, readerCli, ReadError } from './collab-code-cli';
 
-const id = z.string().regex(/^[1-9]\d{0,18}$/);
-const sha = z.string().regex(/^[a-f0-9]{40}$/);
-const login = z.string().regex(/^[\w-]{1,100}$/);
+import {
+    codeGitHubShaSchema as sha,
+    codeGitHubUserSchema as login,
+    codeNumericIdSchema as id,
+    githubCodeQuerySchema as query,
+    type GitHubCodeQuery as Query,
+} from '../shared/lib/collabCodeContract';
 const count = z.string().regex(/^\d+$/);
-const query = z.strictObject({
-    host: z.string().max(260).regex(/^https:\/\/[a-z0-9][a-z0-9.-]*[a-z0-9]$/),
-    repo: z.string().regex(/^[\w-]{1,100}\/[\w.-]{1,100}$/).refine(v => !/^\.+$/.test(v.split('/')[1])),
-    repository: z.union([id, z.literal('')]), user: login.optional(), account: id.optional(),
-    page: z.number().int().min(1).max(10000).default(1),
-    kind: z.enum(['identity', 'pulls', 'pull', 'files', 'diff', 'checks']),
-    number: id.optional(), head: sha.optional(), base: sha.optional(),
-});
 const repo = z.object({ id, full_name: z.string(), html_url: z.string() });
 const user = z.object({ id, login, html_url: z.string() });
 const ticket = z.object({ number: id, title: z.string(), state: z.string(), html_url: z.string() });
@@ -21,7 +17,6 @@ const pull = ticket.extend({ body: z.string().nullish(), head: z.object({ sha })
 const files = z.object({ filename: z.string(), status: z.string(), additions: count, deletions: count }).array();
 const statuses = z.object({ sha, total_count: count, statuses: z.object({ context: z.string(), state: z.string() }).array() });
 const checks = z.object({ total_count: count, check_runs: z.object({ name: z.string(), head_sha: sha, status: z.string(), conclusion: z.string().nullable() }).array() });
-type Query = z.infer<typeof query>;
 type Get = (path: string) => Promise<unknown>;
 const pageSize = 20;
 

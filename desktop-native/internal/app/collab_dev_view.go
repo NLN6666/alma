@@ -28,9 +28,10 @@ func (a *App) devView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 	}
 	text := func(s string) { ui.Text(c, s).TextColor(p.Foreground).FontSize(13).MaxLines(2).MinWidth(0).Shrink(1) }
 	request := func(op string) { a.devRequest(f, op, d.active) }
-	ui.Column(c.Key("dev")).Grow(1).FillWidth().MinHeight(0).Padding(10).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			if btn("back", "返回任务", btnGhost) {
+	cp := a.collabTheme(p)
+	ui.Column(c.Key("dev")).Grow(1).FillWidth().MinHeight(0).Padding(12).Gap(10).Background(cp.shell).Children(func() {
+		ui.Row(c).FillWidth().Padding(6, 10).Gap(6).AlignItems(ui.Center).Radius(10).Background(cp.surface).Border(1, cp.line).Children(func() {
+			if mgBtn(c.Key("back"), p, btnOpt{Label: "返回任务", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
 				a.collab.dropFlow()
 				return
 			}

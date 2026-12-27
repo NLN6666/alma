@@ -453,3 +453,271 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-27 15:19 · DEV-3127：在独立 dev 工作树合入 main 2ab47c108，保留 a07fc1b79 的新增内容。冲突整合与定向回归完成，Windows x64 安装包验证中。
 
 2026-12-27 15:25 · DEV-3127：合并与本地打包验证完成，未安装、未发布版本。
+
+## P9 · 项目协作与代码评审全面原生化
+
+2026-12-26 20:50 · **规划已追加，实施未开始。** 对应 [PRD.md](PRD.md) 第 7 节及 [ARC.md](ARC.md) 的 P9。P0–P8 历史验收不折算为原生覆盖。第 9 节原有编号清单继续保留，最终检查另加以下九项。Alma MyGo 主责，CollabPanel 与 Gitea 按接口缺口协作。
+
+| 编号 | 实施任务 | 前置 | 验收与证据 |
+|---|---|---|---|
+| P9-01 | 盘点现有网页依赖和独立站点功能，建立角色、版本、读写 API、缺口对照表。实现原生实例连接、登录、会话续期、撤销与退出 | 无 | 禁用协作 WebView，从空配置登录。两实例同名账号切换、OAuth 取消、过期、退出再登录均不借用旧身份。先验证一条原生项目读取链路 |
+| P9-02 | 实现原生工作台、项目创建与列表、通知公告、任务与审核入口、概览、时间线、知识库、贡献、历史导航和实时同步 | P9-01 | 通知直达对象、返回保留筛选；重复切换不增加订阅。断线漏事件、乱序、撤权、重启时无旧内容覆盖或泄漏 |
+| P9-03 | 替换网页依赖图，实现原生绘制、定位、编辑、撤销重做、草稿及版本冲突处理 | P9-02 | 鼠标与键盘操作、不同缩放、大图平移和连线；独立浏览器并发改图，桌面能比较差异，不丢未提交编辑。记录视口、节点数、帧耗时与内存 |
+| P9-04 | 原生任务详情、分派、评论、附件、交付、退回、重提、批准和依赖状态 | P9-02、03 | 两账号演练，核对附件内容和可见性、拒绝自审与过期版本。丢失回执后核实一次写入，检查上下游状态 |
+| P9-05 | 原生成员、角色、模板、批次、账号与项目设置、审计及只读预览 | P9-02 | 按 P1-04 权限矩阵复测。预览切换与撤权后旧表单、下载、AI 引用和写入全部失效；正常刷新保留合法草稿 |
+| P9-06 | 将原生仓库、分支、文件、提交、Issue、PR、Diff 和工作树定位从网页选择中解耦 | P9-01、02 | 双提供方同号 PR、同名仓库、账号切换、改绑与撤权。核对 SHA 和行引用，GitHub 只读，不借用 Gitea 凭据 |
+| P9-07 | 替换 Gitea 评审嵌页，实现行评论、评审草稿、正式评审、合并、Actions 和日志；逐项补齐冲突处理、Wiki、Release、高级设置 | P9-06 | 两个身份核查评审结果。过期 head 阻止提交；日志切换作业或重试不串流。P5-02 四项分别记录可用操作、权限、实测版本和阻塞项，外链不算完成 |
+| P9-08 | 迁移 P2、P4 与 P6–P8 调用方：关联、多工作树、多对话、AI 引用、受控写入、Design、分身与经验回流统一走原生对象和会话 | P9-04、05、06 | 从任务和对话双向返回；重测五类取消、重复投递、禁云停服、设备失效、预算抢占、证据撤回和大批量记录。无网页会话仍可查权，取消不产生新副作用 |
+| P9-09 | 完成受限网络验收、旧关联升级、独立站点对照及故障回退，移除协作专用嵌页与桥接代码 | P9-01～08 | 按下方门禁逐项记录。未验证、仅原站可达、模拟通过与实机通过分列，缺少原生必需路径不得收口 |
+
+### P9 交付门禁
+
+1. **先冻结基线。** 复用第 3 节的设备、视口和性能口径，对照独立版与原有集成版，记录冷启动、热切换、抽屉、连续切换内存和订阅数。大图与长日志先定样本及阈值，再测量。
+2. **证明不依赖网页。** 使用干净配置，禁止协作 WebView 创建和站点页面、脚本、样式加载，同时保持 API、SSE 和授权附件可用。除系统浏览器 OAuth 外，协作业务页面请求和嵌页实例均须为零。保留请求分类、原生交互及服务端回执三类脱敏证据。
+3. **真实双轮验收。** 按 PRD 第 5 节依次走已有 PR、新建 PR；两名不同成员在原生窗口完成交付、评审、退回重提和业务批准，独立站点只作结果对照。核对身份、版本、提交、CI、附件与依赖，不用原站代做缺失步骤。
+4. **复测退出与兼容。** 按第 8 节选取 V1–V5 并执行 V6。验证旧关联重启、断线与撤权、禁用集成、个人历史和独立站点；确认没有双写或自动回到嵌页。按 P9 编号附实测环境、结果、失败项及证据位置。外部服务、写入、模型调用和发布另行授权。
+
+### P9 门禁 1 · 冻结性能基线与大图/长日志阈值
+
+- **沿用 2294×1348 单项目单任务桌面基线**（2.1 / 3.2 / 7.1）：首次画布 ≤ 500 ms，热画布中位数 ≤ 250 ms，切回与抽屉中位数各 ≤ 60 ms，十次切换工作集增量 ≤ 32 MiB，活跃项目 SSE = 1 条（切换新增 0）。
+- **大图交互样本与阈值（P9-03 前冻结）**：120 节点 + 180 条依赖边（2294×1348 视口），首次布局至可交互 ≤ 120 ms，连续平移/缩放单帧中位数 ≤ 16.7 ms，无 > 50 ms 主线程阻塞。
+- **长日志与大差异样本与阈值（P9-07 前冻结，遵循 postmortem 513/516 分块虚拟化与单行截断）**：≥ 400 KiB / 4,000 行 Actions 日志与 ≥ 2,500 行统一 Diff（含 ≥ 20,000 字符超长单行），打开至首屏可见 ≤ 50 ms，单行 > 4,000 字符安全截断不崩溃，离开视图立即取消分段流。
+
+### P9-01 · 现有网页依赖与三仓 API / 缺口盘点对照表
+
+#### Alma 待移除网页与桥接依赖
+
+| 位置 | 当前依赖 | P9 替换阶段与状态 |
+| --- | --- | --- |
+| `desktop-native/internal/app/collab.go` | `mygo.WebView` `alma-collab:*` 与 `alma:collab` v1 页面事件 | P9-01 已默认禁用 WebView 创建（`collabAllowLegacyWebView = false`）并接入 `collabNativePane`；P9-02～05 补齐业务视图；P9-09 物理删除旧桥 |
+| `desktop-native/internal/app/collab_swarm.go`、`collab_learning.go` | `panelPost` 读取 `mygo.NewSession` WebView Cookie | P9-01 已切至原生 `collab.Client.PostProjectJSON`（禁用旧 WebView Cookie 回退） |
+| `desktop-native/internal/app/collab_links.go`、`collab_code.go`、`collab_design.go`、`collab_work.go` | `context`/`openCode`/`assist`/`resolve*`/`offerPull` 页面桥 | P9-01 已提供原生 `GET /api/projects/{id}/association` 客户端能力；P9-06、P9-08 全面改接原生选中态与会话 |
+| `desktop-native/internal/app/collab_review.go` | `mygo.WebView` `alma-gitea:*` `?alma=review-v1` 评审与 Actions 嵌页 | P9-07 替换为原生评审、合并与分段日志视图；P9-09 删除嵌页代码 |
+
+#### CollabPanel（`26a8d96`）与 Gitea（`7385ba969a`）API 及缺口核查
+
+| 能力域 | 已有接口与角色边界 | 缺口与处理 |
+| --- | --- | --- |
+| 认证与会话（P9-01） | `/auth/{csrf,login,logout,password/change,providers}`、`/api/session`、`/api/account/gitea`、`/auth/gitea/unlink` | 原 OAuth 依赖浏览器 `StateCookie` 与浏览器端 `SignInAsync`；**P9-01 已补齐** `/auth/gitea/native/{start,complete}`（PKCE S256 + 一次性回环票据交换，系统浏览器零会话 Cookie） |
+| 工作台、项目、图、任务、附件、管理与预览（P9-02～05、08） | `/api/workspace/{summary,tasks,reviews}`、`/api/notifications(/events)`、`/api/projects`、`/api/snapshot`、`/api/events`（POST-SSE）、`/api/cmd`（幂等命令集）、`/api/projects/{id}/{tasks/{nodeId},association,knowledge,announcements,description,automation,permissions/explanation,gitea,swarm,learning}`、`/api/files`、`/api/files/{id}/content`、`/api/preview/*`（独立 `X-Preview-Token` 只读上下文）、`/api/account-management/*`、`/api/platform-roles/*`、`/api/workflow-templates/*`、`/api/rosters/*`、`/api/audit/*` | 无服务端缺口；按角色能力与预览上下文严格隔离 |
+| Gitea 读取、深度评审与仓库操作（P9-06～07） | 分支/树/Blob/提交/Issue/PR、PR 评审（`GET/POST/PUT/DELETE /pulls/{index}/reviews/{id}`、行评论/回复、resolve/unresolve）、合并（`GET/POST/DELETE /pulls/{index}/merge`、`/update`）、Actions（`/actions/workflows`、`/actions/runs/{run}`、`/actions/runs/{run}/attempts/{attempt}/jobs`、`/actions/jobs/{job_id}/logs`）、Wiki（`/wiki/pages`、`/wiki/page/{pageName}`、`/wiki/new`、`/wiki/revisions/{pageName}`）、Release（`/releases`、`/releases/{id}/assets`）、设置（`PATCH /repos/{owner}/{repo}`、`/collaborators`、`/branch_protections`、`/tag_protections`、`/hooks`、`/keys`） | **已核实 P9-07 缺口**：`GET /api/v1/repos/{owner}/{repo}/pulls/{index}` 仅返回 `mergeable` 布尔值，未返回 `conflicted_files` 列表；P9-07 在自部署 `CollabPanel-Gitea` 补最小只读字段并结合受控本地工作树解决冲突，不抓 HTML |
+| GitHub 扩展（P9-06） | 沿用 `electron/collab-github-reader.ts` 独立只读适配 | 保持独立凭据与只读边界，不借用 Gitea 登录 |
+
+### P9-01 实施与实测记录
+
+2026-12-26 21:29 · **P9-01 通过，未提交/未发布。** Windows amd64，Go 1.27.3（系统 Go 1.25.6），.NET SDK 11.0.101，Node 24.22.2，CollabPanel `26a8d96` 加原生 OAuth PKCE 契约，Alma `bb1b66d98` 加 `desktop-native/internal/collab` 与原生连接/登录/项目列表 UI，Gitea fork `7385ba969a`。
+
+- **CollabPanel 改动与门禁**：`CollabPanel.Contracts/AuthRoutes.cs` 新增 `/auth/gitea/native/start`、`/auth/gitea/native/complete` 与请求/响应契约；`CollabPanel.Api/GiteaLoginEndpoints.cs` 新增有界一次性 `NativeOAuthStore` 与系统浏览器零 Cookie 回环票据交换；`tests/Contract.Tests/PostgresGiteaLoginCases.cs` 增补原生 PKCE 用例（拒绝授权不换码、绑定时浏览器无会话、错误 `codeVerifier` 烧毁票据、合法原生登录、未绑定拒绝、中途退出返回 `401 AUTH_REQUIRED`）。`dotnet build CollabPanel.slnx -c Release --no-restore` 零警告零错误；`Architecture.Tests` 五层全过；`Contract.Tests` 全过；`--gitea-pg`（临时 PostgreSQL，结束后清理）通过且日志零凭据泄漏；V3 `check:architecture`（2/2）与 `typecheck` 通过。
+- **Alma 改动与单测**：新增 `desktop-native/internal/collab/`（HTTPS 规范化、Windows DPAPI `CryptProtectData` + 随机熵内存封存、`vault_other.go` 跨平台/WASM 封存、CSRF+Origin 隔离客户端、`ExecuteCommand`/`PostProjectJSON`/`Association`/`ListProjects`、回环 PKCE OAuth 监听器及 WASM 存根）；新增 `collab_native.go`、`collab_native_view.go`，在 `collab.go` 默认禁用协作 WebView（`collabAllowLegacyWebView = false`），在 `collab_swarm.go` 优先走原生 `collab.Client`。`go -C desktop-native test -v ./internal/collab/...` 3/3 通过（0.843s）；`TestCollabP9*` 四项通过（1.708s，覆盖空配置零请求零 WebView、两实例同名账号隔离与迟到响应丢弃、OAuth 取消保留原账号及切换/退出清理、401 撤权清除受限视图）；全量协作与 V1 定向回归通过（4.214s）；`almapack -web-only` WASM 构建通过（144.5 MB，42.7 MB gzipped，临时目录已清理）。
+- **跨进程真实联调**：临时 PostgreSQL + 自签内存 PFX 证书启动真实 `CollabPanel.Api` HTTPS 进程，运行 `TestCollabP9RealKestrel` 完成空配置连接、密码登录、强制初始改密、重登、`POST /api/cmd`（`project.create`）创建并刷新读取 `"P9 原生实测项目"`、核验 UI 渲染及退出清除：`projects=1 requests=16 webviews=0 htmlHits=0`（0.67s）。进程、Docker 容器、卷与临时目录已全部清理。
+- **边界与回退**：P9-01 仅完成实例连接、双账号核验、原生 OAuth PKCE 契约、会话生命周期与首批 `GET /api/projects` 读取链路；工作台/导航/SSE、画布、任务抽屉、管理、仓库解耦与 Gitea 深度评审由 P9-02～P9-07 依次替代。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-02 实施与实测记录
+
+2026-12-26 21:55 · **P9-02 通过，未提交/未发布。** Windows amd64，Go 1.27.3（系统 Go 1.25.6），.NET SDK 11.0.101，Node 24.22.2，CollabPanel `26a8d96`（沿用 P9-01 本地 OAuth PKCE 改动），Alma `bb1b66d98`（未提交工作树）。
+
+- **协议与同步层改动（`desktop-native/internal/collab/`）**：新增 `types.go`（`Int64` 规范十进制 JSON 字符串编解码与工作台/通知/网站公告/项目投影/说明与 README 冲突/知识库/Gitea 路径等精确线格式）、`sse.go`（`ReadSSE` 跨块 UTF-8 校验、CRLF/LF/CR 分帧、单帧有界字节计数、心跳忽略与 EOF 不完整帧丢弃）、`projection.go`（`ProjectionSchemaVersion = 26`、指纹与 SHA-256 `ManifestDigest`、`FromSnapshot` 与 `ApplyProjectBatch` 严格键/悬空边/幂等重放/跳号重同步）、`endpoints.go`（工作台汇总/任务/审核、通知、网站公告、快照、项目说明/公告/知识库/Gitea 路径及 50 MiB 上限附件下载，流式请求走 `Timeout: 0` 的 `streamHTTP`）、`sync.go`（`ProjectSync`：`GET /api/snapshot` → `POST /api/events`、35s 看门狗、`ValidUntil` 到期定时、抖动退避及 `ActiveProjectStreams()` 计数；`NotificationSync`：`GET /api/notifications/events`）、`sync_test.go`。`client.go` 增补共享传输层与禁重定向的 `streamHTTP`。
+- **原生工作台与项目页改动（`desktop-native/internal/app/`）**：新增 `collab_p9_nav.go`（路由枚举、带 `ScrollY` 的后退/前进/刷新历史栈、同项目单 `ProjectSync` 复用、`NotificationSync`、幂等 `project.create`、通知已读、网站公告确认/发布/撤回、附件原生保存及关联本地工作区）、`collab_p9_workbench_view.go`（顶部未读网站公告条、二级导航栏、可滚动主容器及工作台汇总/待办/审核/项目创建与列表/通知筛选搜索分页跳转/网站公告/账号与连接视图）、`collab_p9_project_view.go`（`_ "time/tzdata"`、撤权清空保护、单订阅标签栏、`overview`/`timeline`/`tasks`/`knowledge`（含最新/历史去重、游标分页、原生附件下载、只读 Gitea 路径浏览器）/`contributions` 完整原生视图，以及 `canvas`/`settings`/`audit` 只读占位摘要）、`collab_p9_workbench_test.go`。同时在 `collab_native.go` 接入 `ws.resetAll()` 与 `collabNavStartSession()`，在 `collab_native_view.go` 增补后退/前进/刷新并修复外层 `collab-native-root` 纵向容器约束（同步修复 `collab-wb-body`/`collab-wb-side`/`collab-main-%d` 的 `FillHeight()` 与 `MinWidth(0)`，解决独立窗口/`ui.NewTester` 中滚动视口高度塌陷与按钮命中偏移问题）。
+- **单测、UI 与 WASM 验证**：
+  - `go -C desktop-native test -v ./internal/collab/...`：**6/6 通过**（2.341s，含 `TestInt64WireCodec`、`TestReadSSESplitUTF8AndCRLF`、`TestProjectSyncResyncOnGapAndRevoke` 及 P9-01 用例）。
+  - `go -C desktop-native test -v ./internal/app -run 'TestCollabP9'`：**6/6 执行用例全过**（1.739s；两个真实 Kestrel 用例在未设环境变量时跳过）：含 P9-01 四项、`TestCollabP902NotificationJumpAndReturnState`（0.21s，验证 `MaxY >= 180`、`仅未读` + 搜索 `"同步"` + 第 2 页 + `ScrollY == 180` 跳转后退完整保留）、`TestCollabP902SingleSubscriptionAcrossRepeatedSwitches`（0.43s，验证 11 次标签切换仅 1 条订阅、知识库历史去重、SSE `view.revoked` 清空及退出流清理）。
+  - V1 回归（此前同轮执行通过）：`TestPlp*`、`TestThreadProject`、`TestBd*`、`TestDqQuoteOf`、`TestSentMessageFloatsInOnce`、`TestArrivedMessageFloatsInOnce`、`TestEntryMotionIsEarnedNotDrawn`。
+  - `go -C desktop-native run ./cmd/almapack -web-only <temp>`（布局修复后重跑）：**`WASM_EXIT=0`**（145.9 MB，43.0 MB gzipped，临时输出目录已删除）。
+- **跨进程真实联调（`TestCollabP902RealKestrel`）**：独立临时 Docker PostgreSQL（`compose.dev.yml` + `prepare-dev-database.mjs`）+ 自签内存 PFX 启动真实 `CollabPanel.Api` HTTPS 进程，CLI 创建双账号 `p902teacher`/`p902student` 并经教师端建项目、拉成员、建任务并指派、发布项目公告；学生端原生 UI 登录后核验工作台与未读通知，跳转进入项目并在 4 个标签页（`项目概览`/`时间线`/`知识库`/`贡献统计`）间切换验证 `eventsHits=1`、`ActiveProjectStreams()=1`，逐次后退回到 `routeNotifications` 且保留 `unread` 筛选；重进项目后教师端取消任务指派，学生端实时经 `POST /api/events` 收到 `project.batch` 增量更新；随后教师端移出成员（符合 `ProjectService.cs:1020` 未完成任务校验），学生端实时收到 `view.revoked` 并清空 `Projection` 与页面任务文本。结果：**`PASS TestCollabP902RealKestrel: eventsHits=2 webviews=0 htmlHits=0 revoked=true`**（1.83s）。API 进程、Docker 容器/网络/卷与临时目录均已清理（`DOCKER_CLEAN=1`）。
+- **边界与回退**：P9-02 的 `canvas`/`settings`/`audit` 为只读摘要，分别由 P9-03（交互依赖图画布）、P9-04（任务执行抽屉与附件/评论/协作）与 P9-05（项目管理/成员/权限/模板/审计）替代；仓库读写解耦与 Gitea 深度评审由 P9-06～P9-07 承接。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-03 实施与实测记录
+
+2026-12-26 22:17 · **P9-03 通过，未提交/未发布。** Windows amd64，Go 1.27.3（系统 Go 1.25.6），.NET SDK 11.0.101，Node 24.22.2，CollabPanel `26a8d96`（沿用 P9-01 本地 OAuth PKCE 改动），Alma `bb1b66d98`（未提交工作树）。
+
+- **纯图引擎与草稿层（`desktop-native/internal/collab/`）**：新增 `graph.go`（与 `CollabPanel.Contracts/Commands.cs` 17 种 `GraphEditOperation` 一一对应的精确 JSON 编解码，兼容 `UnmappedMemberHandling.Disallow` 与 `DecimalInt64Converter`；`SnapPosition` 锚点对齐/网格吸附并避开 `(0,0)` 未放置哨兵；`CanConnect` DAG 环检测；`NextDetailLevel` 三级语义缩放迟滞带；`GraphSession` 结构/布局分离基线与统一撤销重做、`DropCreatedNode`、`CopiedTask`/`PasteOperations`；`PreviewGraph` 含 3 列 270×150 临时网格与模块框聚合；`IsGraphStale`、`CompareAndRebaseGraph`、`RebaseSession` 字段级合并与归档/删边/时区冲突检测）及 `graph_test.go`。
+- **MyGo 原生交互画布（`desktop-native/internal/app/`）**：新增 `collab_p9_canvas.go`（图坐标/窗口坐标严格分离、渲染缓存避免平移缩放重建、`HandleInput` 覆盖缩放/双指捏合/平移/框选/单选与多选对齐拖拽/模块整组拖动/端口连线与 `Esc` 撤销/右键命中记录/键盘 `Tab` 与方向键定位、`Alt+方向键` 微移、`Enter` 打开节点、`Ctrl+Z/Y/C/V` 与 `Delete`；遵循 `graph.layout.update`→`graph.patch`→新节点 `graph.layout.update` 三步顺序保存，网络中断保留 `pendingCmd` 原幂等键重试）、`collab_p9_canvas_view.go`（工具栏、冲突双栏差异对比与合法合并横幅、视口裁剪矢量绘制及 `add`/`details`/`checklist`/`join`/`schedule`/`modules` 右侧属性面板）及 `collab_p9_canvas_test.go`。同步在 `collab_p9_nav.go` 接入 `canvas.reset()`，在 `collab_p9_workbench_view.go` 为 `canvas` 标签切换非滚动全高容器 `collab-canvas-host`，在 `collab_p9_project_view.go` 移除 P9-02 只读占位并加 `.Shrink(0)`。
+- **单测、交互、性能门禁与 WASM 验证**：
+  - `go -C desktop-native test -v ./internal/collab/...`：**10/10 通过**（1.635s，含 `TestGraphOpWireJSON` 8 子项、`TestGraphDraftUndoRedoMoveDropAndPaste`、`TestGraphSnapProvisionalGridAndCycleCheck`、`TestGraphConflictDiffAndRebase`）。
+  - `TestCollabP903CanvasMouseKeyboardAndUndoRedo`：**通过**（0.41s，覆盖三级语义缩放、Pinch 缩放、`Tab`/`ArrowRight`/`Enter` 跳转与返回、`框选` 多选、对齐吸附多节点拖至 `n3` 底边 `Y=198`、端口连线 + `Esc` 撤销 + 重连、右键菜单改阈值 `"待审核即可"`、`Ctrl+Z/Y`、`Ctrl+C/V` 及 `graph.layout.update` + `graph.patch` 保存，`webviews=0`、`htmlHits=0`）。
+  - `TestCollabP903LargeGraphPerformanceGate`（门禁 1：**120 节点 + 180 条依赖边 / 6 模块 @ `2294×1348`**，软件光栅渲染）：
+    - `firstLayout = 5.334 ms`（阈值 `≤ 120 ms`）
+    - 连续 30 帧平移/缩放 `p50 = 10.095 ms`（阈值 `≤ 16.7 ms`），`max = 23.784 ms`（阈值 `≤ 50 ms`）
+    - 10 次 `canvas <-> overview` 切换 `heapDelta = 0.19 MiB`（阈值 `≤ 32 MiB`），活跃 SSE = `1`（`eventsHits=1`）
+  - P9-01/02 与 V1 回归全过（`TestCollabP9*`、`TestPlp*`、`TestThreadProject`、`TestBd*`、`TestDqQuoteOf`、`TestSentMessageFloatsInOnce`、`TestArrivedMessageFloatsInOnce`、`TestEntryMotionIsEarnedNotDrawn`）。
+  - `go -C desktop-native run ./cmd/almapack -web-only <temp>`：**`WASM_EXIT=0`**（146.5 MB，43.1 MB gzipped，临时目录已清理）。
+- **跨进程真实并发冲突联调（`TestCollabP903RealKestrelConcurrentConflict`）**：独立临时 Docker PostgreSQL + 自签内存 PFX 启动真实 `CollabPanel.Api` HTTPS；教师端在原生画布进入草稿编辑，新增 `"桌面新增C"`、连线 `B→C`、改 `A→B` 阈值为 `InReview` 并拖 `A` 至 `(160, 220)`；独立第二会话并发执行 `graph.patch`（新增 `"浏览器并发D"` 并改写 `B` 描述）与 `graph.layout.update`（移 `B` 至 `(440, 220)`）；桌面端经实时 SSE 收到两项变更后保留草稿并展示冲突差异（含 `"桌面新增C"` 与 `"浏览器并发D"`），点击 `"基于最新版本保留本地变更"` 后保存。复核真实 PostgreSQL 快照：4 节点齐全（含 `B` 远程描述）、2 条边齐全（`A→B` 阈值 `InReview`、`B→C`）、坐标 `A=(160,220)`/`B=(440,220)`/`C=(680,220)`。结果：**`PASS TestCollabP903RealKestrelConcurrentConflict: nodes=4 edges=2 eventsHits=2 webviews=0 htmlHits=0`**（1.24s）。API 进程、临时目录、Docker 容器/网络/卷已全部清理（`DOCKER_CLEAN=1`）。
+- **边界与回退**：P9-03 完整替换流程画布只读占位，任务详情执行/评论/附件/交付/审核抽屉由 P9-04 承接，管理/角色/模板/预览/审计由 P9-05 承接。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-04 实施与实测记录
+
+2026-12-26 22:59 · **P9-04 通过，未提交/未发布。** Windows amd64，Go 1.27.3（系统 Go 1.25.6），.NET SDK 11.0.101，Node 24.22.2，CollabPanel `26a8d96`（沿用 P9-01 本地 OAuth PKCE 改动），Alma `bb1b66d98`（未提交工作树）。
+
+- **协议与辅助层（`desktop-native/internal/collab/`）**：新增 `tasks.go`（与 `CollabPanel.Contracts/{Projects,Gitea,Commands}.cs` 严格对齐的任务详情、能力位、门禁覆盖窗口、提交/审核/重验/历史证据、评论、里程碑确认、工时、动态及命令回执 DTO；`Int64` 规范十进制字符串编解码；`ExtractSubmissionPulls` 绑定仓库/手动链接双模式去重与 20 条上限；`ExtractMentions` 边界匹配去重与 20 人上限；`DownstreamTasks` 下游可达计算；`IsUncertainCommandError` 与 `client.ts`/`use-command.ts` 对齐；`DescribeError` 涵盖 `SELF_REVIEW`、`VERSION_CONFLICT`、`REVIEW_EVIDENCE_CHANGED`、`CHECKLIST_INCOMPLETE`、`SIGNOFF_PENDING` 等错误码；`TaskActivityText` 覆盖 `TaskDrawer.tsx` 全部日志事件类型与命令类型；`Client.TaskDetail` 校验 `ProjectID`/`Task.ID`；`Client.UploadAttachment` 按 `TaskFileEndpoints.cs` 精确区分 1/2/3 查询参数形态、单 `"file"` multipart 字段、`Origin`/`X-CSRF-Token`/`Idempotency-Key`、`streamHTTP` 150s 超时与 401 关闭会话）及 `tasks_test.go`。
+- **原生任务详情抽屉与状态机（`desktop-native/internal/app/`）**：新增 `collab_p9_task.go`（按 `(projID, nodeID, version, graphRev, archRev, commentCount, workCount, signoffCount, signedCount, before)` 键缓存并在发起前写入 `requestedKey` 防止 404 循环；`GateOverride` 到期定时器；未知结果挂起命令状态机，要求 `"先核实远端状态"` 拉取最新 `Snapshot` + `TaskDetail` 后才开放 `"使用原请求重试"` 原幂等键重试或 `"采纳当前远端状态并结束挂起"`；`clearForResync()` 在 `SyncResync` 期间保留未知结果挂起命令而 `SyncRevoked`/`SyncSessionExpired` 仍全量清空；`submission`/`comment`/`review`/`milestone` 四作用域独立附件队列，仅 `submission` 传 `expectedVersion`）与 `collab_p9_task_view.go`（完整原生抽屉：头部与同步态、未知结果恢复卡片、描述与提及与附件、可点击上下游依赖、检查清单勾选、流转/手动放行/强制开工凭证/催办/会签、里程碑确认、四类交付提交与范围/版本/附件确认条、审核/重验（`review.approve` / `review.reject` / `task.revalidate.*`）与草稿采纳和可见性确认、重开预览、排期与下游顺延、负责人与主副顺位、可见范围、公开评论 `@mention` 与附件、分页历史与审核附件、工时记录、动态日志及归档/完整标题确认删除）。同步在 `collab_p9_nav.go` 接入 `task` 状态与 `pickFileHook` 并在 `OnClearAuthorized` 区分 `SyncResync` 与 `SyncRevoked`/`SyncSessionExpired`；在 `collab_p9_canvas.go`/`collab_p9_canvas_view.go` 接入浏览模式单击开 390px 侧抽屉、点空白关闭、进编辑模式关闭；在 `collab_p9_project_view.go` 替换 P9-02 只读 `tk-detail-` 摘要卡片。
+- **联调期间捕获并修复的两项真实缺陷**：
+  1. `OnClearAuthorized` 在 `RefreshAuthorization()` 触发 `SyncResync` 时原先无条件调用 `clearProjectCaches()`，导致刚进入未知结果挂起的 `pending` 命令被清空；改为 `clearForResync()` 保留未知挂起命令以便原幂等键重试（`SyncRevoked`/`SyncSessionExpired` 仍全量清空）。
+  2. 真实 Kestrel 演练捕获审核命令线协议名为 `review.approve` / `review.reject`（`Operations.cs:430-432`），而非 `task.review.*`（原返回 `404`）；已同步修正 `collab_p9_task_view.go`、`collab_p9_task_test.go` 与 `TaskActivityText` 映射。
+- **单测、回归与 WASM 验证**：
+  - `go -C desktop-native test -v -count=1 ./internal/collab/...`：**13/13 通过**（1.814s，含 `TestExtractSubmissionPullsBoundAndManual`、`TestExtractMentionsAndUncertainErrors`、`TestUploadAttachmentQueryShapesAndIdempotency` 及 P9-01..03 用例）。
+  - `TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce`：**通过**（0.51s，验证画布单击开抽屉、下游跳转文案、必做清单勾选、2 参数评论附件上传与 `@teacher` 提及、3 参数 `expectedVersion=2` 提交附件上传、提交后 502 丢回执隐藏重试按钮 → 先核实远端状态（跨 `SyncResync` 保留挂起命令）→ 原幂等键重试，`submitCount=1`，`webviews=0`，`htmlHits=0`）。
+  - `go -C desktop-native test -v -count=1 ./internal/app -run 'Test(CollabP9|Plp|ThreadProject|BdProject|BdIssues|BdDockChat|DqQuoteOf|SentMessageFloatsInOnce|ArrivedMessageFloatsInOnce|EntryMotionIsEarnedNotDrawn)'`：**全部执行用例通过**（5.422s；`TestCollabP903LargeGraphPerformanceGate`：`firstLayout=4.871ms p50=12.34ms max=22.594ms heapDelta=0.20MiB streams=1 eventsHits=1`）。
+  - `go -C desktop-native run ./cmd/almapack -web-only <temp>`：**`WASM_EXIT=0`**（146.9 MB，43.2 MB gzipped，临时目录已清理）。
+- **跨进程真实双账号交付与审核演练（`TestCollabP904RealKestrelTwoAccountDeliveryAndAudit`）**：独立临时 Docker PostgreSQL（`55498`）+ 临时自签 PFX（`54498`，用后立即移除证书存储条目）+ `Files__Root` 启动真实 `CollabPanel.Api` HTTPS 进程，CLI `--migrate-connection` 创建双账号 `p904teacher`/`p904student`；验证唯一教师指派 `TSelf` 被拒（`409 NO_OTHER_REVIEWER`）、`project.member.add`（带当前密码确认）、学生端原生抽屉开始 `T1` 并勾选必做清单、上传评论附件 `cmt.txt`（2 参数）发表评论并经原生抽屉下载按钮逐字节核对、上传提交附件 `sub.txt`（3 参数）、`task.submit` 在 Kestrel 落盘后由传输层注入 `io.ErrUnexpectedEOF` 模拟丢回执 → 重试按钮在核实前隐藏 → 核实远端状态后原幂等键重试（数据库仅 1 条提交记录）、学生对 `T1` 调 `review.approve` 返回 `403` 拒绝自审、教师逐字节下载 `sub.txt`/`cmt.txt` 并携审核附件 `rev.txt`（2 参数）调 `review.reject`、旧版本 `task.submit` 遭 `409 VERSION_CONFLICT` 拒绝、学生逐字节下载 `rev.txt` 并重新上传 `sub2.txt` 提交、教师 `review.approve` 通过后学生端实时 SSE 自动更新 `T1=Done` 且解锁 `T2=Ready`。结果：**`PASS TestCollabP904RealKestrelTwoAccountDeliveryAndAudit: submissions=2 cmtAtts=1 revAtts=1 t1=Done t2=Ready webviews=0 htmlHits=0`**（3.13s）。API 进程、临时目录、Docker 容器/网络/卷已全部清理（`DOCKER_CLEAN=1`）。
+- **边界与回退**：P9-04 完整交付原生任务详情抽屉、四作用域附件上传/下载与交付审核闭环；项目管理、成员、角色/权限、模板、预览与审计由 P9-05 承接，仓库解耦与 Gitea 深度评审由 P9-06～P9-07 承接。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-05 实施与实测记录
+
+2026-12-26 23:18 · **P9-05 通过，未提交/未发布。** Windows amd64，Go 1.27.3（系统 Go 1.25.6），.NET SDK 11.0.101，Node 24.22.2，CollabPanel `26a8d96`（沿用 P9-01 本地 OAuth PKCE 改动），Alma `bb1b66d98`（未提交工作树）。
+
+- **隔离只读预览与管理协议层（`desktop-native/internal/collab/`）**：
+  - 新增 `preview.go`（`PreviewClient` 以 `SealedSecret` 密封 `X-Preview-Context` 令牌并提供 `Wipe()`，仅暴露严格只读接口，不含任何写入/上传/下载/AI 方法；`PreviewOptions`、`StartPreview`、`Summary`、`TaskDetail`、`Snapshot` 200/204、`End` 及 `PreviewSync`，支持 `sync.batch`、`sync.ready`、`preview.hidden`、`preview.available`、`view.revoked`、`session.expired`）。
+  - 新增 `admin.go`（`ProjectRoleBusinessPermissionAll`、`ProjectPermissionLabel`、`TemplateFromProject`、成员搜索与权限解释、项目角色排序与模板预览、自动化与 Gitea 绑定/仓库列表、花名册模板/预览/`CommitRoster`（`X-Roster-Preview` 与 `%20` 编码 `X-Roster-Password`）/Gitea 状态、审计查询/详情/零查询参数 CSV `ExportAudit`（校验 `text/csv`）、工作流模板与项目批次、账号管理与启停/重置密码/重置 Gitea/改名/删除、平台角色及个人 Agent Token 列表/签发/吊销；对 `SaveProjectRolePayload`、`SetProjectRolePermissionsPayload`、`SetProjectDirectTimeZoneGrantPayload`、`SetGiteaBindingPayload`、`SavePlatformRolePayload` 等必选可空字段使用显式指针以匹配 `WireJson.Options`）及 `admin_test.go`。
+  - 更新 `sync.go`，新增 `SyncHidden SyncPhase = "hidden"`。
+- **MyGo 原生管理视图与隔离角色预览界面（`desktop-native/internal/app/`）**：
+  - 新增 `collab_p9_admin.go`（`collabPreviewState`、`collabAuditState`、`roleDraftState`、`collabAdminState`、`reconcileAuthorizedDrafts` 及设置/花名册/审计/预览/模板/批次/账号/平台角色/Agent Token 加载与命令封装）。
+  - 新增 `collab_p9_settings_view.go`（`general`/`members`/`permissions`/`automation`/`gitea`/`management` 六个项目设置子标签与复用的 `collabAuditPane`）、`collab_p9_workspace_admin_view.go`（`collabViewTemplates`、`collabViewBatches`、`collabViewAccounts`、`collabViewPlatformRoles`、`collabAgentTokensCard`）、`collab_p9_preview_view.go`（隔离只读 `"角色预览 · 只读"` 顶部栏、模拟能力表、只读画布/任务切换及仅含元数据、无下载/写入/AI 按钮的任务详情）及 `collab_p9_admin_test.go`。
+  - 接线 `collab_p9_nav.go`（新增 `routeTemplates`/`routeBatches`/`routeAccounts`/`routePlatformRoles`/`routeGlobalAudit`、`admin`/`preview` 状态与可取消下载上下文 `newDownloadCtx`/`cancelActiveDownloads`；`OnClearAuthorized` 在 `SyncResync` 期间保留合法本地草稿并在 `SyncRevoked`/`SyncSessionExpired` 时全量取消与清空）、`collab_p9_project_view.go`（接线 `settings` 与 `audit` 标签）、`collab_p9_workbench_view.go`（`ws.preview.client != nil` 时接管渲染 `collabRolePreviewPane`，按 `Session.Capabilities` 条件显示侧栏管理入口，并在 `routeAccount` 中挂入 `collabAgentTokensCard`）。
+- **单测、UI 隔离、回归与 WASM 验证**：
+  - `go -C desktop-native test -v -count=1 ./internal/collab/...`：**16/16 通过**（2.371s，含 `TestPreviewClientAndSyncHiddenAvailableAndTokenForget`、`TestAuditQueryExportAndRosterHeaders`、`TestTemplateFromProjectStripsRuntimeHistory` 及 P9-01..04 用例）。
+  - `go -C desktop-native test -v -count=1 ./internal/app -run 'Test(CollabP9|Plp|ThreadProject|BdProject|BdIssues|BdDockChat|DqQuoteOf|SentMessageFloatsInOnce|ArrivedMessageFloatsInOnce|EntryMotionIsEarnedNotDrawn)'`：**全部执行用例通过**（4.902s）：
+    - `TestCollabP905PermissionMatrixPreviewIsolationAndRefreshDrafts`：**通过**（0.30s，核验学生端无管理入口与项目审计标签、管理员端常规刷新保留合法时区草稿、进入角色预览立即取消在途下载与 AI/工作区联动流、预览任务详情仅展示附件元数据无下载按钮、`preview.hidden` 切换 `SyncHidden` 并隐藏任务、`X-Preview-Context` 完整携带、退出恢复设置页，`webviews=0`、`htmlHits=0`）。
+    - `TestCollabP904CanvasDrawerSyncAndLostReceiptVerifyOnce`：**通过**（0.56s）。
+    - `TestCollabP903LargeGraphPerformanceGate`：**通过**（0.90s：`firstLayout=6.274ms p50=14.771ms max=49.578ms heapDelta=0.18MiB streams=1 eventsHits=1`）。
+  - `go -C desktop-native run ./cmd/almapack -web-only <temp>`：**`WASM_EXIT=0`**（147.8 MB，43.4 MB gzipped，临时目录已清理）。
+- **跨进程真实三账号演练（`TestCollabP905RealKestrelAdminRolesTemplatesRosterAuditAndPreview`）**：独立临时 Docker PostgreSQL（`COMPOSE_PROJECT_NAME=collabpanel-p905`，端口 `55499`）+ 临时自签 PFX（`54499`，用后立即移除证书存储条目）+ `Files__Root` + `Roster__RestrictedRoot` 启动真实 `CollabPanel.Api` HTTPS 进程，CLI 创建 `p905director`/`p905teacher`/`p905student` 并为总监授予 `manager`、`director platform-roles` 与 `audit view/security-view/export`（`--director` 建号时已自动登记 `director_authority` 身份，`CanManageAccounts` 来源于 `account_managers`）：
+  - Director：`LookupManagedAccount`、启停学生账号、`panel.role.save`、全局审计查询（22 条）与 CSV 导出验证通过。
+  - Teacher：签发并吊销个人 Agent Token（`cpat_` 前缀）、建项目与任务图、保存工作流模板、按模板建批次并读取批次列表、CSV 花名册预览与提交（新增 1 名成员）、在真实 MyGo UI 中进入 `Owner` 只读角色预览（核验 `"角色预览 · 只读"` 与 `"模拟能力"`）并干净退出。
+  - Student：调用 `ListManagedAccounts` 与 `ListWorkflowTemplates` 均被拒绝。
+  - 结果：**`PASS TestCollabP905RealKestrelAdminRolesTemplatesRosterAuditAndPreview: auditRows=22 rosterAdded=1 batches=1 webviews=0 htmlHits=0`**（2.13s，包总耗时 3.384s）。API 进程、临时目录、证书及 Docker 容器/网络/卷均已清理（`DOCKER_CLEAN=1`）。
+- **边界与回退**：P9-05 完整交付原生管理、成员/角色/模板/批次/花名册/账号/平台角色/Agent Token/审计与隔离只读角色预览；仓库/分支/文件/提交/Issues/PR/Diff/worktree 与网页视图解耦由 P9-06 承接。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-06 实施与实测记录
+
+2026-12-27 11:41 · **P9-06 通过，未提交/未发布。** Windows amd64，Go 1.27.3，.NET SDK 11.0.101，Node 24.22.2，PostgreSQL 19（本地独立临时数据目录），CollabPanel `26a8d96`（沿用 P9-01 本地 OAuth PKCE 改动），Alma `bb1b66d98`（未提交工作树）。
+
+- **共享契约与本机服务端对齐（`shared/`、`electron/`）**：
+  - 新增 `shared/lib/collabCodeContract.ts`（`z.strictObject` 严格校验 Gitea/GitHub 读查询，拒绝任意 `url`/`path`/`cmd`/`args`/`token`/`headers`/`method` 与路径穿越；`codeGiteaHostSchema` 额外校验 `..` 及 `new URL(v).href` 规范化，`codeGitHubHostSchema` 拒绝 `..` 与自定义端口；导出 `collabCodeScopeKey` 按提供方、实例、账号 ID、仓库数字 ID、对象定位、分页及 commit/PR SHA 隔离）及 `shared/lib/collabCodeContract.test.ts`。
+  - 对齐 `electron/gitea-reader.ts`（复用共享 Schema 并在 `identity` 与成功页响应中回显 `provider: 'gitea'`、`host`、以及页响应的 `repo`/`repository`）与 `electron/collab-github-reader.ts`（复用共享 Schema，保持 GitHub 只读 PR/文件/Diff/检查边界与独立凭据）。
+- **协议辅助与原生引用层（`desktop-native/internal/collab/`）**：
+  - `client.go` 新增 `Client.GiteaAccount`（`GET /api/account/gitea`，401 立即关闭会话）。
+  - 新增 `references.go`（`ReferenceRepositoryURL`、`MatchGiteaReferences` 使用 RE2 安全边界检查镜像 `findGiteaReferences`/`GiteaReferenceCards`、`GiteaRefAction` 要求提交完整 40/64 位 hex SHA 才开放原生查看、`ParseGitHubPullURL` 严格解析 `https://<host>/<owner>/<repo>/pull/<N>`）及 `references_test.go`。
+- **解耦网页选择、密封 WebView 守卫与原生 UI 接线（`desktop-native/internal/app/`）**：
+  - `collab.go` 的 `send` 在 `s.view == nil` 时立即返回；`collab_review.go` 的 `openReview` 在 `!collabAllowLegacyWebView || a.win == nil` 时绝不创建 `mygo.WebView`（并在旧路径计数 `collabWebViewsCreated`）。
+  - 新增 `collab_p9_code.go`（`collabCodeSelectionRef`、`truncateCodeLineDisplay` 按 4,000 rune 截断超长单行、`hasActiveSession`/`activeUserID`、`collabOpenNativeCode`/`collabOpenNativeGitHub`/`collabLeaveFlow`、`collabResolveFlowNative`/`collabResolveWorkNative` 直接通过原生 `Association` + `GiteaAccount` + `TaskDetail` + `Snapshot` 解析、`collabGiteaReferencesSection` 与 `collabLocalWorktreeSummary`）。
+  - 改造 `collab_native.go`（新增 `readGitHub` 注入钩子；绑定/解绑 Gitea 时递增 `Epoch` 并 `dropFlow`）、`collab_links.go`（记录 `returnScrollY`、拆分 `applyLinkResolved`、原生模式下 `return` 直接 `collabNavTo` 回到任务抽屉或画布而不调用 `s.send`）、`collab_code.go`（拆分 `applyCodeResolved`、允许仓库根 URL 自动落 `branches`、校验 Gitea 响应回显的 `Provider`/`Host`/`Repo`/`Repository` 与固定 `Head`/`Base`、支持 GitHub `pulls` 首页钉住数字仓库 ID 后自动跳入目标 PR）、`collab_code_view.go`（4,000 rune 单行安全截断、协作上下文行、`blob` 文件行标签、Gitea `"带所选行引用返回原任务"` 与 GitHub `"带只读行引用返回原任务"` 且绝不泄露 `"Gitea"`/`"Actions"`/`"交给 AI"`）、`collab_link_view.go`（`collabLeaveFlow` 恢复 `ScrollY`）、`collab_p9_nav.go`（原生工作区关联流程与 `SyncRevoked`/`SyncSessionExpired` 清理）、`collab_p9_settings_view.go`（`project.gitea.set` 成功后递增 `Epoch` 并 `dropFlow`）、`collab_p9_task.go`（`lastCodeRef` 在 `SyncResync` 同任务期间保留、撤权/换任务/登出清空）、`collab_p9_project_view.go`（项目头新增 `"浏览项目仓库"`/`"GitHub 只读 PR"`，说明与公告渲染 Gitea 引用卡片）及 `collab_p9_task_view.go`（新增 `"代码仓库与工作树"` 与 `td-coderef` 卡片、描述/当前提交/评论引用卡片、已提交 PR 明确区分 `"已绑定验证"` 与 `"人工标签"` 并提供对应提供方原生入口）。
+- **单测、回归、构建与实测验证**：
+  - **Vitest 共享契约与读取器**：`vitest run shared/lib/collabCodeContract.test.ts electron/gitea-reader.test.ts electron/collab-github-reader.test.ts electron/board/issues.test.ts electron/board/projects.test.ts shared/lib/threadStateLedger.test.ts` → **6/6 文件、119/119 用例通过**（357ms）。
+  - **服务端构建**：`npm run build:server` → **通过**（386ms，`bin\server.mjs` 15.6mb）。
+  - **`internal/collab` 单测**：`go -C desktop-native test -v -count=1 ./internal/collab/...` → **20/20 通过**（2.307s，含 `TestReferenceRepositoryURLAndMatching`、`TestGiteaRefActionCommitRequiresFullSHA`、`TestParseGitHubPullURL`、`TestClientGiteaAccountAnd401Close`）。
+  - **P9-06 原生 UI 与隔离测试**（`collab_p9_code_test.go`）：
+    - `TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn`：**通过**（0.79s，验证任务进仓库 → `branches` → `tree` → `blob`（20,501 字符单行在 4,000 rune 处安全截断）→ `commits` → `commit` → `issues` → `issue` → 返回原任务并恢复 `scrollY=240`；绑定 Gitea PR `#4`（repo ID `101`，`head aaaa...`，CI 失败）差异行引用返回显示 `"已绑定核验"`；手动 GitHub PR `#4`（同名仓 ID `202`，`head bbbb...`，CI 通过）零 Gitea 调用、零写/AI 入口、自动钉住 ID 后跳入目标 PR，返回只读行引用且维持 `"人工标签"`，`webviews=0`、`htmlHits=0`）。
+    - `TestCollabP906AccountSwitchRebindRevokeAndWorktreeLink`：**通过**（1.34s，验证真实本地 `git init` + `git worktree add` 子工作树绑定、对话关联及原生 `linkReturn` 返回任务抽屉；仓库 ID 不符、CLI 账号不符、PR `head` 推进、服务端改绑 `bindingId` 与 SSE `view.revoked` 均立即拒绝/关闭活动代码流并清空内容，`webviews=0`、`htmlHits=0`）。
+  - **全量既有回归**（`task-1417`）：`TestCollabCode*`、`TestCollabGitHub*`、`TestCollabLink*`、`TestCollabTree`、`TestCollabReview*`、`TestCollabP9*`（01～05）、`TestPlp*`、`TestBd*`、`TestDqQuoteOf`、`TestSentMessageFloatsInOnce`、`TestArrivedMessageFloatsInOnce`、`TestEntryMotionIsEarnedNotDrawn`、`TestThreadProject` **全部通过**（`TestCollabP903LargeGraphPerformanceGate`：`firstLayout=5.16ms p50=11.166ms max=24.577ms heapDelta=0.15MiB streams=1 eventsHits=1`）。
+  - **浏览器 WASM 构建**：`go -C desktop-native run ./cmd/almapack -web-only <temp>` → **`WASM_EXIT=0`**（147.9 MB，43.4 MB gzipped，临时目录已清理）。
+- **跨进程真实 Kestrel + 独立临时 PostgreSQL 19 演练（`TestCollabP906RealKestrelAssociationRebindRevokeAndWorktree`）**：因本机 Docker Desktop Linux 引擎未启动，使用本机 `C:\Program Files\PostgreSQL\19\bin` 在 `%TEMP%\collab-p906-*` 初始化完全独立的临时集群（`127.0.0.1:55500`，不动系统默认 PostgreSQL 服务与库）并应用 `10-collabpanel-roles.sql` 角色权限，`db-migrate`/`db-check` 与临时 PFX 启动 `CollabPanel.Api` HTTPS（`127.0.0.1:54500`）；CLI 创建 `p906teacher`/`p906student` 后验证真实 `/api/projects/{id}/association?task={nodeId}`、真实本地子工作树绑定，以及教师端 `project.member.remove` 后实时 SSE 触发 `SyncRevoked` 并关闭活动关联流、再次查询 `Association` 遭拒绝。结果：**`PASS TestCollabP906RealKestrelAssociationRebindRevokeAndWorktree: revoked=true worktreeBound=true webviews=0 htmlHits=0`**（1.66s，包总耗时 2.520s）。API 进程、临时 PostgreSQL 集群、证书及 `%TEMP%` 目录已全部清理（**`PG_CLEAN=1`**）。
+- **边界与回退**：P9-06 完成原生仓库/分支/文件/提交/Issue/PR/Diff/工作树定位与网页选择的解耦及双提供方严格隔离；Gitea 深度评审（文件树、行评论、评审草稿/正式评审、合并、Actions 分段日志及冲突/Wiki/Release/高级设置）由 P9-07 承接。注：本机未安装 `gt` CLI，真实 `gt` 二进制交互仍沿用 P3 基线并在后续具备 `gt` 与 Gitea 隔离实例时联调复核。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-07 实施与实测记录
+
+2026-12-27 12:14 · **P9-07 通过（宿主环境离线与缺少 `gt` CLI 限制已显式标注），未提交/未发布。** Windows amd64，Go 1.27.3，.NET SDK 11.0.101，Node 24.22.2，PostgreSQL 19（本地独立临时数据目录），CollabPanel-Gitea `7385ba969a`（最小补丁未提交），CollabPanel `26a8d96`，Alma `bb1b66d98`（未提交工作树）。
+
+- **Gitea 最小服务端补丁（`CollabPanel-Gitea/gitea`）**：
+  - `modules/structs/pull.go`：`PullRequest` 新增 `ConflictedFiles []string`（`json:"conflicted_files,omitempty"`）。
+  - `services/convert/pull.go`：在 `!apiPullRequest.Mergeable && len(pr.ConflictedFiles) > 0` 时克隆填充 `apiPullRequest.ConflictedFiles`。
+  - `modules/structs/pull_conflict_test.go`：覆盖空值省略与冲突文件 JSON 数组输出。
+  - 离线语法校验：`gofmt.exe -e -l` → **`GOFMT_EXIT=0`**，`git diff --stat`：`modules/structs/pull.go` +2 行、`services/convert/pull.go` +5 行（共 2 文件 7 行新增）。
+- **共享契约与本机 sidecar 适配（`shared/`、`electron/`）**：
+  - 新增 `shared/lib/collabGiteaReviewContract.ts`（`z.strictObject` 严格定义 `pr_bundle`、`actions_overview`、`actions_job_log`、`wiki_list`、`wiki_page`、`releases_list`、`repo_settings` 及 19 项写操作与 `actionsLogStreamKey`）及 `shared/lib/collabGiteaReviewContract.test.ts`。
+  - `electron/board/issues.ts`：为 `CliRunner`/`runCli` 增加可选 `stdin?: string`（向后兼容），避免评审正文与设置载荷出现在命令行参数中。
+  - 新增 `electron/gitea-review.ts`（`inspectGitea`/`mutateGitea`，保持 `electron/gitea-reader.ts` 纯只读不受影响）：强制执行 `ALMA_DISABLE_GITEA_REVIEW` / `ALMA_DISABLE_GITEA_ACTIONS` 熔断开关、每次调用前后身份与仓库核验、写前 PR `expectedHead`/`expectedBase` 校验（`changed`）、禁止自批/自驳（`self_review`）、`REQUEST_CHANGES` 必填说明、`actions_job_log` 的 `run_id`/`run_attempt` 校验及 UTF-8 安全字节分段切片、Wiki 编辑 `expectedLastCommitSha` 并发冲突拦截及仓库设置 `permissions.admin === true` 门禁；新增 `electron/gitea-review.test.ts`。
+  - `electron/server.ts`：复用既有 loopback/无 `Origin`/abort 守卫挂载 `POST /api/collab/gitea/inspect` 与 `POST /api/collab/gitea/mutate`。
+- **Go API DTO 与原生 MyGo 视图（`desktop-native/`）**：
+  - `internal/api/gitea.go`：新增完整 `GiteaInspectQuery`/`GiteaMutateQuery`/响应结构体与 `InspectGitea`/`MutateGitea` 方法。
+  - `internal/app/collab_native.go`、`collab_code.go`、`collab_review.go`、`collab_links.go`：挂载 `inspectGitea`/`mutateGitea` 钩子与 `nativeSurface` 生命周期清理，确保 `closeReview`/`dropFlow`/撤权/换账号立即取消进行中的分段日志流；修复 `linkKey()` 漏判 `inspectGitea`/`mutateGitea` 钩子的边界。
+  - 新增 `collab_p9_gitea_conflict.go`（`!js`，受控本地工作树冲突扫描、路径越界/软链校验、`ours`/`theirs`、无冲突标记校验后 `git add`、显式两步 `git commit` + 非 force `git push`）与 `collab_p9_gitea_conflict_js.go`（`js`）。
+  - 新增 `collab_p9_gitea_review.go`（单遍 `parseNativePRDiff` 预截断 4,000 rune 与 `fileOffsets` 索引、`giteaActionsState` 确定性 `activeStreamKey` 切换即取消、100 行切片）、`collab_p9_gitea_review_view.go`（PR 深度评审：240px 文件树、80 行分页差异与行评论草稿/回复/解决、评审草稿/PENDING 隔离/按提交筛选/正式提交与 `"代码评审不替代协作任务业务批准"` 提示、合并/自动合并/更新分支/冲突处理；Actions 运行/Attempt/作业/分段日志，刷新按钮命名为 `"刷新当前视图"` 避免与全局导航栏重名）及 `collab_p9_gitea_ext_view.go`（原生 Wiki、Release 元数据与仓库高级设置 6 子页签）。
+  - `collab_code_view.go`：严格在 `if gh == nil` 内接线深度评审、Actions、Wiki、Release 与仓库设置入口，保持 GitHub 手动 PR 只读隔离完全不变。
+- **单测、Gate 1 性能门禁、回归、WASM 与跨进程实测**：
+  - **Vitest（8 文件）**：`collabCodeContract`、`collabGiteaReviewContract`、`gitea-reader`、`gitea-review`、`collab-github-reader`、`board/issues`、`board/projects`、`threadStateLedger` → **8/8 文件、126/126 用例通过**（381ms）。
+  - **服务端构建**：`npm run build:server` → **通过**（389ms，`bin\server.mjs` 15.6mb）。
+  - **`internal/collab` 单测**：`go -C desktop-native test -count=1 ./internal/collab/...` → **通过**（1.302s）。
+  - **Gate 1 大差异/长日志门禁（`TestCollabP907LongLogAndLargeDiffPerformanceGate`，`2294×1348`）**：**通过**（0.43s）—— 3,048 行 / 12 文件 / 85,115 B 差异（含 25,000 字符单行）`diffFirstFrame=532.6µs`（门限 ≤ 50ms）；578,193 B / 4,500 行分段 Actions 日志（含 22,000 字符单行）`logFirstFrame=524.1µs`（门限 ≤ 50ms）；单行均在 4,000 rune 处安全截断；离开视图立即取消在途日志流（`cancelledStreams=1`）；`webviews=0`、`htmlHits=0`。
+  - **双身份评审、冲突处理与 P5-02 本地实测（`TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces`）**：**通过**（1.92s）—— 覆盖 `PENDING` 草稿隔离、过期 `head` 写入拦截、批准与合并、真实本地 `git` 仓库冲突扫描/标记拦截/`git add`/提交/推送至裸远端、Wiki 并发冲突检测、Release 创建、非管理员拦截与管理员读取设置、以及 `ALMA_DISABLE_GITEA_REVIEW=1`/`ALMA_DISABLE_GITEA_ACTIONS=1` 熔断开关。
+  - **全量既有回归**：`go -C desktop-native test -count=1 -run "TestCollab(P90[1-6]|Code|GitHub|Link|Tree|Review|V1)" ./internal/app/...` → **通过**（5.817s）。
+  - **浏览器 WASM 构建**：`go -C desktop-native run ./cmd/almapack -web-only <temp>` → **`WASM_EXIT=0`**（148.4 MB，43.5 MB gzipped）。
+  - **跨进程真实 Kestrel + 独立临时 PostgreSQL 19 演练（`TestCollabP907RealKestrelTwoIdentityReviewMergeAndTaskApproval`，HTTPS `127.0.0.1:54501` / PG19 `127.0.0.1:55501`）**：双账号（教师/学生）完成建项、建图、指派、开工与提交 PR 链接后，原生 MyGo 界面完成 Gitea PR `#7` `APPROVED` 正式提交与合并，验证协作侧任务仍保持 `InReview`、下游保持 `Locked`；仅当教师显式执行协作业务 `review.approve` 后才流转为 `Done`/`Ready`。结果：**`PASS TestCollabP907RealKestrelTwoIdentityReviewMergeAndTaskApproval: preMerge=InReview/Locked postMerge=InReview/Locked postApprove=Done/Ready webviews=0 htmlHits=0`**（1.27s，包总耗时 1.836s，**`PG_CLEAN=1`**）。
+
+#### P5-02 原生补齐与边界表
+
+| 能力项 | 原生可用操作 | 权限与前置条件 | 实测版本与验证方式 | 阻塞项 / 安全排除边界 |
+| --- | --- | --- | --- | --- |
+| **冲突处理** | 展示远端 `conflicted_files` 列表、分支更新（merge/rebase）、受控本地工作树冲突扫描、`ours`/`theirs` 载入、冲突标记校验后 `git add`、显式两步提交与非 force 推送 | 已核验 Gitea 绑定身份与本地关联工作树目录；浏览器端禁用本地 Git 写入 | `CollabPanel-Gitea` `7385ba969a`（`gofmt.exe -e -l` 退出 0）+ `TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces` 真实本地裸仓冲突解决与推送通过 | 宿主离线（`proxy.golang.org` 不可达且无 `vendor/`）无法重编 live Gitea 服务端验证端到端 `conflicted_files`；原生端禁止 force-push |
+| **Wiki** | 原生页面列表、Markdown 正文读取/新建/编辑/删除（二次确认）及 `expectedLastCommitSha` 并发冲突检测与重载 | 已核验 Gitea 身份且仓库启用 Wiki（受 Gitea 写权限约束） | `electron/gitea-review.test.ts` + `TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces` 冲突检测与保存通过 | 本机未安装 `gt` CLI，真实 `gt api` 对 live Gitea Wiki 写读待具备 `gt` 与隔离实例后联调 |
+| **Release** | 原生列表浏览、创建/编辑/删除（二次确认）、Draft 与 Prerelease 开关、资产元数据展示 | 已核验 Gitea 身份（写操作受仓库权限约束） | `TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces` 创建与列表回显通过 | 安全排除二进制资产上传/下载直写本地执行目录（仅展示文件名/大小/下载次数元数据）；live `gt` 联调待宿主具备工具后补测 |
+| **仓库高级设置** | 基本信息与合并策略、协作者增删/赋权、分支保护规则、标签保护、Webhook、部署密钥 6 个子页签 | 严格要求 `repo.permissions.admin === true`（sidecar 与 UI 双重门禁） | `electron/gitea-review.test.ts` + `TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces` 非管理员拒绝/管理员放行通过 | 安全排除删除仓库、转移所有权与归档等高危操作；live `gt` 联调待宿主具备工具后补测 |
+
+- **边界与回退**：P9-07 交付原生 Gitea PR 深度评审、Actions 分段日志及 P5-02 四项扩展的原生路径；全站/打包级零内嵌协作网页总验收及发布前准备由 **P9-08** 承接。本轮未执行 `git push`、版本号递增或发布标签。
+
+### P9-08 实施与实测记录
+
+2026-12-27 12:52 · **P9-08 通过，未提交/未发布。** Windows amd64，Go 1.27.3，.NET SDK 11.0.101，PostgreSQL 19（本地独立临时数据目录），CollabPanel `26a8d96`，Alma `bb1b66d98`（未提交工作树）。
+
+- **迁移范围（统一原生 `collab.Client` 会话与 MyGo 路由，脱离 WebView 页桥与外部 MCP 令牌文件依赖）**：
+  - `desktop-native/internal/app/collab_p9_code.go`：收紧 `activeUserID()`，在 `!s.hasActiveSession()`（角色预览、待改密、会话撤销等）时统一返回空串。
+  - `desktop-native/internal/app/collab_links.go` & `collab_link_view.go`：`linkFlow` 新增 `directFromTask`；保留 `a.linkKey()` 原语义以维持 `TestCollabP905` 预览隔离；在 `a.linkActive(f)` 中仅对 `directFromTask && (design|swarm|learning)` 放行无 `alma-server` 下的原生直连流程；`loadLink` 补充 `a.client == nil` 守卫；`linkReturn` 使用 `s.activeUserID()` 并递增 `selection.Epoch`，修复原生登录/重启后 `Chat -> Task` 返回定位。
+  - `desktop-native/internal/app/collab_code_view.go`：`"交给 AI · 仅引用所选行"` 保留 `returnScrollY`、先调用 `s.dropFlow()` 并置 `directFromTask: true`。
+  - `desktop-native/internal/app/collab_work.go`：`workState.check`/`checkRemote` 注入 `readCode`（复用 `a.collabReadGiteaFn()`）并守卫 nil `c`；原生会话激活时 `op == "offer"` 改走 `a.collabApplyNativeOfferPull`（零 `s.send("offerPull")`）。
+  - `desktop-native/internal/app/collab_design.go`、`collab_design_view.go`、`collab_design_delivery.go`：原生模式下 `designRequest` 走 `a.collabResolveFlowNative(f, false)`；`"返回任务"`/`"仍然返回任务"` 调用 `a.collabLeaveFlow()`；`designAgent` 优先复用 `collabNativeClient(panel, i.User)`（`nativeDesignCall`），仅在无原生会话时回退 `ALMA_DESIGN_MCP_FILE`。
+  - `desktop-native/internal/app/collab_swarm_view.go`、`collab_learning_view.go`、`collab_learning.go`：原生 `directFromTask` 返回路径统一调用 `a.collabLeaveFlow()`；`collab_learning.go` 为 `q.Op == "use"` 补充 nil `client` 守卫。
+  - 新增 `desktop-native/internal/app/collab_p9_integrations.go`：实现 `collabApplyNativeOfferPull`、`collabOpenNativeTaskSubflow`（重校 `Association`，在 `assist`/`design` 拦截归档任务）与 `nativeDesignCall`（`whoami`、分页 `get_task`、分块缓存 `get_file`、`post_file`、`submit_task`、`comment_task` 及统一错误映射）。
+  - `desktop-native/internal/app/collab_p9_task_view.go`：在 `preview.client == nil` 与非归档门禁下接入 `"交给 AI · 引用与交付"`（排除手动 GitHub `ReadOnlyManual` 引用）、`"Design · 设计画布"`、`"成员与分身"`、`"项目学习"` 直达入口。
+  - 新增 `desktop-native/internal/app/collab_p9_integrations_test.go`：覆盖双向多 worktree 取消/防泄漏/仅本地约束、统一会话 Design/Swarm 租约预算与 Learning 返回，以及真实 Kestrel HTTPS + 临时 PostgreSQL 19 演练。
+- **跨进程实测捕获并修复的生产缺陷**：
+  - `desktop-native/internal/collab/client.go`：`Client.PostProjectJSON` 原先将 `resp.Body` 包裹在 `io.LimitReader(resp.Body, maxResponseBytes)`（4 MiB 总上限），导致 P8 多页中文学习记录（`16` 页、`5,308,807` B 线上 `\uXXXX` JSON）在原生会话下被静默截断，违背既有 `panelPost` 由解码器自控限流的契约（`decodeLearningPages` 按单页 4 MiB 限流、`swarmPanel` 按总量 4 MiB 限流）。已改为直接传递 `resp.Body` 并在文档注释说明，同时保留全部单响应端点的 `maxResponseBytes` 上限。
+  - `desktop-native/internal/collab/collab_test.go`：新增 `TestPostProjectJSONStreamsBeyondSinglePageLimit`，验证 > 4 MiB 多页流式响应完整透传。
+- **单测、回归、WASM 与跨进程实测结果**：
+  - **`internal/collab` 单测**：`go -C desktop-native test -count=1 ./internal/collab/...` → **通过**（1.950s，含 `TestPostProjectJSONStreamsBeyondSinglePageLimit`）。
+  - **跨进程真实 Kestrel HTTPS + 独立临时 PostgreSQL 19 演练（`TestCollabP908RealKestrelUnifiedDesignSwarmAndLargeLearningWithdrawal`，HTTPS `127.0.0.1:54502` / PG19 `127.0.0.1:55502`，按 `10-collabpanel-roles.sql` 初始化最小权限角色并启用 `Database__ConnectionFile` + `Files__Root`）**：统一会话下完成真实 PNG 设计提交/教师驳回附 PNG/逐字节回读、Swarm `sync`/`bind`/`leave` 与过期租约 `beat` 拦截，以及 **722 条**中文学习记录（每条 POST < 4,096 B `AuthBodyLimit`）跨 **16 页**、**`5,308,807` B** 线上 JSON 完整读取与末页根记录撤回（`722 -> 721`）。结果：**`PASS TestCollabP908RealKestrelUnifiedDesignSwarmAndLargeLearningWithdrawal: designAssets=ok swarmLeaseRevoked=true learningPages=16 learningWireBytes=5308807 learningRecords=722->721 webviews=0 htmlHits=0`**（38.88s，包总耗时 39.362s，`GO_TEST_EXIT=0`，**`PG_CLEAN=1`**，`LEFTOVER_P908_DIRS=0`）。
+  - **全量既有与新增回归**：`go -C desktop-native test -count=1 -run "TestCollab(P90[1-8]|Code|GitHub|Link|Tree|Review|Work|Dev|Design|Swarm|Learning|V1)" ./internal/app/...` → **通过**（12.733s）。
+  - **浏览器 WASM 构建**：`go -C desktop-native run ./cmd/almapack -web-only <temp>` → **`WASM_EXIT=0`**（148.4 MB，43.6 MB gzipped，`alma.8559639f43ad.wasm.gz` 41.5 MB，`WASM_TMP_CLEAN=1`）。
+- **边界与后续**：本轮未执行 `git push`、版本号递增或发布标签，临时目录已清理完毕（`LEFTOVER_P908_DIRS=0`）。下一阶段为 **P9-09**（全站/打包级零内嵌协作网页总验收与收尾）。
+
+### P9-09 实施与总验收记录（门禁 1–4 与最终交付检查）
+
+2026-12-27 13:16 · **P9-09 完成（三仓协作 WebView / 页桥已物理移除，门禁 1–4 及 V1–V6 实测通过；真实边界已按四分类严格列示），未提交/未发布。** Windows amd64，Go 1.27.3，.NET SDK 11.0.101，Node 24.22.2，PostgreSQL 19（独立临时数据目录），Alma `bb1b66d98`，CollabPanel `26a8d96`，CollabPanel-Gitea `7385ba969a`。
+
+#### 1. 三仓网页与桥接代码物理移除清单
+
+- **Alma（`d:\Codes\alma`）**：
+  - 删除 `desktop-native/internal/app/collab_review.go`、`collab_live_windows_test.go`、`collab_real_windows_test.go`。
+  - `desktop-native/internal/app/collab.go` 精简为纯原生状态与 HTTPS URL 校验（移除 `collabMessage`、`collabEvent`、`collabRoute`、`collabFile`、`canDownload`、`route`、`allow`、`send`、`appearance`、`receive`、`attach` 及全部 WebView 生命周期代码）。
+  - `desktop-native/internal/app/collab_native.go` 移除 `collabAllowLegacyWebView`（仅保留恒为 `0` 的 `collabWebViewsCreated` 计数器用于断言零创建）。
+  - `collab_p9_code.go`、`collab_swarm.go`、`collab_links.go`、`collab_code.go`（新增原生 `invalidateCodeSelection` 与 `closeReview` 兼容包装）、`collab_code_view.go`、`collab_design.go`、`collab_work.go`、`collab_dev.go`、`collab_link_view.go` 全部剥离旧页桥与 `mygo.NewSession` Cookie 回退分支。
+  - 更新 `collab_test.go`、`collab_code_test.go`、`collab_design_test.go`、`collab_github_test.go` 改走纯原生状态；新增 `collab_p9_final_test.go`。
+  - 静态扫描（`desktop-native/internal/app/collab*.go` 与 `desktop-native/internal/collab/*.go`，排除 `*_test.go`）：`NewWebView`、`ui.WebView`、`mygo.NewSession`、`alma:collab`、`review-v1`、`collabAllowLegacyWebView`、`chrome.webview` **均 0 命中**。
+- **CollabPanel 独立站点（`d:\Codes\CollaberatingPanel\CollabPanel`）**：
+  - 删除 `src/frontend/src/alma.ts`、`src/frontend/src/shared/desktop-links.ts`、`scripts/check-alma.mjs`。
+  - 清理 `src/frontend/src/App.tsx`、`features/projects/ProjectWorkspace.tsx`、`features/tasks/TaskDrawer.tsx`、`features/tasks/TaskSubmissionForm.tsx`、`shared/GiteaCards.tsx` 中的桌面桥接引用（未改动 `src/frontend/src/generated/*` 与后端 C# 既有接口）。
+- **CollabPanel-Gitea（`d:\Codes\CollaberatingPanel\CollabPanel-Gitea\gitea`）**：
+  - 删除 `templates/custom/header.tmpl`、`templates/custom/body_inner_pre.tmpl`（`?alma=review-v1` 嵌页布局模板）；保留 P9-07 最小只读 `conflicted_files` 补丁。
+
+#### 2. P9 交付门禁 1–4 实测证据
+
+| 门禁 | 验证方法与核心实测指标 | 结果 |
+| --- | --- | --- |
+| **门禁 1 · 性能基线与大图/长日志** | `2294×1348` 视口实测（`TestCollabP909ZeroWebViewZeroBridgeLegacyUpgradeFallbackAndGate1`）：冷画布 **`28.164ms`**（≤ 500ms）、热画布中位数 **`11.251ms`**（≤ 250ms）、抽屉中位数 **`6.017ms`**（≤ 60ms）、10 次切回中位数 **`5.505ms`**（≤ 60ms）、堆内存增量 **`0.00MiB`**（≤ 32MiB）、活跃 SSE **`1`**（切换增量 **`0`**）。大图（P9-03 120 节点/180 边）与大差异/长日志（P9-07 3,048 行 diff `532.6µs`、578 KiB/4,500 行 Actions 日志 `524.1µs`）均沿用既有记录达标 | **通过** |
+| **门禁 2 · 受限网络零网页证明** | Mock 受限网络对任意 `Accept: text/html` 或 `.html`/`.js`/`.css` 返回 HTTP 403，且允许四类业务传输完整通过：`auth_json=5 api_json=15 sse_events=2 file_binary=1 html_hits=0 webviews=0`；真实 Kestrel HTTPS 演练同样校验：`auth_json=51 api_json=55 sse_events=1 file_binary=2 html_hits=0 webviews=0` | **通过** |
+| **门禁 3 · 真实双轮 PR 交付与隔离** | `TestCollabP909RealKestrelTwoRoundPRDeliveryStandaloneParityAndIsolation`（真实 Kestrel HTTPS `127.0.0.1:54503` + 独立临时 PG19 `127.0.0.1:55503` + 最小权限角色 + `Files__Root` + 本地真实裸仓 `git` + 三账号 `p909_teacher`/`p909_student`/`p909_outsider`；Gitea 远端由回环 mock `127.0.0.1:54505` 提供）：<br>• **第一轮（已有 PR #1）**：提交后 `A=InReview / B=Locked / C=Ready`；教师在原生 MyGo 评审页提交 Gitea PR #1 `APPROVED` 后协作任务仍保持 `InReview / Locked`；显式业务批准后 `A=Done / B=Ready / C=Ready`。<br>• **第二轮（新建 PR #2 + 驳回重提）**：本地工作树改文件、确认推送前裸仓无分支、推送建 PR #2 (`pending`) 后 `A2=InReview / B2=Locked / C2=Ready`；学生自审与教师过期版本批准均被拒；教师附真实 PNG 驳回后 `A2=InProgress / B2=Locked / C2=Locked`；学生逐字节下载 PNG 并推送新提交 (`success`) 重提后批准为 `Done / Ready / Ready`，保留 **2 次提交历史**（`r2Submissions=2`）。<br>• **步骤 7 与独立站点对照**：丙越权访问两项目快照与任务详情均被拒（`outsiderDenied=true`），独立站点 `/health/live` 返回 `200`（`healthLive=200`） | **通过（3.64s，Gitea 侧为回环模拟）** |
+| **门禁 4 · 旧关联升级、熔断与 V1–V6** | • **旧关联升级**：预置 `alma.collab.v1.*` `linkBook`（仅 ID 与 SHA-256 摘要，无 Cookie）；未登录前 `linkKey() == ""`；原生登录后仅原账号恢复映射，跨账号读取为 0；服务端改绑 `repositoryId` `101 → 202` 后拦截旧跳转且保留本地文件与个人对话。<br>• **能力熔断与关闭集成**：`ALMA_DISABLE_GITEA_REVIEW`、`ALMA_DISABLE_GITEA_ACTIONS`、`ALMA_DISABLE_COLLAB_DEV`、`ALMA_DISABLE_DESIGN`、`ALMA_DISABLE_SWARM`、`ALMA_DISABLE_COLLAB_LEARNING`、`ALMA_DISABLE_LEARNING_RETURN` 全部置 `1` 均干净关闭对应入口，`collab.close()` 清除会话同时保留个人对话与本地文件，`webviews=0`。<br>• **V1–V6 实测**：<br>  - **V1**：`internal/collab` **1.202s PASS**；`TestCollabP909ZeroWebView...` **0.83s PASS**（包 `1.304s`）；`TestCollab` 全量 **14.201s PASS**；核心非协作回归（`Plp`/`ThreadProject`/`Bd*`/`DqQuoteOf`/`*MessageFloatsInOnce`/`EntryMotion*`）**1.086s PASS**；`almapack -web-only` **`WASM_EXIT=0`**（148.2 MB，43.5 MB gzipped，`WASM_TMP_CLEAN=1`）。<br>  - **V2**：Vitest 8 文件 **126/126 PASS**（426ms，注：本机用 `npx vitest run`）；`npm run build:server` **PASS**（552ms，`bin\server.mjs` 15.6mb）。<br>  - **V3**：`check:architecture` 2/2、`tsc -b`、`vite build`（4.35s）、`check-m05-sync`、`check-m05-draft` → **`V3_PASS=1`**。<br>  - **V4**：`dotnet build CollabPanel.slnx -c Release --no-restore` → 0 警告 0 错误（**`V4_EXIT=0`**）。<br>  - **V5**：`node tools/lint-templates-svg.ts` → **`GITEA_LINT_SVG_EXIT=0`**；`gofmt.exe -e -l` → **`GITEA_GOFMT_EXIT=0`**。<br>  - **V6**：`TestCollabP909RealKestrel...` → **`GO_TEST_EXIT=0`**（3.64s，包 `4.150s`，**`PG_CLEAN=1`**，`LEFTOVER_P909_DIRS=0`） | **通过** |
+
+#### 3. 最终交付检查与四分类状态表
+
+| 分类 | 覆盖范围与说明 |
+| --- | --- |
+| **实机通过（本机真实进程/真实 DB/真实文件系统）** | P9-01 原生连接/密码登录/会话续期与撤销；P9-02 原生工作台/项目创建/通知公告/POST-SSE 实时同步；P9-03 原生依赖图绘制/编辑/撤销重做/冲突比较；P9-04 真实 Kestrel+PG19 双账号分派/评论/附件/交付/丢回执核实/自审与过期拒绝/驳回重提/批准；P9-05 原生管理与只读预览隔离；P9-08 真实 Kestrel+PG19 统一会话 Design PNG 往返、Swarm 租约失效与 722 条/16 页/`5,308,807` B 学习记录读取撤回；P9-09 三仓 WebView 与桥接物理移除、静态 0 命中、旧 `linkBook` 升级重验、门禁 1 性能与 SSE 计数、门禁 2 受限网络 `html_hits=0 webviews=0`、真实 Kestrel+PG19+本地 `git` 双轮任务流转与丙越权隔离、V1–V5 离线校验与 WASM 构建 |
+| **模拟通过（协议夹具 / 回环 mock）** | P9-01 原生 Gitea OAuth PKCE S256 全链路；P9-06/P9-07 双提供方同号 PR、Gitea PR 深度评审/过期 head 拦截/合并/Actions 分段日志（含 578 KiB/4,500 行门禁）、Wiki/Release/高级设置（均经受控回环 mock 与 `electron/gitea-review.test.ts` 验证）；P9-09 双轮演练中的 Gitea 远端 PR/CI 状态与 OAuth 回调端；P9-08 双向多 worktree 取消与防泄漏流程 |
+| **仅原站可达（安全/边界排除）** | Gitea 删除仓库、转移所有权与归档等高危管理操作；Release 二进制资产直写本机执行目录；强推 `force-push` 冲突覆盖 |
+| **未验证（宿主环境限制或需另行授权）** | 1) 宿主离线（`proxy.golang.org` 不可达且无 `vendor/`）且未安装 `gt` CLI，**未重编 live Gitea 二进制验证 `conflicted_files` 端到端响应**、**未对 live Gitea 执行 `gt api` 评审/Wiki/Release/设置联调**；2) **未调用外部真实云端大模型**；3) **未执行物理双机断网、锁屏、休眠、关机演练**；4) **未在真机安装版桌面包执行人工全量 UI 走查**；5) **未执行 `git push`、版本号递增或发布标签** |
+
+- **收尾核验**：`LEFTOVER_P909_DIRS=0`；`d:\Codes\alma`、`d:\Codes\CollaberatingPanel\CollabPanel`、`d:\Codes\CollaberatingPanel\CollabPanel-Gitea\gitea` 三仓工作树均已核对（`CollabPanel` 4 个既有生成 TS 文件未触碰）。P9-01～P9-09 全部实施与验收记录收口完成，后续发布/推送与 live Gitea 联调待宿主具备工具及授权后执行。
+- **人工验收补记（2026-12-27 TLS 信任修复）**：宿主环境变量 `SSL_CERT_FILE`（Miniconda `cacert.pem`）在 Go 1.27 默认 `x509sslcertoverrideplatform=1` 下会关闭 Windows CryptoAPI 平台验签，导致已受信的 `https://localhost:5445/` 报 `x509: certificate signed by unknown authority`。已在 `desktop-native/go.mod` 添加 `godebug x509sslcertoverrideplatform=0`，并在 `internal/collab/client.go`、`collab_native.go`、`collab_swarm_policy.go`、`collab_work_mcp.go` 接入 `http.ProxyFromEnvironment` 与 `x3CustomTLS()`（零 `InsecureSkipVerify`）。`TestCollabSystemAndCustomCATrustWithSSLCertFileEnv` 实测通过：`customCA=ok untrusted=rejected live5445=ok`（`internal/app` 1.362s、`internal/collab` 1.627s），并已重建 `build\alma-dev.exe` 与 `build\web`。
+
+2026-12-27 15:31 · P9-DEV：迁移本地原生协作至 dev，保留项目分身并接入原生授权状态，验证零嵌页和安装包。
+
+2026-12-27 15:35 · P9-DEV：原生迁移和定向回归完成。推送后重建 Windows 包，核对安装包内客户端与服务端。

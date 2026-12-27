@@ -271,11 +271,15 @@ func (a *App) learn(f *linkFlow, q learningRequest) {
 		defer cancel()
 		var err error
 		if q.Op == "use" {
-			main, e := client.PersonalOverview(ctx)
-			if e != nil || main == nil || main.ThreadID == nil || *main.ThreadID != f.current {
+			if client == nil {
 				err = errLearning
-			} else if localOnly && !client.CollabLocalModelsOnly(ctx) {
-				err = errors.New("项目要求仅使用本机模型，未发送。")
+			} else {
+				main, e := client.PersonalOverview(ctx)
+				if e != nil || main == nil || main.ThreadID == nil || *main.ThreadID != f.current {
+					err = errLearning
+				} else if localOnly && !client.CollabLocalModelsOnly(ctx) {
+					err = errors.New("项目要求仅使用本机模型，未发送。")
+				}
 			}
 		}
 		var v learningSnapshot
@@ -310,9 +314,7 @@ func (a *App) learn(f *linkFlow, q learningRequest) {
 					return
 				}
 				a.collab.dropFlow()
-				a.collab.stopAvatar()
-				a.collab.wasShown = false
-				a.collab.shown = false
+				a.collab.hide()
 				a.sendTurn(f.current, "请解释本次授权的通用方法及其适用限制。", model, true, m.context())
 				return
 			}

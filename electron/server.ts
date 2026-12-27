@@ -196,6 +196,7 @@ import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-upda
 import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
 import { readGitea } from './gitea-reader';
+import { inspectGitea, mutateGitea } from './gitea-review';
 import { readCollabGitHub } from './collab-github-reader';
 import { SwarmService } from './swarm/swarm';
 import { registerSwarmRoutes } from './swarm/routes';
@@ -9556,7 +9557,7 @@ export class APIServer {
         this.app.delete('/api/workspaces/:id/git/worktrees', this.deleteGitWorktree.bind(this));
 
         // Desktop-only CLI sessions. The route, never a payload field, selects the provider.
-        const codeReader = (read: typeof readGitea | typeof readCollabGitHub): express.RequestHandler =>
+        const codeReader = (read: (input: unknown, signal: AbortSignal) => Promise<unknown>): express.RequestHandler =>
             async (req, res) => {
                 if (!isLoopbackAddress(req.socket.remoteAddress) || req.headers.origin || !req.is('application/json')) {
                     res.sendStatus(403);
@@ -9568,6 +9569,8 @@ export class APIServer {
                 if (!cancel.signal.aborted) res.set('Cache-Control', 'no-store').json(result);
             };
         this.app.post('/api/collab/gitea/read', codeReader(readGitea));
+        this.app.post('/api/collab/gitea/inspect', codeReader(inspectGitea));
+        this.app.post('/api/collab/gitea/mutate', codeReader(mutateGitea));
         this.app.post('/api/collab/github/read', codeReader(readCollabGitHub));
         this.app.get('/api/collab/model-policy', (_req, res) => {
             res.set('Cache-Control', 'no-store').json({ localOnly: process.env.ALMA_LOCAL_MODELS_ONLY === '1' });

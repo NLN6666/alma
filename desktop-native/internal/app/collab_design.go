@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -76,13 +75,18 @@ func (r *designRoom) export(ext string) (designExport, error) {
 }
 func (a *App) designRequest(f *linkFlow, op string, asset designAsset) {
 	s, r := &a.collab, f.design
-	if f.busy || !a.linkActive(f) || s.pending.ID != "" {
+	if f.busy || !a.linkActive(f) {
 		return
 	}
 	r.pending = designRequest{op: op, path: designReceiptPath(f.key, f.target), identity: f.target, asset: asset, export: r.preview, prior: r.receipt}
 	f.busy, f.action, f.notice = true, "design", ""
-	payload, _ := json.Marshal(map[string]any{"user": f.target.User, "epoch": s.links.selection.Epoch, "project": f.target.Project, "task": f.target.Task})
-	s.send("resolve", string(payload))
+	if s.hasActiveSession() && s.native.session != nil && s.native.session.Client != nil {
+		a.collabResolveFlowNative(f, false)
+		return
+	}
+	f.busy = false
+	s.dropFlow()
+	s.status = "请先登录并退出角色预览。"
 }
 func (a *App) designResolved(f *linkFlow, i linkIdentity) {
 	s, r := &a.collab, f.design
@@ -162,8 +166,8 @@ func (a *App) designResolved(f *linkFlow, i linkIdentity) {
 	}()
 }
 
-// The OS picker is the only path authority. File bytes never pass through
-// the WebView. Recheck the active flow after the modal dialog returns.
+// The OS picker is the only path authority. Recheck the active flow after the
+// modal dialog returns.
 func (a *App) designDialog(f *linkFlow, kind string) {
 	r := f.design
 	win := a.win
