@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -153,5 +155,165 @@ func TestCollabSwarmNative(t *testing.T) {
 	tt.Frame()
 	if room.approval != nil {
 		t.Fatal("grant survived cancellation")
+	}
+}
+
+func TestCollabSwarmInviteRecovery(t *testing.T) {
+	i, _, x := swarmFixture(t)
+	i.Version = "3"
+	view := swarmSnapshot{User: i.User, Project: i.Project, Task: i.Task, Version: i.Version, Interval: 60, Now: time.Now(),
+		Cards: []swarmCard{{User: x.From, Name: "林晓", Person: "online", Avatar: "审阅助手", Status: "ask", Device: "online"},
+			{User: qwPaUUID(), Name: "陈宁", Person: "away"}, {User: i.User, Name: "江帆", Person: "online"}, {User: qwPaUUID(), Name: "周远", Person: "offline"}}}
+	// The panel records the invitation, but the acknowledgement is lost.
+	// Reconciliation must look up that request rather than send another one.
+	calls := make(chan swarmRequest, 6)
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := json.NewEncoder(w)
+		switch req.URL.Path {
+		case "/auth/providers":
+			_ = out.Encode(collab.AuthProviders{})
+		case "/auth/csrf":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Csrf", Value: "csrf", Secure: true, HttpOnly: true, Path: "/"})
+			_ = out.Encode(map[string]string{"token": "csrf"})
+		case "/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Session", Value: "session", Secure: true, HttpOnly: true, Path: "/"})
+			w.WriteHeader(204)
+		case "/api/session":
+			_ = out.Encode(collab.SessionView{UserID: i.User})
+		case "/api/projects/" + i.Project + "/swarm":
+			var q swarmRequest
+			if json.NewDecoder(req.Body).Decode(&q) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			calls <- q
+			if q.Op == "invite" {
+				w.WriteHeader(503)
+				return
+			}
+			snapshot := view
+			status := "pending"
+			if q.Op == "cancel" {
+				status = "cancelled"
+			}
+			snapshot.Items = []swarmItem{{ID: q.ID, From: i.User, Target: x.From, Agent: swarmZero, Purpose: "evidence", Version: i.Version, Text: "复核第一组数据", Status: status, Revision: 2}}
+			_ = out.Encode(snapshot)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer panel.Close()
+	st, err := collab.LoginPassword(t.Context(), panel.URL, "", "alice", "pw", collab.ClientOptions{Transport: panel.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Client.Close()
+	registerCollabNativeClient(st.Base, i.User, st.Client)
+	defer unregisterCollabNativeClient(st.Base, i.User, st.Client)
+	a, _ := liveApp()
+	updates := make(chan func(), 4)
+	a.ctx = t.Context()
+	a.post = func(fn func()) { updates <- fn }
+	a.collab.panel, a.collab.shown = st.Base, true
+	a.collab.native.connected, a.collab.native.session = true, st
+	r := &swarmRoom{selected: map[string]bool{}, purpose: "discuss", view: view}
+	defer r.stop()
+	f := &linkFlow{key: linkStoreKey("http://127.0.0.1:23001", st.Base, i.User), current: a.current, target: i, swarm: r, directFromTask: true}
+	a.collab.links.flow = f
+	render := func(w, h int, p *theme.Palette, name string) *ui.Tester {
+		tt := ui.NewTester(func(c *ui.Context) { a.swarmView(c, p, f) }, w, h)
+		tt.Frame()
+		tt.Frame()
+		left, ok := tt.Find("任务成员 · 4")
+		right, found := tt.Find("发起讨论")
+		if !ok || !found || w > 1000 && right.X <= left.X+200 || w < 500 && right.Y <= left.Y+100 {
+			t.Fatal(left, right, tt.Texts())
+		}
+		for _, label := range []string{"起草子任务答复", "允许接收者另行申请转委托", "隐藏分身"} {
+			box, ok := tt.Find(label)
+			if !ok || box.X < 0 || box.X+box.W > float32(w) {
+				t.Fatal(label, box)
+			}
+		}
+		if dir := os.Getenv("ALMA_BOT_SHOTS"); dir != "" {
+			file, err := os.Create(filepath.Join(dir, "swarm-"+name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if err := png.Encode(file, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return tt
+	}
+	render(430, 1350, theme.Light(), "light")
+	tt := render(1568, 886, theme.Dark(), "dark")
+	click := func(s string) {
+		t.Helper()
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	complete := func() swarmRequest {
+		t.Helper()
+		select {
+		case fn := <-updates:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing completion", r.notice)
+		}
+		tt.Frame()
+		tt.Frame()
+		select {
+		case q := <-calls:
+			return q
+		default:
+			t.Fatal("no panel request", r.notice)
+			return swarmRequest{}
+		}
+	}
+	click("林晓")
+	click("陈宁")
+	if _, ok := tt.Find("邀请 2 人"); !ok {
+		t.Fatal(tt.Texts())
+	}
+	click("陈宁")
+	click("补充证据")
+	click("允许接收者另行申请转委托")
+	for _, invalid := range []string{"  ", strings.Repeat("文", 1199) + "𠀀"} {
+		r.excerpt = invalid
+		tt.Frame()
+		tt.Frame()
+		click("邀请 1 人")
+		if r.busy || r.excerpt != invalid {
+			t.Fatal("invalid excerpt sent")
+		}
+	}
+	r.excerpt = ""
+	tt.Frame()
+	tt.Frame()
+	click("个人意见或资料摘录")
+	tt.Type("复核第一组数据")
+	tt.Frame()
+	tt.Frame()
+	click("邀请 1 人")
+	q := complete()
+	if q.Op != "invite" || q.ID == "" || q.Target != x.From || q.Text != "复核第一组数据" || !q.Delegate || q.Purpose != "evidence" || q.Limit != 256 || !r.offline {
+		t.Fatal(q, r.notice)
+	}
+	click("核实远端记录")
+	if sync := complete(); sync.Op != "sync" || sync.ID != q.ID || r.offline {
+		t.Fatal(sync, r.notice)
+	}
+	click("取消请求")
+	if cancel := complete(); cancel.Op != "cancel" || cancel.ID != q.ID || cancel.Revision != 2 {
+		t.Fatal(cancel)
+	}
+	if _, ok := tt.Find("已取消"); !ok || len(calls) != 0 {
+		t.Fatal(tt.Texts())
 	}
 }

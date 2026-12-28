@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -26,210 +27,279 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 	}
 	send := func(q swarmRequest) { a.swarmSend(f, []swarmRequest{q}, nil) }
 	cp := a.collabTheme(p)
+	hint := func(s string) { ui.Text(c, s).FontSize(13).TextColor(cp.muted).Wrap().FillWidth() }
 	ui.Scroll(c.Key("swarm")).Grow(1).FillWidth().MinHeight(0).Background(cp.shell).Children(func() {
 		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(920).Padding(22, 24).Gap(12).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				if mgBtn(c.Key("stop-swarm"), p, btnOpt{Label: "停止本机派发并返回", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
-					r.stop()
-					f.swarm = nil
-					if f.directFromTask {
-						a.collabLeaveFlow()
-					}
-					return
-				}
-				ui.Box(c).Grow(1)
-				cpMonoChip(c, cp, "任务 "+cpShortID(i.Task)+" · v"+i.Version)
-			})
-			cpPageHeader(c, cp, "成员与分身 · 任务讨论", "围绕当前任务进行受限摘录讨论与逐次审批的分身协助。", nil)
-			if r.notice != "" {
-				text(r.notice)
-			}
-			if r.offline {
-				if btn("sync", "核实远端记录") {
-					send(swarmRequest{Op: "sync", ID: r.unknown})
-				}
-				return
-			}
-			if v.User == "" {
-				text("正在核实登录和任务权限…")
-				return
-			}
-			text("服务器时间 " + v.Now.Local().Format(time.DateTime) + " · 离开此页停止续约。讨论仅使用下方摘录，对能查看任务的成员公开。")
-			policy, digest := r.policy, r.digest
-			if r.peers != nil {
-				text(r.peers.status())
-			}
-			if r.approval == nil {
-				r.boardView(text, btn, func() { a.loadSwarmBoard(f) })
-			}
-			if v.bound() {
-				if btn("leave", "本机下线") {
-					send(swarmRequest{Op: "leave"})
-					return
-				}
-			} else if digest != "" && policy.Enabled && !policy.permitted(v.LocalOnly) {
-				text("模型地址不符合项目或本机规则，未启用分身。")
-			} else if digest != "" && policy.Enabled {
-				text(fmt.Sprintf("%s · %s · %s · 每日最多输出 %d token，项目 %d，成员 %d，调用链 %d。模式 %s，允许离开时工作：%t。绑定会替换旧设备。", policy.Avatar, policy.Model, policy.Endpoint, policy.Daily, policy.ProjectDaily, policy.MemberDaily, policy.ChainLimit, policy.Mode, policy.AllowAway))
-				if btn("bind", "绑定本机并启用分身") {
-					send(swarmRequest{Op: "bind", Text: policy.Avatar, AllowAway: policy.AllowAway, Revision: v.Revision})
-					return
-				}
-			} else {
-				text("本机未启用分身。可邀请其他成员，或在 ALMA_SWARM_FILE 中配置本机模型和限额。")
-			}
-			ui.Row(c).Gap(8).Wrap().FillWidth().Children(func() {
-				for _, op := range []string{"disable", "hide"} {
-					if btn(op, map[string]string{"disable": "停用分身并撤销待审批请求", "hide": "隐藏分身"}[op]) {
-						r.approval = nil
-						send(swarmRequest{Op: op, Revision: v.Revision})
-					}
-				}
-			})
-			if r.busy {
-				text("正在核实或处理请求。停止派发不会撤回已送出的模型请求。")
-			}
-			if r.approval != nil {
-				ap := r.approval
-				x := ap.item
-				if digest == "" || digest != ap.digest {
-					r.approval = nil
-					text("配置已改变，请重新检查。")
-					return
-				}
-				text("逐次确认 · " + swarmLabels[x.Purpose] + " → " + policy.Avatar + " · 请求 " + x.ID)
-				text("发起成员链：" + strings.Join(x.Chain, " → ") + " · 代理：" + x.Agent + "（全零表示本人）")
-				text("仅发送以下摘录和用途，不附带文件、历史或工具权限：\n" + x.Text)
-				text(fmt.Sprintf("%s → %s · 截止 %s · 最多输出 %d token。按服务商计费，答复自动发布到本任务。", policy.Model, policy.Endpoint, x.Until.Local().Format(time.DateTime), x.Limit))
-				if (ap.bots == nil || ap.bots.choose(x, text, btn)) && btn("once", "仅允许本次并发布建议") {
-					r.approval = nil
-					a.swarmSend(f, nil, ap)
-				}
-				if btn("no", "拒绝请求") {
-					r.approval = nil
-					send(swarmRequest{Op: "reject", ID: x.ID, Revision: x.Revision})
-				}
-				if btn("back", "返回讨论") {
-					r.approval = nil
-				}
-				return
-			}
-			names := map[string]string{}
-			var targets []string
-			for _, m := range v.Cards {
-				names[m.User] = m.Name
-				label := m.Name + " · 本人" + swarmLabels[m.Person]
-				if m.Avatar != "" {
-					label += " · " + m.Avatar + "：" + swarmLabels[m.Status] + " · 设备" + swarmLabels[m.Device]
-					if !m.Until.IsZero() {
-						label += " 至 " + m.Until.Local().Format(time.TimeOnly)
-					}
-				}
-				if m.User == i.User {
-					text(label)
-					continue
-				}
-				if r.selected[m.User] {
-					label = "已选 · " + label
-				}
-				if btn("member-"+m.User, label) {
-					r.selected[m.User] = !r.selected[m.User]
-				}
-				if r.selected[m.User] {
-					targets = append(targets, m.User)
-				}
-			}
-			artGInput(c.Key("excerpt"), p, &r.excerpt, "可用 @名字 @名字 或 @all 点名，空格分隔，最多 1200 字符", 36).Label("个人意见或资料摘录").FillWidth()
-			ui.Row(c).Wrap().FillWidth().Gap(6).Children(func() {
-				for _, purpose := range []string{"discuss", "challenge", "evidence", "draft"} {
-					label := swarmLabels[purpose]
-					if r.purpose == purpose {
-						label = "已选 · " + label
-					}
-					if btn(purpose, label) {
-						r.purpose = purpose
-					}
-				}
-			})
-			if btn("allow-delegate", fmt.Sprintf("允许接收者另行申请转委托：%t", r.delegate)) {
-				r.delegate = !r.delegate
-			}
-			if len(targets) > 0 && strings.TrimSpace(r.excerpt) != "" && btn("invite", fmt.Sprintf("邀请 %d 人 · 每人最多输出 256 token", len(targets))) {
-				var commands []swarmRequest
-				for _, target := range targets {
-					commands = append(commands, swarmRequest{Op: "invite", Target: target, ID: qwPaUUID(), Text: r.excerpt, Purpose: r.purpose, Limit: 256, Delegate: r.delegate})
-				}
-				r.excerpt = ""
-				r.selected = map[string]bool{}
-				a.swarmSend(f, commands, nil)
-				return
-			}
-			for _, x := range v.Items {
-				from := names[x.From] + "（本人）"
-				if x.Agent != swarmZero {
-					from = names[x.From] + " 的代理 " + x.Agent
-				}
-				text(from + " → " + names[x.Target] + " · " + swarmLabels[x.Purpose] + " · " + swarmLabels[x.Status] + " · v" + x.Version + "\n" + x.Text)
-				if x.Result != "" {
-					s := "分身建议"
-					if x.Confirmed {
-						s += "（本人已确认）"
-					}
-					text(s + "：" + x.Result)
-				}
-				if x.Version != i.Version {
-					continue
-				}
-				mine, author := x.Target == i.User, x.From == i.User
-				if x.Status == "done" && learningEnabled() && btn(x.ID+"learn", "将摘录和分身建议带入项目学习") {
-					a.openLearning(f, x.ID)
-					return
-				}
-				ui.Row(c.Key(x.ID)).Gap(6).Wrap().FillWidth().Children(func() {
-					action := func(op, label string) {
-						if btn(x.ID+op, label) {
-							send(swarmRequest{Op: op, ID: x.ID, Revision: x.Revision})
+			ui.Column(c).FillWidth().MaxWidth(1080).Padding(20, 18).Gap(14).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					if mgBtn(c.Key("stop-swarm"), p, btnOpt{Label: "停止本机派发并返回", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
+						r.stop()
+						f.swarm = nil
+						if f.directFromTask {
+							a.collabLeaveFlow()
 						}
+						return
 					}
-					if mine && x.Status == "pending" {
-						if v.bound() && digest != "" && digest == r.bindingDigest && policy.permitted(v.LocalOnly) && policy.decision(i, x, swarmAway(a), v.Now) == "ask" && btn(x.ID+"review", "检查请求和费用") {
-							if policy.usesBots() && r.board == nil {
-								a.loadSwarmBoard(f)
+					ui.Box(c).Grow(1)
+					cpMonoChip(c, cp, "任务 "+cpShortID(i.Task)+" · v"+i.Version)
+				})
+				cpPageHeader(c, cp, "成员与分身 · 任务讨论", "能查看任务的成员都能看到摘录和答复。离开此页后，本机停止续约。", nil)
+				if r.notice != "" {
+					text(r.notice)
+				}
+				if r.offline {
+					if btn("sync", "核实远端记录") {
+						send(swarmRequest{Op: "sync", ID: r.unknown})
+					}
+					return
+				}
+				if v.User == "" {
+					text("正在核实登录和任务权限…")
+					return
+				}
+				policy, digest := r.policy, r.digest
+				device := func() {
+					cpSubtleCard(c, cp, "swarm-device", 16, func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+							avatarHeading(c, cp, "本机分身")
+							ui.Box(c).Grow(1)
+							ui.Text(c, "服务器时间 "+v.Now.Local().Format(time.DateTime)).FontSize(12).TextColor(cp.muted)
+						})
+						if r.peers != nil {
+							hint(r.peers.status())
+						}
+						if r.approval == nil {
+							r.boardView(text, btn, func() { a.loadSwarmBoard(f) })
+						}
+						if v.bound() {
+							if btn("leave", "本机下线") {
+								send(swarmRequest{Op: "leave"})
 								return
 							}
-							r.approval = &swarmApproval{item: x, digest: digest, lease: v.Lease}
-							if policy.usesBots() {
-								r.approval.bots = &projectVotes{client: a.client, board: *r.board, selected: map[string]bool{}}
+						} else if digest != "" && policy.Enabled && !policy.permitted(v.LocalOnly) {
+							text("模型地址不符合项目或本机规则，未启用分身。")
+						} else if digest != "" && policy.Enabled {
+							away := "离开时暂停"
+							if policy.AllowAway {
+								away = "离开时可工作"
 							}
+							text(fmt.Sprintf("%s · %s · %s · 模式 %s，%s。绑定会替换旧设备。", policy.Avatar, policy.Model, policy.Endpoint, policy.Mode, away))
+							hint(fmt.Sprintf("输出上限（token）：每日 %d，项目 %d，成员 %d，调用链 %d。", policy.Daily, policy.ProjectDaily, policy.MemberDaily, policy.ChainLimit))
+							if btn("bind", "绑定本机并启用分身") {
+								send(swarmRequest{Op: "bind", Text: policy.Avatar, AllowAway: policy.AllowAway, Revision: v.Revision})
+								return
+							}
+						} else {
+							hint("本机未启用分身，仍可邀请其他成员。要启用分身，请在 ALMA_SWARM_FILE 指定的文件中配置模型和限额。")
 						}
-						action("reject", "拒绝")
+						ui.Row(c).Gap(8).Wrap().FillWidth().Children(func() {
+							for _, op := range []string{"disable", "hide"} {
+								if btn(op, map[string]string{"disable": "停用分身并撤销待审批请求", "hide": "隐藏分身"}[op]) {
+									r.approval = nil
+									send(swarmRequest{Op: op, Revision: v.Revision})
+								}
+							}
+						})
+					})
+				}
+				if r.busy {
+					text("正在核实或处理请求。停止派发不会撤回已送出的模型请求。")
+				}
+				if r.approval != nil {
+					ap := r.approval
+					x := ap.item
+					if digest == "" || digest != ap.digest {
+						r.approval = nil
+						text("配置已改变，请重新检查。")
+						return
 					}
-					if (mine || author) && (x.Status == "pending" || x.Status == "running") {
-						action("pause", "暂停")
-						action("human", "请求人工介入")
-						action("exit", "退出")
-					}
-					if (mine || author) && x.Status != "done" && x.Status != "reassigned" && x.Status != "cancelled" {
-						action("cancel", "取消请求")
-					}
-					if mine && x.Status == "done" && !x.Confirmed {
-						action("confirm", "本人确认建议")
-					}
-					if len(targets) == 1 && targets[0] != x.Target {
-						op := ""
-						if author && x.Agent == swarmZero && x.Status != "done" && x.Status != "reassigned" && x.Status != "cancelled" {
-							op = "reassign"
-						} else if mine && v.bound() && x.Status == "done" && x.Delegate {
-							op = "delegate"
+					cpCard(c, cp, "swarm-review", 18, func() {
+						avatarHeading(c, cp, "确认本次请求")
+						text(swarmLabels[x.Purpose] + " → " + policy.Avatar + " · 请求 " + x.ID)
+						text("发起成员链：" + strings.Join(x.Chain, " → ") + " · 代理：" + x.Agent + "（全零表示本人）")
+						text("仅发送以下摘录和用途，不附带文件、历史或工具权限：\n" + x.Text)
+						text(fmt.Sprintf("%s → %s · 截止 %s · 最多输出 %d token。按服务商计费，答复自动发布到本任务。", policy.Model, policy.Endpoint, x.Until.Local().Format(time.DateTime), x.Limit))
+						if (ap.bots == nil || ap.bots.choose(x, text, btn)) && btn("once", "仅允许本次并发布建议") {
+							r.approval = nil
+							a.swarmSend(f, nil, ap)
 						}
-						if op != "" && btn(x.ID+op, map[string]string{"delegate": "以分身身份转委托给 ", "reassign": "重新分派给 "}[op]+names[targets[0]]) {
-							send(swarmRequest{Op: op, Target: targets[0], Parent: x.ID, ID: qwPaUUID(), Purpose: x.Purpose, Limit: x.Limit, Revision: x.Revision, Delegate: op == "delegate"})
+						if btn("no", "拒绝请求") {
+							r.approval = nil
+							send(swarmRequest{Op: "reject", ID: x.ID, Revision: x.Revision})
 						}
-					}
+						if btn("back", "返回讨论") {
+							r.approval = nil
+						}
+					})
+					device()
+					return
+				}
+				names := map[string]string{}
+				var targets []string
+				invite := false
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Start).Gap(14).Children(func() {
+					ui.Column(c).Basis(304).Grow(1).MinWidth(0).Children(func() {
+						cpCard(c, cp, "swarm-members", 16, func() {
+							avatarHeading(c, cp, fmt.Sprintf("任务成员 · %d", len(v.Cards)))
+							for _, m := range v.Cards {
+								names[m.User] = m.Name
+								ui.Row(c.Key("member-" + m.User)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+									if m.User == i.User {
+										ui.Text(c, m.Name+"（我）").FontSize(14).TextColor(cp.muted).Wrap().MinWidth(0).Grow(1)
+									} else {
+										if sCheckbox(c.Key("select-"+m.User), p, m.Name, r.selected[m.User], r.busy) && !r.busy {
+											r.selected[m.User] = !r.selected[m.User]
+										}
+										ui.Box(c).Grow(1)
+										if r.selected[m.User] {
+											targets = append(targets, m.User)
+										}
+									}
+									tone := m.Person
+									if m.Person == "online" {
+										tone = "live"
+									} else if m.Person == "away" {
+										tone = "warn"
+									}
+									cpStatusPill(c, cp, tone, swarmLabels[m.Person])
+								})
+								if m.Avatar != "" {
+									label := m.Avatar + "：" + swarmLabels[m.Status] + " · 设备" + swarmLabels[m.Device]
+									if !m.Until.IsZero() {
+										label += " 至 " + m.Until.Local().Format(time.TimeOnly)
+									}
+									hint(label)
+								}
+							}
+							cpDivider(c, cp)
+							hint("勾选要邀请的成员。对方分身不可用时，只会收到留言。")
+						})
+					})
+					ui.Column(c).Basis(460).Grow(2).MinWidth(0).Children(func() {
+						cpCard(c, cp, "swarm-compose", 16, func() {
+							avatarHeading(c, cp, "发起讨论")
+							cpSegTabs(c, cp, "purpose", []cpSegItem{
+								{id: "discuss", label: swarmLabels["discuss"]}, {id: "challenge", label: swarmLabels["challenge"]},
+								{id: "evidence", label: swarmLabels["evidence"]}, {id: "draft", label: swarmLabels["draft"]},
+							}, r.purpose, func(value string) { r.purpose = value })
+							agTextArea(c.Key("excerpt"), p, &r.excerpt, 94).Lines(3, 8).Label("个人意见或资料摘录").Placeholder("写下你的意见，或粘贴希望讨论的资料摘录").FillWidth()
+							// CollabPanel checks .NET String.Length (UTF-16 code units).
+							units := 0
+							for _, ch := range r.excerpt {
+								units += utf16.RuneLen(ch)
+							}
+							ui.Row(c).FillWidth().Gap(8).Children(func() {
+								ui.Text(c, "可用 @名字 或 @all 点名项目 Bot，多个名字用空格隔开。").FontSize(12).TextColor(cp.muted).Wrap().MinWidth(0).Grow(1)
+								count := ui.Text(c, fmt.Sprintf("%d / 1200", units)).FontSize(12).TextColor(cp.muted).Shrink(0)
+								if units > 1200 {
+									count.TextColor(cp.danger.fg)
+								}
+							})
+							if sCheckbox(c.Key("allow-delegate"), p, "允许接收者另行申请转委托", r.delegate, r.busy) && !r.busy {
+								r.delegate = !r.delegate
+							}
+							cpDivider(c, cp)
+							ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, "每人最多输出 256 token").FontSize(13).TextColor(cp.muted).Grow(1)
+								label := "请选择成员"
+								if len(targets) > 0 {
+									label = fmt.Sprintf("邀请 %d 人", len(targets))
+								}
+								invite = sButton(c.Key("invite"), p, btnPrimary, label, r.busy || len(targets) == 0 || units > 1200 || strings.TrimSpace(r.excerpt) == "").Clicked()
+							})
+						})
+					})
 				})
-			}
-		})
+				if invite {
+					var commands []swarmRequest
+					for _, target := range targets {
+						commands = append(commands, swarmRequest{Op: "invite", Target: target, ID: qwPaUUID(), Text: r.excerpt, Purpose: r.purpose, Limit: 256, Delegate: r.delegate})
+					}
+					r.excerpt = ""
+					r.selected = map[string]bool{}
+					a.swarmSend(f, commands, nil)
+					return
+				}
+				avatarHeading(c, cp, fmt.Sprintf("讨论记录 · %d", len(v.Items)))
+				if len(v.Items) == 0 {
+					cpSubtleCard(c, cp, "swarm-empty", 16, func() { hint("还没有讨论。发出邀请后，可在这里查看审批进度和答复。") })
+				}
+				names[i.User] = "我"
+				for _, x := range v.Items {
+					cpCard(c, cp, "item-"+x.ID, 16, func() {
+						from := names[x.From]
+						if x.Agent != swarmZero {
+							from = names[x.From] + " 的代理 " + x.Agent
+						}
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+							ui.Text(c, from+" → "+names[x.Target]+" · "+swarmLabels[x.Purpose]+" · v"+x.Version).FontSize(14).TextColor(cp.ink).Wrap().Grow(1).MinWidth(0)
+							cpStatusPill(c, cp, x.Status, swarmLabels[x.Status])
+						})
+						text(x.Text)
+						if x.Result != "" {
+							s := "分身建议"
+							if x.Confirmed {
+								s += "（本人已确认）"
+							}
+							text(s + "：" + x.Result)
+						}
+						if x.Version != i.Version {
+							return
+						}
+						mine, author := x.Target == i.User, x.From == i.User
+						if x.Status == "done" && learningEnabled() && btn(x.ID+"learn", "将摘录和分身建议带入项目学习") {
+							a.openLearning(f, x.ID)
+							return
+						}
+						ui.Row(c.Key(x.ID)).Gap(6).Wrap().FillWidth().Children(func() {
+							action := func(op, label string) {
+								if btn(x.ID+op, label) {
+									send(swarmRequest{Op: op, ID: x.ID, Revision: x.Revision})
+								}
+							}
+							if mine && x.Status == "pending" {
+								if v.bound() && digest != "" && digest == r.bindingDigest && policy.permitted(v.LocalOnly) && policy.decision(i, x, swarmAway(a), v.Now) == "ask" && btn(x.ID+"review", "检查请求和费用") {
+									if policy.usesBots() && r.board == nil {
+										a.loadSwarmBoard(f)
+										return
+									}
+									r.approval = &swarmApproval{item: x, digest: digest, lease: v.Lease}
+									if policy.usesBots() {
+										r.approval.bots = &projectVotes{client: a.client, board: *r.board, selected: map[string]bool{}}
+									}
+								}
+								action("reject", "拒绝")
+							}
+							if (mine || author) && (x.Status == "pending" || x.Status == "running") {
+								action("pause", "暂停")
+								action("human", "请求人工介入")
+								action("exit", "退出")
+							}
+							if (mine || author) && x.Status != "done" && x.Status != "reassigned" && x.Status != "cancelled" {
+								action("cancel", "取消请求")
+							}
+							if mine && x.Status == "done" && !x.Confirmed {
+								action("confirm", "本人确认建议")
+							}
+							if len(targets) == 1 && targets[0] != x.Target {
+								op := ""
+								if author && x.Agent == swarmZero && x.Status != "done" && x.Status != "reassigned" && x.Status != "cancelled" {
+									op = "reassign"
+								} else if mine && v.bound() && x.Status == "done" && x.Delegate {
+									op = "delegate"
+								}
+								if op != "" && btn(x.ID+op, map[string]string{"delegate": "以分身身份转委托给 ", "reassign": "重新分派给 "}[op]+names[targets[0]]) {
+									send(swarmRequest{Op: op, Target: targets[0], Parent: x.ID, ID: qwPaUUID(), Purpose: x.Purpose, Limit: x.Limit, Revision: x.Revision, Delegate: op == "delegate"})
+								}
+							}
+						})
+					})
+					if f.swarm == nil {
+						return
+					}
+				}
+				device()
+			})
 		})
 	})
 }
