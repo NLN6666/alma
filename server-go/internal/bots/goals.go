@@ -746,41 +746,51 @@ func (g *GoalBoard) DeleteTask(ctx context.Context, taskID string) (bool, error)
 	if err != nil || existing == nil {
 		return false, err
 	}
-	if projectOwned(existing) {
+	bindings, _, err := projectBindings(existing.RoomThreadID)
+	if err != nil || bindings[taskID] != "" || existing.ProjectBinding != "" {
 		return false, errProjectOwned
 	}
-	goal, _ := g.GetGoalByID(ctx, existing.GoalID)
-	res, err := db.ExecContext(ctx, `DELETE FROM bot_goal_tasks WHERE id = ? AND project_binding IS NULL`, taskID)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	// Take the write lock before reading successors. A concurrent reservation
+	// must not turn ordinary dependency pruning into a project unlock.
+	res, err := tx.ExecContext(ctx, `DELETE FROM bot_goal_tasks WHERE id = ? AND project_binding IS NULL`, taskID)
 	if err != nil {
 		return false, err
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return false, errProjectOwned
 	}
-	if goal != nil {
-		now := nowISO()
-		for _, t := range goal.Tasks {
-			if t.ID == taskID {
-				continue
-			}
-			var next []string
-			changed := false
-			for _, d := range t.DependsOn {
-				if d == taskID {
-					changed = true
-				} else {
-					next = append(next, d)
-				}
-			}
-			if changed {
-				if next == nil {
-					next = []string{}
-				}
-				b, _ := json.Marshal(next)
-				_, _ = db.ExecContext(ctx, `UPDATE bot_goal_tasks SET depends_on = ?, updated_at = ? WHERE id = ?`, string(b), now, t.ID)
-			}
+	now := nowISO()
+	rows, err := tx.QueryContext(ctx, `UPDATE bot_goal_tasks
+		SET depends_on = (SELECT json_group_array(value) FROM json_each(depends_on) WHERE value != ?), updated_at = ?
+		WHERE goal_id = ? AND EXISTS (SELECT 1 FROM json_each(depends_on) WHERE value = ?)
+		RETURNING id, project_binding IS NOT NULL`, taskID, now, existing.GoalID, taskID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var reserved bool
+		if err := rows.Scan(&id, &reserved); err != nil {
+			return false, err
 		}
-		_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, goal.ID)
+		if reserved || bindings[id] != "" {
+			return false, errProjectOwned
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, existing.GoalID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
 	}
 	g.emit(existing.RoomThreadID)
 	return true, nil

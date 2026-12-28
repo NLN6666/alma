@@ -9,6 +9,54 @@ import (
 	"testing"
 )
 
+func TestRoomProjectDependencyDelete(t *testing.T) {
+	f := newGroupFixture(t)
+	t.Setenv("ALMA_SWARM_FILE", "")
+	room := f.room.ThreadID
+	board := f.orch.Goals
+	if _, err := board.UpsertGoal(f.ctx, room, UpsertGoalInput{Title: "Dependency protection"}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(title string, deps ...string) string {
+		task, err := board.AddTask(f.ctx, room, AddGoalTaskInput{Title: title, OwnerBotID: f.dev.ID, DependsOn: deps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	a := add("Private prerequisite")
+	b := add("Project successor", a)
+	c := add("Private sibling", a)
+	path := filepath.Join(t.TempDir(), "policy.json")
+	raw, _ := json.Marshal([]any{map[string]any{"Panel": "https://panel.invalid/", "User": "alice", "Project": "project", "RoomID": room, "GoalTasks": map[string]string{"node": b}}})
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALMA_SWARM_FILE", path)
+	call := roomRouteCaller(t, f.orch)
+	base := "/api/rooms/" + room + "/goal"
+	for _, started := range []bool{false, true} {
+		if started {
+			if res := call("POST", base+"/start", nil, nil); res.Code != 200 {
+				t.Fatal(res.Body.String())
+			}
+			t.Setenv("ALMA_SWARM_FILE", "")
+		}
+		if res := call("DELETE", base+"/tasks/"+a, nil, nil); res.Code != 409 {
+			t.Fatalf("started=%t: DELETE returned %d", started, res.Code)
+		}
+		if prev, err := board.GetTaskByID(f.ctx, a); err != nil || prev == nil || prev.Status == "done" {
+			t.Fatal("private prerequisite lost", err)
+		}
+		for _, id := range []string{b, c} {
+			next, err := board.GetTaskByID(f.ctx, id)
+			if err != nil || next == nil || next.Status != "todo" || len(next.DependsOn) != 1 || next.DependsOn[0] != a {
+				t.Fatalf("pruned successor: %+v %v", next, err)
+			}
+		}
+	}
+}
+
 func TestRoomProjectDispatch(t *testing.T) {
 	for _, mappedSuccessor := range []bool{true, false} {
 		t.Run(fmt.Sprintf("projectSuccessor=%t", mappedSuccessor), func(t *testing.T) {

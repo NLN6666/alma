@@ -739,3 +739,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 10:03 · P11-OWNER（主代理，进行中）：隔离 Room 私人派发与 ADE 项目执行，按 CollabPanel 验收结果回写目标并验证后继解锁。
 
 2026-12-28 10:46 · P11-OWNER：两项修复及本地验证完成。TestRoomProjectDispatch 使用真实 Room 路由和临时 SQLite，覆盖双映射与混合后继；TestCollabProjectApprovalProjection 以回环协议夹具覆盖待审、版本冲突、完成和回执丢失。16 项 Go 定向测试及 Node 迁移片段验证通过；未调用真实模型或部署。
+
+2026-12-28 10:47 · P11-OWNER：补测私人前置删除，启动前与持久保留后均返回 409，项目后继和私人兄弟节点的依赖不变。三项定向测试通过。
