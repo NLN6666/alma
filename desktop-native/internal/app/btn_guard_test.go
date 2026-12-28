@@ -47,6 +47,8 @@ var btnGuardAllow = map[string]bool{
 	"ux34_side_tabs.go:ux34History":           true,
 	"ux34_side_tabs.go:ux34TabButton":         true,
 
+	"hdc_swarm.go:hdcSwarmHead":                       true, // the panel's tabs
+	"hds_by_computer.go:hdsComputerHead":              true,
 	"lg_barracks.go:lgUnitRow":                        true,
 	"lg_battle.go:lgMemberCard":                       true,
 	"lg_battle.go:lgPerkDialog":                       true,
@@ -87,6 +89,7 @@ var btnGuardAllow = map[string]bool{
 	"hdc_rewind.go:hdcRewindOptions":                  true,
 	"hdc_subagents.go:hdcSubagentPrompt":              true,
 	"hdc_subagents.go:hdcSubagentRow":                 true,
+	"hds_accounts.go:hdsAccountChip":                  true,
 	"hds_dialogs.go:hdsNewWorkspaceDialog":            true,
 	"hds_dialogs.go:hdsSessionTitles":                 true,
 	"hds_folder_browse.go:hdsBrowseBody":              true,
@@ -99,6 +102,7 @@ var btnGuardAllow = map[string]bool{
 	"pj_crystal.go:pjDockRow":                         true,
 	"pj_listpicker.go:pjSelect":                       true,
 	"pj_snippet.go:pjBundleDialog":                    true,
+	"quota_glance.go:quotaMarks":                      true,
 	"qw_pa_editor.go:qwPaPlaceholderEditor":           true,
 	"qw_pa_history.go:qwPaHistCard":                   true,
 	"qw_pa_runner.go:tileChrome":                      true,
@@ -136,6 +140,7 @@ var btnGuardAllow = map[string]bool{
 	"settings_themeconfig_editor.go:tcSelect":         true,
 	"settings_themeconfig_editor.go:tcSimpleMode":     true,
 	"settings_ui_font.go:uiSFontCombo":                true,
+	"sidebar.go:sbArmedDelete":                        true, // sized to a 28px row
 	"sidebar_gtd.go:sbGtdHeader":                      true,
 	"sidebar_gtd.go:sbGtdSelectHeader":                true,
 	"sidebar_project.go:sbPinnedRow":                  true,
