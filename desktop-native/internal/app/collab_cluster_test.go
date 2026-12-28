@@ -469,7 +469,7 @@ func TestCollabClusterProviderFormats(t *testing.T) {
 		t.Run(tc.format, func(t *testing.T) {
 			config := api.ProvConfig{ID: "configured", Enabled: true, Type: "custom", APIFormat: tc.format, APIKey: "synthetic", BaseURL: "http://localhost:8080/v1"}
 			var format string
-			p.Endpoint, format = clusterEndpoint(config, p.Model)
+			p.Endpoint, format = clusterEndpoint(config, p.Model, false)
 			v := clusterProvider{format: format, key: config.APIKey}
 			req, err := v.request(t.Context(), p, "system", x)
 			if err != nil {
@@ -484,6 +484,36 @@ func TestCollabClusterProviderFormats(t *testing.T) {
 				t.Fatal(text, n)
 			}
 		})
+	}
+}
+
+func TestCollabClusterGatewayModel(t *testing.T) {
+	_, p, x := swarmFixture(t)
+	var calls atomic.Int32
+	config := api.ProvConfig{ID: "gateway", Enabled: true, Type: "custom", APIFormat: "openai-chat",
+		Models: []string{"chat", "gpt"}, AvailableModels: []map[string]any{{"id": "gpt", "apiFormat": "openai-responses"}}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/providers":
+			json.NewEncoder(w).Encode([]api.ProvConfig{config})
+		case "/v1/responses":
+			calls.Add(1)
+			io.WriteString(w, `{"output":[{"type":"message","content":[{"type":"output_text","text":"reply"}]}]}`)
+		default:
+			t.Error("wrong model destination", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	config.BaseURL = srv.URL + "/v1"
+	models := clusterModels([]api.ProvConfig{config})
+	if len(models) != 2 || models[0].Endpoint != config.BaseURL+"/chat/completions" || models[1].Endpoint != config.BaseURL+"/responses" {
+		t.Fatal(models)
+	}
+	p.ProviderID, p.Model, p.Endpoint = config.ID, "gpt", models[1].Endpoint
+	text, _, err := swarmRoleInfer(t.Context(), api.NewClient(srv.URL), p, x, "")
+	if err != nil || text != "reply" || calls.Load() != 1 {
+		t.Fatal(text, err, calls.Load())
 	}
 }
 

@@ -26,8 +26,19 @@ func clusterModels(providers []api.ProvConfig) []clusterModel {
 		if name == "" {
 			name = p.ID
 		}
+		var responses map[string]bool
+		if p.Type == "custom" {
+			for _, m := range p.AvailableModels {
+				if id, ok := m["id"].(string); ok && m["apiFormat"] == "openai-responses" {
+					if responses == nil {
+						responses = make(map[string]bool)
+					}
+					responses[id] = true
+				}
+			}
+		}
 		for _, model := range p.Models {
-			endpoint, _ := clusterEndpoint(p, model)
+			endpoint, _ := clusterEndpoint(p, model, responses[model])
 			if endpoint != "" {
 				models = append(models, clusterModel{p.ID, name, model, endpoint})
 			}
@@ -63,7 +74,7 @@ func (f *clusterForm) target() clusterModel {
 
 // API keys for key routes are redacted by /api/providers. Never substitute the
 // default key for a routed one, or dispatch plugin/ACP credentials over HTTP.
-func clusterEndpoint(p api.ProvConfig, model string) (string, string) {
+func clusterEndpoint(p api.ProvConfig, model string, modelResponses bool) (string, string) {
 	if !p.Enabled || p.ID == "" || strings.TrimSpace(model) == "" || len(p.KeyRoutes) != 0 || (p.APIKey == "" && p.Type != "custom" && p.Type != "ollama") {
 		return "", ""
 	}
@@ -74,6 +85,10 @@ func clusterEndpoint(p api.ProvConfig, model string) (string, string) {
 		if p.APIFormat != "" {
 			format = p.APIFormat
 		} else if p.IsResponseAPI {
+			format = "openai-responses"
+		}
+		// Match resolveCustomApiFormat: only upgrade Chat, never override Anthropic.
+		if format == "openai-chat" && modelResponses {
 			format = "openai-responses"
 		}
 	case "anthropic":
@@ -90,7 +105,7 @@ func clusterEndpoint(p api.ProvConfig, model string) (string, string) {
 		if base == "" {
 			base = provPredefByID(p.Type).baseURL
 		}
-		if p.IsResponseAPI {
+		if p.Type == "openai" || p.IsResponseAPI {
 			format = "openai-responses"
 		}
 	default:
@@ -143,7 +158,14 @@ func (p swarmPolicy) resolveProvider(ctx context.Context, local *api.Client) (cl
 		if config.ID != p.ProviderID || !slices.Contains(config.Models, p.Model) {
 			continue
 		}
-		endpoint, format := clusterEndpoint(config, p.Model)
+		var metadata map[string]any
+		for _, m := range config.AvailableModels {
+			if m["id"] == p.Model {
+				metadata = m
+				break
+			}
+		}
+		endpoint, format := clusterEndpoint(config, p.Model, metadata["apiFormat"] == "openai-responses")
 		if endpoint == "" || endpoint != p.Endpoint {
 			return clusterProvider{}, errSwarm
 		}
@@ -168,14 +190,9 @@ func (p swarmPolicy) resolveProvider(ctx context.Context, local *api.Client) (cl
 		if !merge(config.CustomHeaders) {
 			return clusterProvider{}, errSwarm
 		}
-		for _, m := range config.AvailableModels {
-			if m["id"] == p.Model {
-				raw, _ := m["customHeaders"].(string)
-				if !merge(raw) {
-					return clusterProvider{}, errSwarm
-				}
-				break
-			}
+		raw, _ := metadata["customHeaders"].(string)
+		if !merge(raw) {
+			return clusterProvider{}, errSwarm
 		}
 		return provider, nil
 	}
