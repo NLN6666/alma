@@ -489,6 +489,14 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 
 	// 3. Open manual GitHub PR #4 (same number & repo name, zero Gitea calls!)
 	gtBefore := gtCalls.Load()
+	// The returned citation above the submissions can push the second PR
+	// below the visible drawer. Scroll the drawer, not the project.
+	if target, ok := tt.Find("在 GitHub 只读查看 PR #4"); ok {
+		head, _ := tt.Find("关闭详情")
+		scroll := &a.collab.native.ws.drawerScroll
+		scroll.Y = min(scroll.MaxY, max(0, scroll.Y+target.Y-head.Y-160))
+		tt.Frame()
+	}
 	if err := tt.Click("在 GitHub 只读查看 PR #4"); err != nil {
 		t.Fatal(err)
 	}

@@ -276,12 +276,17 @@ func TestCollabSwarmInviteRecovery(t *testing.T) {
 			return swarmRequest{}
 		}
 	}
-	click("林晓")
-	click("陈宁")
+	for _, pair := range [][2]string{{"lx", "林晓"}, {"cn", "陈宁"}} {
+		click("搜索邀请成员")
+		tt.Type(pair[0])
+		tt.Frame()
+		tt.Frame()
+		click("添加 " + pair[1])
+	}
 	if _, ok := tt.Find("邀请 2 人"); !ok {
 		t.Fatal(tt.Texts())
 	}
-	click("陈宁")
+	click("移除 陈宁")
 	click("补充证据")
 	click("允许接收者另行申请转委托")
 	for _, invalid := range []string{"  ", strings.Repeat("文", 1199) + "𠀀"} {

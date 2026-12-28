@@ -161,15 +161,16 @@ type collabCanvasState struct {
 	pendingCmd *canvasPendingCmd
 
 	// Render cache (avoids recomputing layout/edges during pure pan/zoom frames).
-	cacheValid bool
-	cacheKey   canvasCacheKey
-	preview    collab.GraphPreviewResult
-	edgeGeoms  []canvasEdgeGeom
-	statusText map[string]string
-	detailText map[string]string
-	leadText   map[string]string
-	descText   map[string]string
-	nodeTitle  map[string]string
+	cacheValid   bool
+	cacheKey     canvasCacheKey
+	preview      collab.GraphPreviewResult
+	edgeGeoms    []canvasEdgeGeom
+	statusText   map[string]string
+	detailText   map[string]string
+	leadText     map[string]string
+	moduleCounts map[string]string
+	descText     map[string]string
+	nodeTitle    map[string]string
 }
 
 func (cs *collabCanvasState) reset() {
@@ -456,14 +457,27 @@ func (cs *collabCanvasState) ensureCache(proj *collab.ProjectProjection, showEff
 			if allNamed && len(names) > 0 {
 				who = strings.Join(names, "、")
 			}
-			if n.DueAt != nil && len(*n.DueAt) >= 10 {
-				who += " · 截止 " + (*n.DueAt)[:10]
-			}
 			cs.detailText[n.ID] = truncateRunes(who, 100)
+		}
+		if n.DueAt != nil && len(*n.DueAt) >= 10 {
+			cs.detailText[n.ID] += " · 截止 " + (*n.DueAt)[:10]
 		}
 	}
 	cs.leadText = make(map[string]string, len(prev.Modules))
+	cs.moduleCounts = make(map[string]string, len(prev.Modules))
 	for _, m := range prev.Modules {
+		sum := prev.ModuleSummaries[m.ID]
+		var counts []string
+		if sum.InReview > 0 {
+			counts = append(counts, fmt.Sprintf("待审 %d", sum.InReview))
+		}
+		if sum.Awaiting > 0 {
+			counts = append(counts, fmt.Sprintf("挂起 %d", sum.Awaiting))
+		}
+		if sum.Locked > 0 {
+			counts = append(counts, fmt.Sprintf("未解锁 %d", sum.Locked))
+		}
+		cs.moduleCounts[m.ID] = strings.Join(counts, " · ")
 		var ls []string
 		for _, l := range m.Leads {
 			if l.UserName != nil && *l.UserName != "" {
@@ -585,7 +599,9 @@ func (cs *collabCanvasState) hitNode(gx, gy float64) string {
 
 func (cs *collabCanvasState) hitModuleHeader(gx, gy float64) string {
 	collapsed := cs.collapsed()
-	for _, m := range cs.preview.Modules {
+	// A smaller module can be painted over a larger frame. Hit the front one.
+	for i := len(cs.preview.Modules) - 1; i >= 0; i-- {
+		m := cs.preview.Modules[i]
 		r, ok := cs.preview.ModuleRects[m.ID]
 		if !ok {
 			continue
@@ -1162,6 +1178,17 @@ func (a *App) canvasHandleInput(ev ui.InputEvent, proj *collab.ProjectProjection
 		return true
 
 	case ui.InputPointerMove:
+		// A hover is not a drag. Capture can also be lost when switching
+		// views or windows; never commit an interrupted edit on hover.
+		if ev.Button < 0 && cs.gesture != cvGestureNone {
+			cs.gesture = cvGestureNone
+			cs.connectFromID, cs.grabID = "", ""
+			cs.grabStarts, cs.guides = nil, nil
+			if cs.livePositions != nil {
+				cs.livePositions = nil
+				cs.invalidateCache()
+			}
+		}
 		gx, gy := cs.localToGraph(ev.X, ev.Y)
 		switch cs.gesture {
 		case cvGestureNone:

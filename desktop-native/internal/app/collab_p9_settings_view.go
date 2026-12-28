@@ -171,7 +171,12 @@ func (a *App) collabSettingsMembers(c *ui.Context, p *theme.Palette, proj *colla
 	if caps.CanAddMembers || caps.CanRemoveMembers {
 		ui.Column(c.Key("st-mem")).Padding(14).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 			ui.Text(c, fmt.Sprintf("项目成员（%d 人）", len(proj.AssignableMembers))).FontWeight(600).TextColor(p.Foreground)
+			q := cpQuery(*cpSearchPeople(c, a.collabTheme(p), "existing-"+proj.ProjectID, "搜索项目成员"))
+			names := cpRosterMatches(proj, q)
 			for _, m := range proj.RemovableMembers {
+				if !names[m.UserID] && !cpNameMatch(m.UserName, q) {
+					continue
+				}
 				mem := m
 				roleTxt := "成员"
 				if mem.IsTeacher {
@@ -640,6 +645,8 @@ func (a *App) collabSettingsPermissions(c *ui.Context, p *theme.Palette, proj *c
 					})
 					// Role members assignment.
 					ui.Text(c, fmt.Sprintf("角色成员（%d 人）", len(selRole.Assignments))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+					q := cpQuery(*cpSearchPeople(c, a.collabTheme(p), "role-"+selRole.ID, "搜索角色成员"))
+					names := cpRosterMatches(proj, q)
 					for _, m := range proj.RemovableMembers {
 						mem := m
 						assigned := false
@@ -648,6 +655,9 @@ func (a *App) collabSettingsPermissions(c *ui.Context, p *theme.Palette, proj *c
 								assigned = true
 								break
 							}
+						}
+						if !assigned && !names[mem.UserID] && !cpNameMatch(mem.UserName, q) {
+							continue
 						}
 						lbl := "分配 " + mem.UserName
 						if assigned {
@@ -826,7 +836,12 @@ func (a *App) collabSettingsManagement(c *ui.Context, p *theme.Palette, proj *co
 					}
 				}
 			} else if ov.CanOffer {
+				q := cpQuery(*cpSearchPeople(c, a.collabTheme(p), "owner-"+proj.ProjectID, "搜索接管人"))
+				names := cpRosterMatches(proj, q)
 				for _, cand := range ov.Candidates {
+					if !cpMemberMatch(cand, q) && !names[cand.UserID] {
+						continue
+					}
 					cd := cand
 					if button("st-own-off-"+cd.UserID, "转让给 "+cd.UserName, btnOutline, ad.settingsBusy || ad.confirmPassword == "") {
 						a.collabExecSettingsCmd("project.owner.transfer.offer", "发起转让", ad.confirmPassword, map[string]any{

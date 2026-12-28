@@ -749,3 +749,6 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 11:11 · SWARM-FORM：开发版原生页面和本地回环验证完成，8 项定向测试通过。已构建 Alma-dev.exe，未替换日常运行实例。
 2026-12-28 11:19 · COLLAB-LAYOUT：统一协作区列表与操作列、项目学习表单、会签选人及正文和编辑器引用悬浮信息。
 2026-12-28 11:33 · COLLAB-LAYOUT：已完成开发版布局、原生定向测试和隔离网页自动化。未操作真实项目，未重启日常实例。
+2026-12-28 11:42 · CANVAS-OVERVIEW：参照 CollabPanel 画布补齐远景概览，重排任务详情、责任分级、提交与活动记录。
+2026-12-28 11:46 · CANVAS-OVERVIEW：加入点击空白关闭详情后松键仍平移的修复与左键、中键回归验证。
+2026-12-28 11:54 · CANVAS-OVERVIEW：已完成画布概览、详情重排、松键停止平移及搜索选人。原生交互与双端构建通过，未重启运行实例。

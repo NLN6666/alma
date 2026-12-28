@@ -272,6 +272,45 @@ func TestCollabP903CanvasMouseKeyboardAndUndoRedo(t *testing.T) {
 	cs.panX, cs.panY = 0, 0
 	tt.Frame()
 
+	// Changing the drawer between press and release must not detach the
+	// canvas from the active pointer capture.
+	tt.ClickAt(cr.X+110, cr.Y+145)
+	tt.Frame()
+	if a.collab.native.ws.current().TaskID != "n1" || cs.lastW >= cr.W {
+		t.Fatal("node did not open the side drawer")
+	}
+	x, y := cs.lastX+24, cs.lastY+310
+	tt.Press(x, y)
+	tt.Frame()
+	if a.collab.native.ws.current().TaskID != "" || cs.lastW != cr.W {
+		t.Fatal("blank press did not close the side drawer")
+	}
+	tt.Release(x, y)
+	tt.Frame()
+	if cs.gesture != cvGestureNone {
+		t.Fatal("canvas lost release on drawer dismissal")
+	}
+	px, py := cs.panX, cs.panY
+	tt.Move(x+75, y+30)
+	tt.Move(x+125, y+50)
+	if cs.panX != px || cs.panY != py {
+		t.Fatal("hover moved the canvas after dismissal")
+	}
+	tt.Press(x, y)
+	tt.Move(x+45, y+20)
+	tt.Release(x+45, y+20)
+	tt.Move(x+105, y+50)
+	if cs.panX != px-45 || cs.panY != py-20 {
+		t.Fatal("normal left drag did not stop at release", cs.panX, cs.panY)
+	}
+	tt.MiddlePress(x, y)
+	tt.Move(x-45, y-20)
+	tt.MiddleRelease(x-45, y-20)
+	tt.Move(x, y)
+	if cs.panX != px || cs.panY != py {
+		t.Fatal("middle drag or release failed", cs.panX, cs.panY)
+	}
+
 	// 2. Focus canvas & test keyboard Tab/Arrow navigation + Enter opening task.
 	tt.ClickAt(cr.X+10, cr.Y+10) // click empty area to focus canvas
 	tt.Key(0, ui.KeyTab)

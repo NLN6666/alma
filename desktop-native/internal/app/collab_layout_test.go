@@ -27,8 +27,21 @@ func TestCollabLayoutPeople(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) { ts.signerPicker(c, cp, &d, false, func(ids []string) { saved = ids }) }, 346, 800)
 	tt.Frame()
 	tt.Frame()
+	if tt.HasText("user01") || !tt.HasText("user00") {
+		t.Fatal(tt.Texts())
+	}
 	for j := 1; j < 11; j++ {
-		if err := tt.Click(fmt.Sprintf("user%02d", j)); err != nil {
+		if err := tt.Click("搜索会签人"); err != nil {
+			t.Fatal(err)
+		}
+		q := fmt.Sprintf("%02d", j)
+		if j == 7 {
+			q = "０７"
+		}
+		tt.Type(q)
+		tt.Frame()
+		tt.Frame()
+		if err := tt.Click(fmt.Sprintf("添加 user%02d", j)); err != nil && j != 10 {
 			t.Fatal(err, tt.Texts())
 		}
 		tt.Frame()
@@ -36,13 +49,7 @@ func TestCollabLayoutPeople(t *testing.T) {
 	if len(ts.signersDraft) != 10 || ts.signersDraft["10"] || ts.signersDraft["former"] {
 		t.Fatal(ts.signersDraft)
 	}
-	if err := tt.Click("搜索会签人"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Type("０７")
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("user07") || tt.HasText("user06") {
+	if !tt.HasText("user07") || !tt.HasText("user06") {
 		t.Fatal(tt.Texts())
 	}
 	if err := tt.Click("保存会签人"); err != nil {
@@ -53,8 +60,21 @@ func TestCollabLayoutPeople(t *testing.T) {
 		t.Fatal(saved)
 	}
 	ts.openSigners(&d)
-	if ts.signerFilter != "" || len(ts.signersDraft) != 1 {
+	if len(ts.signersDraft) != 1 {
 		t.Fatal("stale choices")
+	}
+}
+
+func TestCollabPeopleSearch(t *testing.T) {
+	name := "代家林"
+	m := collab.ProjectMemberView{UserName: "2025091571", RosterName: &name}
+	for _, s := range []string{"2025", "25", "家林", "DJL", "jl", "２５"} {
+		if !cpMemberMatch(m, cpQuery(s)) {
+			t.Fatal(s)
+		}
+	}
+	if cpMemberMatch(m, "") || cpMemberMatch(m, "222") || !cpNameMatch("xx25xxxxx", "25") {
+		t.Fatal("substring search")
 	}
 }
 

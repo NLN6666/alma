@@ -141,19 +141,22 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					ui.Column(c).Basis(304).Grow(1).MinWidth(0).Children(func() {
 						cpCard(c, cp, "swarm-members", 16, func() {
 							avatarHeading(c, cp, fmt.Sprintf("任务成员 · %d", len(v.Cards)))
+							query := cpSearchPeople(c, cp, "invite-filter", "搜索邀请成员")
+							q := cpQuery(*query)
+							matches := 0
 							for _, m := range v.Cards {
 								names[m.User] = m.Name
+								if m.User != i.User && !r.selected[m.User] {
+									if matches >= 8 || !cpNameMatch(m.Name, q) && !cpNameMatch(m.Avatar, q) {
+										continue
+									}
+									matches++
+								}
 								ui.Row(c.Key("member-" + m.User)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 									if m.User == i.User {
 										ui.Text(c, m.Name+"（我）").FontSize(14).TextColor(cp.muted).Wrap().MinWidth(0).Grow(1)
 									} else {
-										if sCheckbox(c.Key("select-"+m.User), p, m.Name, r.selected[m.User], r.busy) && !r.busy {
-											r.selected[m.User] = !r.selected[m.User]
-										}
-										ui.Box(c).Grow(1)
-										if r.selected[m.User] {
-											targets = append(targets, m.User)
-										}
+										ui.Text(c, m.Name).FontSize(14).TextColor(cp.ink).Wrap().MinWidth(0).Grow(1)
 									}
 									tone := m.Person
 									if m.Person == "online" {
@@ -162,6 +165,23 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 										tone = "warn"
 									}
 									cpStatusPill(c, cp, tone, swarmLabels[m.Person])
+									if m.User != i.User {
+										action := "添加"
+										if r.selected[m.User] {
+											action = "移除"
+										}
+										if mgBtn(c.Key("select-"+m.User), p, btnOpt{V: btnOutline, Label: action, AriaLabel: action + " " + m.Name, Sm: true, Disabled: r.busy}).Clicked() {
+											if r.selected[m.User] {
+												delete(r.selected, m.User)
+											} else {
+												r.selected[m.User] = true
+												*query = ""
+											}
+										}
+										if r.selected[m.User] {
+											targets = append(targets, m.User)
+										}
+									}
 								})
 								if m.Avatar != "" {
 									label := m.Avatar + "：" + swarmLabels[m.Status] + " · 设备" + swarmLabels[m.Device]
@@ -172,7 +192,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 								}
 							}
 							cpDivider(c, cp)
-							hint("勾选要邀请的成员。对方分身不可用时，只会收到留言。")
+							hint("搜索并添加成员。对方分身不可用时，只会收到留言。")
 						})
 					})
 					ui.Column(c).Basis(460).Grow(2).MinWidth(0).Children(func() {

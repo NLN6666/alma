@@ -213,7 +213,9 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 			a.collabAuditPane(c, p, proj.ProjectID, proj.Capabilities.Audit, button)
 		}
 	}
-	if node == nil {
+	// MyGo captures the press by element identity. Keep the canvas under
+	// project-main across drawer changes so it also receives the release.
+	if node == nil && (narrow || cur.Tab != "canvas") {
 		content()
 		return
 	}
@@ -224,6 +226,9 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 	}
 	ui.Row(c.Key("project-body")).FillWidth().Gap(18).AlignItems(ui.Start).Children(func() {
 		ui.Column(c.Key("project-main")).Grow(1).MinWidth(0).Gap(12).Children(content)
+		if node == nil {
+			return
+		}
 		if cur.Tab != "canvas" {
 			height = max(440, wh-72)
 		}

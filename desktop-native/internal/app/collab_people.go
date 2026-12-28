@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/collab"
@@ -40,41 +41,129 @@ func cpInfo(c *ui.Context, cp cpTheme, anchor ui.Element, info string) {
 	})
 }
 
-func cpMemberChoice(c *ui.Context, cp cpTheme, m collab.ProjectMemberView, checked, disabled bool) bool {
-	row := ui.ButtonBase(c).Height(36).Grow(1).MinWidth(0).Padding(0, 8).Gap(8).AlignItems(ui.Center).Justify(ui.Start).Radius(7).Label(m.UserName).Disabled(disabled)
-	if checked {
-		row.Background(cp.brandSoft)
-	} else if row.Hovered() {
-		row.Background(cp.hover)
-	}
-	if disabled {
-		row.Opacity(.55)
-	}
+func cpPersonRow(c *ui.Context, cp cpTheme, m collab.ProjectMemberView, action string, disabled bool) bool {
+	clicked := false
+	row := ui.Row(c).FillWidth().MinHeight(36).Padding(4, 8).Gap(8).AlignItems(ui.Center).Radius(7).Background(cp.surfaceWell)
 	row.Children(func() {
-		box := ui.Box(c).Size(15, 15).Radius(4).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Border(1, cp.lineStrong)
-		if checked {
-			box.Background(cp.primary).BorderColor(cp.primary)
-		}
-		mcCheckMark(c, box, siCheck, 11, cp.onPrimary, checked)
 		ui.Row(c).Size(22, 22).Radius(11).Background(cp.surfaceWell).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, cpInitial(m.UserName)).FontSize(12).TextColor(cp.brand) })
 		ui.Text(c, m.UserName).TextColor(cp.ink).FontSize(13).MinWidth(0).Grow(1).MaxLines(1)
+		if name := cpField(m.RosterName); name != "" {
+			ui.Text(c, name).MaxWidth(90).MaxLines(1).FontSize(12).TextColor(cp.muted)
+		}
 		if m.IsTeacher {
 			cpTagPill(c, cp, "ready", "教师")
-		} else if name := cpField(m.RosterName); name != "" {
-			ui.Text(c, name).MaxWidth(90).MaxLines(1).FontSize(12).TextColor(cp.muted)
+		}
+		if action != "" {
+			clicked = mgBtn(c.Key("action-"+m.UserID), cp.pal, btnOpt{V: btnGhost, Sm: true, Label: action, AriaLabel: action + " " + m.UserName, Disabled: disabled}).Clicked()
 		}
 	})
 	cpInfo(c, cp, row, cpMemberInfo(m))
-	return row.Clicked()
+	return clicked
+}
+
+func cpQuery(text string) string { return strings.ToLower(norm.NFKC.String(strings.TrimSpace(text))) }
+
+func cpNameMatch(value, q string) bool {
+	if q == "" || value == "" {
+		return false
+	}
+	name := cpQuery(value)
+	if strings.Contains(name, q) {
+		return true
+	}
+	if q[0] >= 128 || !strings.ContainsFunc(name, func(r rune) bool { return r >= 0x4e00 && r <= 0x9fff }) {
+		return false
+	}
+	var initials strings.Builder
+	for _, ch := range name {
+		if ch >= 0x4e00 && ch <= 0x9fff {
+			initials.WriteByte(cpHanInitials[ch-0x4e00])
+		} else if ch != '-' && ch != '\'' && !unicode.IsSpace(ch) {
+			initials.WriteRune(ch)
+		}
+	}
+	return strings.Contains(initials.String(), q)
 }
 
 func cpMemberMatch(m collab.ProjectMemberView, q string) bool {
-	return q == "" || strings.Contains(strings.ToLower(norm.NFKC.String(m.UserName)), q) || strings.Contains(strings.ToLower(norm.NFKC.String(cpField(m.RosterName))), q)
+	return cpNameMatch(m.UserName, q) || cpNameMatch(cpField(m.RosterName), q)
+}
+
+type cpPeopleQuery struct{ value string }
+
+func cpRosterMatches(proj *collab.ProjectProjection, q string) map[string]bool {
+	if q == "" {
+		return nil
+	}
+	names := make(map[string]bool)
+	for _, m := range proj.AssignableMembers {
+		if cpNameMatch(cpField(m.RosterName), q) {
+			names[m.UserID] = true
+		}
+	}
+	return names
+}
+
+func cpSearchPeople(c *ui.Context, cp cpTheme, key, label string) *string {
+	box := ui.Column(c.Key(key)).FillWidth()
+	state := ui.Local(box, cpPeopleQuery{}, func() cpPeopleQuery { return cpPeopleQuery{} })
+	box.Children(func() {
+		g3Input(c.Key(key+"-input"), cp.pal, &state.value, "搜索账号、姓名或拼音首字母").Label(label).FillWidth()
+	})
+	return &state.value
+}
+
+// Selection is independent of the current search results. A blank query
+// never enumerates the roster, including on reopen.
+func cpPickPeople(c *ui.Context, cp cpTheme, key, label string, members []collab.ProjectMemberView, selected map[string]bool, exclude []string, limit int, disabled bool, rank *collabTaskDrawerState) {
+	query := cpSearchPeople(c, cp, key, label)
+	q := cpQuery(*query)
+	if q != "" {
+		found := 0
+		for _, m := range members {
+			if selected[m.UserID] || slices.Contains(exclude, m.UserID) || !cpMemberMatch(m, q) {
+				continue
+			}
+			if found == 8 {
+				ui.Text(c, "输入更多字符以缩小范围").FontSize(12).TextColor(cp.muted)
+				break
+			}
+			found++
+			if cpPersonRow(c.Key(key+"-result-"+m.UserID), cp, m, "添加", disabled || limit > 0 && len(selected) >= limit) {
+				selected[m.UserID] = true
+				*query = ""
+				c.Invalidate()
+			}
+		}
+		if found == 0 {
+			ui.Text(c, "没有匹配的未选成员").FontSize(12).TextColor(cp.muted)
+		}
+	}
+	if len(selected) > 0 {
+		ui.Text(c, "已选成员").FontSize(12).TextColor(cp.muted)
+	}
+	for _, m := range members {
+		if !selected[m.UserID] {
+			continue
+		}
+		if cpPersonRow(c.Key(key+"-selected-"+m.UserID), cp, m, "移除", disabled) {
+			delete(selected, m.UserID)
+			if rank != nil {
+				if rank.assignPrimary == m.UserID {
+					rank.assignPrimary = ""
+				}
+				delete(rank.assignDeputies, m.UserID)
+			}
+			continue
+		}
+		if rank != nil {
+			rank.rankPicker(c, cp, m.UserID, disabled)
+		}
+	}
 }
 
 func (ts *collabTaskDrawerState) openSigners(d *collab.ProjectTaskDetail) {
 	ts.showSigners = true
-	ts.signerFilter = ""
 	ts.signersDraft = make(map[string]bool)
 	for _, s := range d.Task.Signoffs {
 		if !slices.Contains(d.IneligibleSigners, s.UserID) {
@@ -90,32 +179,7 @@ func (ts *collabTaskDrawerState) signerPicker(c *ui.Context, cp cpTheme, d *coll
 			ui.Text(c, "设置会签人").FontSize(14).FontWeight(600).TextColor(cp.ink).Grow(1)
 			cpTagPill(c, cp, "ready", fmt.Sprintf("已选 %d / %d", len(ts.signersDraft), limit))
 		})
-		g3Input(c.Key("signer-filter"), cp.pal, &ts.signerFilter, "搜索账号或姓名").Label("搜索会签人").FillWidth()
-		q := strings.ToLower(norm.NFKC.String(strings.TrimSpace(ts.signerFilter)))
-		found := false
-		for _, m := range d.SignerCandidates {
-			if slices.Contains(d.IneligibleSigners, m.UserID) || !cpMemberMatch(m, q) {
-				continue
-			}
-			found = true
-			selected := ts.signersDraft[m.UserID]
-			ui.Row(c.Key("sg-" + m.UserID)).FillWidth().Children(func() {
-				if cpMemberChoice(c, cp, m, selected, blocked || !selected && len(ts.signersDraft) >= limit) {
-					if selected {
-						delete(ts.signersDraft, m.UserID)
-					} else {
-						ts.signersDraft[m.UserID] = true
-					}
-				}
-			})
-		}
-		if !found {
-			msg := "没有匹配的成员。"
-			if q == "" {
-				msg = "没有可参与 OA 会签的成员。请检查项目角色权限。"
-			}
-			ui.Text(c, msg).Wrap().FontSize(12).TextColor(cp.muted)
-		}
+		cpPickPeople(c, cp, "sg-filter", "搜索会签人", d.SignerCandidates, ts.signersDraft, d.IneligibleSigners, limit, blocked, nil)
 		if len(d.IneligibleSigners) > 0 {
 			ui.Text(c, "保存后会移除已失去会签资格的成员。").Wrap().FontSize(12).TextColor(cp.inReview.fg)
 		}

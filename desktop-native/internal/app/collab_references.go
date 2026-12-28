@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/collab"
-	"golang.org/x/text/unicode/norm"
 )
 
 // Resolve against the visible projection only. Hover never contacts a repository.
@@ -224,7 +223,7 @@ func (s cpRefScope) editor(c *ui.Context, cp cpTheme, key string, value *string,
 	if start == end || (text[start] != '@' && text[start] != '#') {
 		return
 	}
-	q := strings.ToLower(norm.NFKC.String(text[start+1 : end]))
+	q := cpQuery(text[start+1 : end])
 	count := 0
 	option := func(label, info string) {
 		if count >= 8 {

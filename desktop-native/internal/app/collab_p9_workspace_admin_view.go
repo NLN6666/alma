@@ -343,7 +343,7 @@ func accountSuggestions(accounts []collab.ManagedAccountEntry, query string) []c
 			rank = 0
 		case strings.HasPrefix(name, query):
 			rank = 1
-		case !strings.Contains(name, query):
+		case !cpNameMatch(name, query):
 			continue
 		}
 		at := len(hits)

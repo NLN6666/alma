@@ -254,7 +254,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				cpDivider(c, cp)
 				ui.Column(c.Key("td-assign")).FillWidth().Padding(8, 0).Gap(8).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf("负责人与审核顺位（%d 人）", len(detail.Task.AssigneeIDs))).FontWeight(600).FontSize(12).TextColor(p.Foreground).Grow(1)
+						taskSectionLabel(c, cp, fmt.Sprintf("任务负责人 · %d 人", len(detail.Task.AssigneeIDs)))
 						if proj.Capabilities.CanAssignTasks && button("td-assign-tog", map[bool]string{true: "收起", false: "管理"}[ts.showAssign], btnGhost, false) {
 							ts.showAssign = !ts.showAssign
 						}
@@ -266,60 +266,49 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						for _, uid := range detail.Task.AssigneeIDs {
 							label := taskMemberName(proj, detail, uid)
 							if detail.Task.PrimaryAssigneeID != nil && *detail.Task.PrimaryAssigneeID == uid {
-								label = "主 · " + label
+								label = "主负责人 · " + label
 							} else if slices.Contains(detail.Task.DeputyAssigneeIDs, uid) {
-								label = "副 · " + label
+								label = "副负责人 · " + label
 							}
 							cpTagPill(c, cp, "ready", label)
 						}
 					})
+					if len(detail.ReviewTurnIDs) > 0 {
+						var names []string
+						for _, id := range detail.ReviewTurnIDs {
+							names = append(names, taskMemberName(proj, detail, id))
+						}
+						ui.Text(c, "当前审核人："+strings.Join(names, "、")).FontSize(13).TextColor(cp.ink).Wrap()
+					}
 					if ts.showAssign && proj.Capabilities.CanAssignTasks {
 						started := detail.ExecutionCycle > 0
-						if started {
-							ui.Text(c, "任务已开始：仅可移除负责人或调整主/副顺位；已完成任务仅可调整顺位。").FontSize(12).TextColor(p.MutedForeground).Wrap()
+						locked := started && detail.Task.State != "InProgress" && detail.Task.State != "InReview"
+						ui.Text(c, "主负责人优先审核，其次是副负责人。").FontSize(12).TextColor(cp.muted).Wrap()
+						if locked {
+							ui.Text(c, "当前只能调整审核顺位。").FontSize(12).TextColor(cp.muted)
+						} else if started {
+							ui.Text(c, "任务已开始，可移除负责人，不能新增。").FontSize(12).TextColor(cp.muted)
 						}
-						for _, m := range proj.AssignableMembers {
-							mem := m
-							sel := ts.assignDraft[mem.UserID]
-							ui.Row(c.Key("td-as-" + mem.UserID)).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-								if cpMemberChoice(c.Key("td-as-chk-"+mem.UserID), cp, mem, sel, actionsDisabled) {
-									ts.assignDraft[mem.UserID] = !sel
-									if sel && ts.assignPrimary == mem.UserID {
-										ts.assignPrimary = ""
-									}
-									if sel {
-										delete(ts.assignDeputies, mem.UserID)
-									}
+						pool := proj.AssignableMembers
+						if started {
+							pool = make([]collab.ProjectMemberView, 0, len(detail.Task.AssigneeIDs))
+							for _, m := range proj.AssignableMembers {
+								if slices.Contains(detail.Task.AssigneeIDs, m.UserID) {
+									pool = append(pool, m)
 								}
-								if sel {
-									pv := btnGhost
-									if ts.assignPrimary == mem.UserID {
-										pv = btnOutline
-									}
-									if button("td-as-pri-"+mem.UserID, "主", pv, actionsDisabled) {
-										if ts.assignPrimary == mem.UserID {
-											ts.assignPrimary = ""
-										} else {
-											ts.assignPrimary = mem.UserID
-											delete(ts.assignDeputies, mem.UserID)
-										}
-									}
-									dv := btnGhost
-									if ts.assignDeputies[mem.UserID] {
-										dv = btnOutline
-									}
-									if button("td-as-dep-"+mem.UserID, "副", dv, actionsDisabled) {
-										if ts.assignDeputies[mem.UserID] {
-											delete(ts.assignDeputies, mem.UserID)
-										} else {
-											ts.assignDeputies[mem.UserID] = true
-											if ts.assignPrimary == mem.UserID {
-												ts.assignPrimary = ""
-											}
-										}
-									}
+							}
+						}
+						if locked {
+							q := cpQuery(*cpSearchPeople(c, cp, "rank-filter", "搜索负责人"))
+							for _, m := range pool {
+								if q != "" && !cpMemberMatch(m, q) {
+									continue
 								}
-							})
+								cpPersonRow(c.Key("assigned-"+m.UserID), cp, m, "", false)
+								ts.rankPicker(c, cp, m.UserID, actionsDisabled)
+							}
+						} else {
+							cpPickPeople(c, cp, "assignees", "搜索负责人", pool, ts.assignDraft, nil, 0, actionsDisabled, ts)
 						}
 						if button("td-as-save", "保存负责人设置", btnPrimary, actionsDisabled) {
 							var ids, deps []string
@@ -345,7 +334,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 							if len(deps) > 0 {
 								payload["deputyIds"] = deps
 							}
-							a.collabExecTaskCmd("task.assign", "调整负责人", "", "", payload, nil)
+							a.collabExecTaskCmd("task.assign", "调整负责人", "", "", payload, func() { ts.showAssign = false; ts.assignInitFor = "" })
 						}
 					}
 				})
@@ -360,27 +349,18 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						if detail.Task.AccessLimited {
 							scopeTxt = "仅负责人与指定成员可见"
 						}
-						ui.Text(c, "访问范围："+scopeTxt).FontWeight(600).FontSize(12).TextColor(p.Foreground).Grow(1)
+						taskSectionLabel(c, cp, "访问范围")
+						cpTagPill(c, cp, "ready", scopeTxt)
 						if proj.Capabilities.CanAssignTasks && button("td-acc-tog", map[bool]string{true: "收起", false: "修改"}[ts.showAccess], btnGhost, false) {
 							ts.showAccess = !ts.showAccess
 						}
 					})
 					if ts.showAccess && proj.Capabilities.CanAssignTasks {
-						limLbl := "限制为指定成员可见：关"
-						if ts.accessLimited {
-							limLbl = "限制为指定成员可见：开"
-						}
-						if button("td-acc-lim", limLbl, btnOutline, actionsDisabled) {
+						if sCheckbox(c.Key("td-acc-lim"), p, "仅负责人与指定成员可见", ts.accessLimited, actionsDisabled) && !actionsDisabled {
 							ts.accessLimited = !ts.accessLimited
 						}
 						if ts.accessLimited {
-							for _, m := range proj.AssignableMembers {
-								mem := m
-								sel := ts.accessViewers[mem.UserID]
-								if cpMemberChoice(c.Key("td-acc-v-"+mem.UserID), cp, mem, sel, actionsDisabled) {
-									ts.accessViewers[mem.UserID] = !sel
-								}
-							}
+							cpPickPeople(c, cp, "viewers", "搜索可见成员", proj.AssignableMembers, ts.accessViewers, nil, 0, actionsDisabled, nil)
 						}
 						if button("td-acc-save", "保存可见范围", btnPrimary, actionsDisabled) {
 							var vids []string
@@ -617,7 +597,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 								signed++
 							}
 						}
-						ui.Text(c, fmt.Sprintf("OA 会签（%d/%d）", signed, len(detail.Task.Signoffs))).FontWeight(600).FontSize(13).TextColor(p.Foreground).Grow(1)
+						taskSectionLabel(c, cp, fmt.Sprintf("OA 会签 · 已签 %d/%d", signed, len(detail.Task.Signoffs)))
 						if caps.CanSetSigners && button("td-signers-tog", map[bool]string{true: "收起", false: "设置会签人"}[ts.showSigners], btnGhost, false) {
 							if ts.showSigners {
 								ts.showSigners = false
@@ -713,10 +693,10 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 
 			// Current Submission Summary
 			if detail.CurrentSubmissionID != nil {
-				ui.Column(c.Key("td-cursub")).Padding(10).Gap(5).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-					ui.Text(c, agentMarked("当前提交", detail.CurrentSubmissionViaAgent)).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+				cpSubtleCard(c, cp, "td-cursub", 12, func() {
+					ui.Text(c, agentMarked("当前提交", detail.CurrentSubmissionViaAgent)).FontWeight(650).FontSize(15).TextColor(cp.ink)
 					if detail.CurrentNote != nil && *detail.CurrentNote != "" {
-						refs.note(c, cp, *detail.CurrentNote, 13, cur)
+						refs.submissionText(c, cp, "current-"+*detail.CurrentSubmissionID, "交付说明", *detail.CurrentNote, cur)
 						a.collabGiteaReferencesSection(c, p, "td-curnote-refs", proj.ProjectID, node.ID, taskVerStr, *detail.CurrentNote, detail.GiteaReferences, button)
 					}
 					if detail.CurrentLink != nil && *detail.CurrentLink != "" {
@@ -732,12 +712,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						}
 						ui.Text(c, "Gitea PR 状态："+*detail.Gitea.Pull.State+ci).FontSize(12).TextColor(p.MutedForeground)
 					}
-					for _, att := range detail.CurrentAttachments {
-						aRow := att
-						if button("td-csatt-"+aRow.FileID, fmt.Sprintf("下载交付附件：%s（%d B）", aRow.Name, aRow.Size), btnOutline, false) {
-							a.collabDownloadAttachment(proj.ProjectID, aRow)
-						}
-					}
+					a.taskAttachments(c, cp, proj.ProjectID, "td-csatt", "交付附件", detail.CurrentAttachments)
 				})
 			}
 
@@ -941,10 +916,10 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 
 			// Reopen Task
 			if detail.Reopen != nil {
-				ui.Column(c.Key("td-reopen")).Padding(10).Gap(6).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-					ui.Text(c, fmt.Sprintf("重开任务（将影响 %d 个下游节点）", len(detail.Reopen.AffectedNodeIDs))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+				cpHairlineSection(c, cp, "td-reopen", "重开任务", nil, func() {
+					cpBanner(c, cp, "reopen-impact", "warn", "", fmt.Sprintf("重开会影响 %d 个下游节点。", len(detail.Reopen.AffectedNodeIDs)), nil)
 					artGInput(c.Key("td-reopen-reason"), p, &ts.reopenReason, "重开原因（必填）", 30).FillWidth()
-					if button("td-reopen-send", "确认重开", btnOutline, actionsDisabled || strings.TrimSpace(ts.reopenReason) == "") {
+					if sButton(c.Key("td-reopen-send"), p, btnDanger, "确认重开", actionsDisabled || strings.TrimSpace(ts.reopenReason) == "").AlignSelf(ui.End).Clicked() {
 						r := strings.TrimSpace(ts.reopenReason)
 						a.collabExecTaskCmd("task.reopen", "重开任务", r, "", map[string]any{
 							"projectId":             proj.ProjectID,
@@ -960,7 +935,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			// Public Comments
 			cpDivider(c, cp)
 			ui.Column(c.Key("td-comments")).FillWidth().Padding(8, 0).Gap(8).Children(func() {
-				ui.Text(c, fmt.Sprintf("评论（%d）", len(detail.Comments))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+				ui.Text(c, fmt.Sprintf("任务评论 · %d", len(detail.Comments))).FontWeight(650).FontSize(14).TextColor(cp.ink)
 				for _, cm := range detail.Comments {
 					who := "已离开的成员"
 					if cm.AuthorName != nil && *cm.AuthorName != "" {
@@ -968,7 +943,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					}
 					who = agentMarked(who, cm.ViaAgent)
 					ui.Column(c.Key("td-cm-" + cm.ID)).Padding(8).Gap(3).Radius(swCardRadius).Background(p.Muted).Children(func() {
-						ui.Text(c, who+" · "+cm.At).FontSize(11).TextColor(p.MutedForeground)
+						ui.Text(c, who+" · "+panelTime(&cm.At, proj.TimeZone)).FontSize(12).TextColor(cp.muted).Wrap().Tooltip(cm.At)
 						refs.note(c, cp, cm.Body, 13, cur)
 						a.collabGiteaReferencesSection(c, p, "td-cm-refs-"+cm.ID, proj.ProjectID, node.ID, taskVerStr, cm.Body, detail.GiteaReferences, button)
 						for _, att := range cm.Attachments {
@@ -984,7 +959,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					if caps.CanAttachCommentFiles {
 						a.collabUploadQueueView(c, p, "comment", proj.ProjectID, node.ID, nil, actionsDisabled, button)
 					}
-					if button("td-cm-send", "发表评论", btnPrimary, actionsDisabled || ts.hasBusyUpload("comment") || strings.TrimSpace(ts.commentBody) == "") {
+					if sButton(c.Key("td-cm-send"), p, btnPrimary, "发表评论", actionsDisabled || ts.hasBusyUpload("comment") || strings.TrimSpace(ts.commentBody) == "").AlignSelf(ui.End).Clicked() {
 						body := strings.TrimSpace(ts.commentBody)
 						atts := ts.uploadedIDs("comment")
 						payload := map[string]any{
@@ -1009,7 +984,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			cpDivider(c, cp)
 			ui.Column(c.Key("td-history")).FillWidth().Padding(8, 0).Gap(8).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("提交历史（%d）", len(detail.History))).FontWeight(600).FontSize(12).TextColor(p.Foreground).Grow(1)
+					taskSectionLabel(c, cp, fmt.Sprintf("提交历史 · %d", len(detail.History)))
 					if button("td-hist-tog", map[bool]string{true: "收起", false: "展开"}[ts.showHistory], btnGhost, false) {
 						ts.showHistory = !ts.showHistory
 					}
@@ -1019,39 +994,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						ui.Text(c, "暂无提交记录。").FontSize(12).TextColor(p.MutedForeground)
 					}
 					for _, h := range detail.History {
-						ui.Column(c.Key("td-h-"+h.ID)).Padding(8).Gap(3).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-							hdr := agentMarked(fmt.Sprintf("轮次 #%d · 版本 v%d", h.ExecutionCycle, h.SubmittedVersion), h.ViaAgent)
-							if h.Review != nil {
-								hdr += " · 审核：" + h.Review.Verdict
-							}
-							ui.Text(c, hdr).FontWeight(600).FontSize(12).TextColor(p.Foreground)
-							if h.Note != nil && *h.Note != "" {
-								refs.note(c, cp, *h.Note, 13, cur)
-							}
-							for idx, pr := range h.PullRequests {
-								a.collabSubmittedPullRow(c, p, fmt.Sprintf("td-hpr-%s-%d", h.ID, idx), proj.ProjectID, node.ID, taskVerStr, pr, button)
-							}
-							for _, att := range h.Attachments {
-								aRow := att
-								if button("td-hatt-"+aRow.FileID, fmt.Sprintf("下载提交附件：%s（%d B）", aRow.Name, aRow.Size), btnGhost, false) {
-									a.collabDownloadAttachment(proj.ProjectID, aRow)
-								}
-							}
-							if h.Review != nil {
-								if h.Review.Reason != nil && *h.Review.Reason != "" {
-									refs.note(c, cp, "审核意见："+*h.Review.Reason, 13, cur)
-								}
-								for _, att := range h.Review.Attachments {
-									aRow := att
-									if button("td-ratt-"+aRow.FileID, fmt.Sprintf("下载审核附件：%s（%d B）", aRow.Name, aRow.Size), btnGhost, false) {
-										a.collabDownloadAttachment(proj.ProjectID, aRow)
-									}
-								}
-							}
-							if h.ReopenReason != nil && *h.ReopenReason != "" {
-								ui.Text(c, "重开原因："+*h.ReopenReason).FontSize(12).TextColor(p.Destructive).Wrap()
-							}
-						})
+						a.taskHistoryRow(c, cp, refs, cur, proj.ProjectID, node.ID, taskVerStr, h, button)
 					}
 					if detail.NextBefore != nil {
 						nb := *detail.NextBefore
@@ -1067,7 +1010,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			cpDivider(c, cp)
 			ui.Column(c.Key("td-work")).FillWidth().Padding(8, 0).Gap(8).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("工时记录（%d）", len(detail.WorkLogs))).FontWeight(600).FontSize(12).TextColor(p.Foreground).Grow(1)
+					taskSectionLabel(c, cp, fmt.Sprintf("工时记录 · %d", len(detail.WorkLogs)))
 					if button("td-work-tog", map[bool]string{true: "收起", false: "展开"}[ts.showWork], btnGhost, false) {
 						ts.showWork = !ts.showWork
 					}
@@ -1125,9 +1068,10 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			})
 
 			// Activity Journal
-			ui.Column(c.Key("td-act")).Padding(10).Gap(4).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+			cpDivider(c, cp)
+			ui.Column(c.Key("td-act")).FillWidth().Padding(8, 0).Gap(10).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("节点动态（%d）", len(detail.Activity))).FontWeight(600).FontSize(12).TextColor(p.Foreground).Grow(1)
+					taskSectionLabel(c, cp, fmt.Sprintf("节点动态 · %d", len(detail.Activity)))
 					if button("td-act-tog", map[bool]string{true: "收起", false: "展开"}[ts.showActivity], btnGhost, false) {
 						ts.showActivity = !ts.showActivity
 					}
@@ -1138,7 +1082,14 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						if ac.ActorName != nil && *ac.ActorName != "" {
 							who = *ac.ActorName
 						}
-						ui.Text(c, fmt.Sprintf("#%d %s · %s · %s", ac.Seq, collab.TaskActivityText(ac.Type), agentMarked(who, ac.ViaAgent), ac.At)).FontSize(11).TextColor(p.MutedForeground).Wrap()
+						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+							ui.Box(c).Size(6, 6).Radius(3).Background(cp.brand).Shrink(0)
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+								ui.Text(c, collab.TaskActivityText(ac.Type)).FontSize(13).FontWeight(600).TextColor(cp.ink).Wrap()
+								ui.Text(c, agentMarked(who, ac.ViaAgent)).FontSize(12).TextColor(cp.muted).Wrap()
+							})
+							ui.Text(c, panelTime(&ac.At, proj.TimeZone)).FontSize(12).TextColor(cp.muted).Shrink(0).Tooltip(fmt.Sprintf("#%d · %s", ac.Seq, ac.At))
+						})
 					}
 				}
 			})

@@ -291,6 +291,40 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 			}
 		})
 
+		if x, y, over := canvasBox.PointerPosition(); over && canvasBox.Hovered() && cs.gesture == cvGestureNone {
+			gx, gy := cs.localToGraph(x, y)
+			preview := func(info string) {
+				ui.TooltipBase(c, canvasBox, func(tip ui.Element) {
+					tip.AttachTo(canvasBox, ui.AnchorTopLeft, ui.AnchorTopLeft).Margin(y+14, 0, 0, x+12).MaxWidth(300).Padding(12).Radius(9).Background(cp.surfaceRaised).Border(1, cp.lineStrong).Children(func() {
+						ui.Text(c, info).FontSize(13).FixedLineHeight(20).TextColor(cp.ink).Wrap()
+					})
+				})
+			}
+			if id := cs.hitNode(gx, gy); id != "" {
+				n := cs.preview.Nodes[cs.preview.NodeByID[id]]
+				info := n.Title + "\n" + cs.statusText[id] + " · " + cs.detailText[id]
+				if desc := cs.descText[id]; desc != "" {
+					info += "\n" + desc
+				}
+				preview(info)
+			} else if id := cs.hitModuleHeader(gx, gy); id != "" {
+				for _, m := range cs.preview.Modules {
+					if m.ID != id {
+						continue
+					}
+					sum := cs.preview.ModuleSummaries[id]
+					info := fmt.Sprintf("%s\n完成 %d/%d", m.Name, sum.Done, sum.Total)
+					if detail := cs.moduleCounts[id]; detail != "" {
+						info += " · " + detail
+					}
+					if lead := cs.leadText[id]; lead != "" {
+						info += "\n" + lead
+					}
+					preview(info)
+					break
+				}
+			}
+		}
 		canvasBox.Draw(func(painter *ui.Painter, r ui.Rect) {
 			if r.W <= 0 || r.H <= 0 {
 				return
@@ -399,7 +433,9 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 			}
 			modRad := 14 * z
 			painter.Fill(wr, bg, modRad)
-			if zoom >= 0.25 && wr.W > 20 && wr.H > 16 {
+			if collapsed {
+				cs.paintModuleOverview(painter, cp, wr, modRad, m)
+			} else if wr.W > 20 && wr.H > 16 {
 				painter.Clip(wr, modRad, func() {
 					padX := max(float32(6), 12*z)
 					padY := max(float32(5), 10*z)
@@ -416,29 +452,7 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 						cvDrawLine(painter, wr.X+padX, curY, hdr, fs, 600, cp.ink)
 						curY += hh + max(float32(4), 6*z)
 					}
-					if collapsed {
-						barH := max(float32(4), 6*z)
-						if innerW >= 12 && curY+barH <= wr.Y+wr.H-padY {
-							pct := float32(0)
-							if sum.Total > 0 {
-								pct = float32(sum.Done) / float32(sum.Total)
-							}
-							barR := ui.Rect{X: wr.X + padX, Y: curY, W: innerW, H: barH}
-							painter.Fill(barR, cp.line, barH/2)
-							if pct > 0 {
-								painter.Fill(ui.Rect{X: barR.X, Y: barR.Y, W: innerW * pct, H: barH}, cp.brand, barH/2)
-							}
-							curY += barH + max(float32(4), 6*z)
-						}
-						if sum.InReview > 0 || sum.Awaiting > 0 || sum.Locked > 0 {
-							subSz := max(float32(8), min(float32(11), 10*z))
-							subTxt := fmt.Sprintf("待审 %d · 挂起 %d · 未解锁 %d", sum.InReview, sum.Awaiting, sum.Locked)
-							sub, _, sh := cvFitLine(painter, subTxt, subSz, 500, innerW)
-							if sub != "" && curY+sh <= wr.Y+wr.H-padY+2 {
-								cvDrawLine(painter, wr.X+padX, curY, sub, subSz, 500, cp.muted)
-							}
-						}
-					} else if lt := cs.leadText[m.ID]; lt != "" && zoom >= 0.5 {
+					if lt := cs.leadText[m.ID]; lt != "" && zoom >= 0.5 {
 						bandBottom := wr.Y + float32(collab.ModulePadTop)*z - 4
 						ltSz := max(float32(8.5), min(float32(11), 10.5*z))
 						fittedLT, _, lh := cvFitLine(painter, lt, ltSz, 450, innerW)
@@ -506,7 +520,6 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 
 		// 4. Visible task & milestone cards.
 		showStatus := zoom >= 0.48
-		showTitle := zoom >= 0.22
 		showDesc := zoom >= 0.62
 		for i := range cs.preview.Nodes {
 			n := &cs.preview.Nodes[i]
@@ -568,17 +581,16 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 				if n.State == "Locked" {
 					titleCol = cp.muted
 				}
-				if !showStatus && showTitle {
-					// Compact zoomed-out card: vertically center ellipsized title.
-					tSz := max(float32(7.5), min(cr.H*0.38, 12*z))
-					tStr, _, th := cvFitLine(painter, cs.nodeTitle[n.ID], tSz, 600, innerW)
+				if !showStatus {
+					// At minimum zoom there are only 34×15 DIPs. Keep an identifier
+					// and a status stripe; the pointer reveals the full caption.
+					painter.Fill(ui.Rect{X: cr.X, Y: cr.Y, W: 3, H: cr.H}, tone.dot, 1)
+					tSz := min(float32(11), max(float32(8), cr.H*.46))
+					tStr, _, th := cvFitLine(painter, cs.nodeTitle[n.ID], tSz, 600, cr.W-7)
 					if tStr != "" {
 						ty := cr.Y + (cr.H-th)/2
-						cvDrawLine(painter, cr.X+padX, ty, tStr, tSz, 600, titleCol)
+						cvDrawLine(painter, cr.X+5, ty, tStr, tSz, 600, titleCol)
 					}
-					return
-				}
-				if !showStatus {
 					return
 				}
 				curY := cr.Y + padY
@@ -600,7 +612,7 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 					cvDrawLine(painter, pillR.X+textLead, pillR.Y+(pillH-stH)/2, stStr, stSz, 600, tone.fg)
 					curY += pillH + max(float32(1), 2*z)
 				}
-				if showTitle {
+				{
 					tSz := max(float32(10), 14*z)
 					tStr, _, th := cvFitLine(painter, cs.nodeTitle[n.ID], tSz, 600, innerW)
 					if tStr != "" && curY+th <= cr.Y+cr.H-3 {
@@ -690,6 +702,62 @@ func (cs *collabCanvasState) paint(painter *ui.Painter, r ui.Rect, cp cpTheme, e
 		// Empty state hint.
 		if len(cs.preview.Nodes) == 0 {
 			painter.Text(r.X+24, r.Y+24, "没有可见的任务节点。", 13, p.MutedForeground)
+		}
+	})
+}
+
+// Module bounds follow the visible tasks, so two modules at the same zoom
+// can have very different amounts of room. Fit the overview in screen DIPs.
+func (cs *collabCanvasState) paintModuleOverview(p *ui.Painter, cp cpTheme, r ui.Rect, radius float32, m collab.ProjectModuleView) {
+	sum := cs.preview.ModuleSummaries[m.ID]
+	p.Clip(r, radius, func() {
+		pad := min(float32(14), r.W*.065, r.H*.09)
+		x, y, w := r.X+pad, r.Y+pad, r.W-2*pad
+		bottom := r.Y + r.H - pad
+		line := func(s string, size float32, weight int, color ui.Color) {
+			if s == "" || y+size > bottom {
+				return
+			}
+			label, _, h := cvFitLine(p, s, size, weight, w)
+			if label == "" {
+				return
+			}
+			cvDrawLine(p, x, y+(size-h)/2, label, size, weight, color)
+			y += size + max(float32(3), size*.45)
+		}
+		fs := min(float32(15), max(float32(8), min(r.H*.18, r.W*.1)))
+		if r.H < 32 {
+			line(m.Name, 8, 650, cp.ink)
+			y = r.Y + r.H - 10
+			line(fmt.Sprintf("%d/%d", sum.Done, sum.Total), 7, 550, cp.muted)
+			return
+		}
+		line(m.Name, fs, 650, cp.ink)
+		barH := min(float32(6), max(float32(2), r.H*.05))
+		bar := ui.Rect{X: x, Y: y, W: w, H: barH}
+		p.Fill(bar, cp.lineStrong, barH/2)
+		if sum.Done > 0 {
+			bar.W *= float32(sum.Done) / float32(sum.Total)
+			p.Fill(bar, cp.done.dot, barH/2)
+		}
+		y += barH + max(float32(2), fs*.4)
+		stats := fmt.Sprintf("%d/%d", sum.Done, sum.Total)
+		if w >= 78 {
+			stats = "完成 " + stats
+		}
+		if w >= 210 && cs.moduleCounts[m.ID] != "" {
+			stats += " · " + cs.moduleCounts[m.ID]
+		}
+		small := min(float32(12), max(float32(8), fs*.85))
+		line(stats, small, 600, cp.ink)
+		if w < 210 {
+			line(cs.moduleCounts[m.ID], small, 500, cp.muted)
+		}
+		line(cs.leadText[m.ID], small, 450, cp.muted)
+		if sum.Total == 0 {
+			line("暂无任务", small, 450, cp.muted)
+		} else if cs.editor == nil && w >= 114 {
+			line("点击或放大查看分工", small, 450, cp.brand)
 		}
 	})
 }

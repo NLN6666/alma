@@ -113,7 +113,6 @@ type collabTaskDrawerState struct {
 	accessInitFor string
 
 	signersDraft map[string]bool
-	signerFilter string
 
 	workMinutes string
 	workDate    string
