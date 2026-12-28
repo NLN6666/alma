@@ -983,6 +983,21 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		return nil
 	})
 
+	reg.Handle("POST", "/api/rooms/:threadId/goal/tasks/:taskId/project-completion", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		if err := deps.requireUserAction(r, parseMap(body)); err != nil {
+			return writeErr(w, r, err)
+		}
+		var q projectCompletion
+		if json.Unmarshal(body, &q) != nil {
+			return writeErr(w, r, errProjectOwned)
+		}
+		if err := o.completeProjectTask(r.Context(), router.Param(r, "threadId"), router.Param(r, "taskId"), q); err != nil {
+			return writeErr(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]bool{"ok": true})
+		return nil
+	})
+
 	reg.Handle("PUT", "/api/rooms/:threadId/goal/tasks/:taskId", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
 		tid := router.Param(r, "threadId")

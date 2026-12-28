@@ -25,21 +25,22 @@ type BotGoalArtifact struct {
 
 // BotGoalTask is one task node in a room goal's dependency DAG.
 type BotGoalTask struct {
-	ID            string            `json:"id"`
-	GoalID        string            `json:"goalId"`
-	Title         string            `json:"title"`
-	Description   string            `json:"description"`
-	OwnerBotID    string            `json:"ownerBotId"`
-	DependsOn     []string          `json:"dependsOn"`
-	Status        string            `json:"status"` // todo | running | waiting_approval | review | done | failed | blocked
-	RunID         *string           `json:"runId,omitempty"`
-	RunThreadID   *string           `json:"runThreadId,omitempty"`
-	HerdrPaneID   *string           `json:"herdrPaneId,omitempty"`
-	ResultSummary *string           `json:"resultSummary,omitempty"`
-	Artifacts     []BotGoalArtifact `json:"artifacts"`
-	CreatedAt     string            `json:"createdAt"`
-	UpdatedAt     string            `json:"updatedAt"`
-	RoomThreadID  string            `json:"-"`
+	ProjectBinding string            `json:"projectBinding,omitempty"`
+	ID             string            `json:"id"`
+	GoalID         string            `json:"goalId"`
+	Title          string            `json:"title"`
+	Description    string            `json:"description"`
+	OwnerBotID     string            `json:"ownerBotId"`
+	DependsOn      []string          `json:"dependsOn"`
+	Status         string            `json:"status"` // todo | running | waiting_approval | review | done | failed | blocked
+	RunID          *string           `json:"runId,omitempty"`
+	RunThreadID    *string           `json:"runThreadId,omitempty"`
+	HerdrPaneID    *string           `json:"herdrPaneId,omitempty"`
+	ResultSummary  *string           `json:"resultSummary,omitempty"`
+	Artifacts      []BotGoalArtifact `json:"artifacts"`
+	CreatedAt      string            `json:"createdAt"`
+	UpdatedAt      string            `json:"updatedAt"`
+	RoomThreadID   string            `json:"-"`
 }
 
 // BotGoal is a room's shared objective, acceptance criteria, decisions, and tasks.
@@ -234,7 +235,7 @@ func (g *GoalBoard) GetGoalByID(ctx context.Context, goalID string) (*BotGoal, e
 
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, goal_id, title, description, owner_bot_id, depends_on, status,
-		       run_id, run_thread_id, herdr_pane_id, result_summary, artifacts, created_at, updated_at
+		       run_id, run_thread_id, herdr_pane_id, result_summary, artifacts, created_at, updated_at, COALESCE(project_binding,'')
 		FROM bot_goal_tasks WHERE goal_id = ? ORDER BY created_at ASC`, goal.ID)
 	if err != nil {
 		return nil, err
@@ -264,12 +265,12 @@ func (g *GoalBoard) GetTaskByID(ctx context.Context, taskID string) (*BotGoalTas
 	err = db.QueryRowContext(ctx, `
 		SELECT t.id, t.goal_id, t.title, t.description, t.owner_bot_id, t.depends_on, t.status,
 		       t.run_id, t.run_thread_id, t.herdr_pane_id, t.result_summary, t.artifacts,
-		       t.created_at, t.updated_at, g.room_thread_id
+		       t.created_at, t.updated_at, g.room_thread_id, COALESCE(t.project_binding,'')
 		FROM bot_goal_tasks t
 		JOIN bot_goals g ON g.id = t.goal_id
 		WHERE t.id = ? LIMIT 1`, taskID).Scan(
 		&t.ID, &t.GoalID, &t.Title, &t.Description, &t.OwnerBotID, &depsRaw, &t.Status,
-		&runID, &runTh, &herdr, &summary, &artRaw, &t.CreatedAt, &t.UpdatedAt, &roomID,
+		&runID, &runTh, &herdr, &summary, &artRaw, &t.CreatedAt, &t.UpdatedAt, &roomID, &t.ProjectBinding,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -287,7 +288,7 @@ func scanTask(s scanner, roomThreadID string) (BotGoalTask, error) {
 	var runID, runTh, herdr, summary sql.NullString
 	if err := s.Scan(
 		&t.ID, &t.GoalID, &t.Title, &t.Description, &t.OwnerBotID, &depsRaw, &t.Status,
-		&runID, &runTh, &herdr, &summary, &artRaw, &t.CreatedAt, &t.UpdatedAt,
+		&runID, &runTh, &herdr, &summary, &artRaw, &t.CreatedAt, &t.UpdatedAt, &t.ProjectBinding,
 	); err != nil {
 		return t, err
 	}
@@ -577,6 +578,9 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	if existing == nil {
 		return nil, berr(404, "Goal task not found")
 	}
+	if projectOwned(existing) {
+		return nil, errProjectOwned
+	}
 	goal, err := g.GetGoalByID(ctx, existing.GoalID)
 	if err != nil || goal == nil {
 		return nil, berr(404, "Parent goal not found")
@@ -711,18 +715,21 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	depsBytes, _ := json.Marshal(deps)
 	artsBytes, _ := json.Marshal(arts)
 	now := nowISO()
-	_, err = db.ExecContext(ctx, `
+	res, err := db.ExecContext(ctx, `
 		UPDATE bot_goal_tasks SET
 			title = ?, description = ?, owner_bot_id = ?, depends_on = ?,
 			status = ?, run_id = ?, run_thread_id = ?, herdr_pane_id = ?,
 			result_summary = ?, artifacts = ?, updated_at = ?
-		WHERE id = ?`,
+		WHERE id = ? AND project_binding IS NULL`,
 		title, desc, ownerBotID, string(depsBytes),
 		status, nullStrPtr(runID), nullStrPtr(runTh), nullStrPtr(herdr),
 		nullStrPtr(summary), string(artsBytes), now, taskID,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return nil, errProjectOwned
 	}
 	_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, goal.ID)
 	g.emit(existing.RoomThreadID)
@@ -739,9 +746,16 @@ func (g *GoalBoard) DeleteTask(ctx context.Context, taskID string) (bool, error)
 	if err != nil || existing == nil {
 		return false, err
 	}
+	if projectOwned(existing) {
+		return false, errProjectOwned
+	}
 	goal, _ := g.GetGoalByID(ctx, existing.GoalID)
-	if _, err := db.ExecContext(ctx, `DELETE FROM bot_goal_tasks WHERE id = ?`, taskID); err != nil {
+	res, err := db.ExecContext(ctx, `DELETE FROM bot_goal_tasks WHERE id = ? AND project_binding IS NULL`, taskID)
+	if err != nil {
 		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, errProjectOwned
 	}
 	if goal != nil {
 		now := nowISO()
@@ -778,13 +792,16 @@ func (g *GoalBoard) FindReadyTasks(ctx context.Context, goalID string) []BotGoal
 	if err != nil || goal == nil || goal.Status != "executing" {
 		return nil
 	}
+	if err := g.reserveProjectTasks(ctx, goal); err != nil {
+		return nil
+	}
 	statusByID := make(map[string]string, len(goal.Tasks))
 	for _, t := range goal.Tasks {
 		statusByID[t.ID] = t.Status
 	}
 	var ready []BotGoalTask
 	for _, t := range goal.Tasks {
-		if t.Status != "todo" {
+		if t.Status != "todo" || t.ProjectBinding != "" {
 			continue
 		}
 		allDone := true

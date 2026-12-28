@@ -116,6 +116,14 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 	// The order a person arranged the bots in (OrderBots). Alma's own
 	// migrations add the same column; whoever comes first wins.
 	var has int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bot_goal_tasks') WHERE name = 'project_binding'`).Scan(&has); err != nil {
+		return err
+	}
+	if has == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bot_goal_tasks ADD COLUMN project_binding TEXT`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = 'sort_order'`).Scan(&has); err != nil {
 		return err
 	}

@@ -735,3 +735,7 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 09:48 · P11-ROOM（主代理，进行中）：项目绑定个人 Bot 和 Room、多人点名和目标看板；跨账号设备经自建 Relay 互发邀请及回执，项目权限和预算仍在原边界复核。仅本机隔离验证，不部署。
 
 2026-12-28 09:59 · P11-ROOM：dev 本地实现与定向验收完成。Windows MyGo 和 API 共 16 项顶层测试通过，WASM 应用包编译通过。跨账号设备以本机 TLS/WebSocket 协议夹具验证，未部署，未验证真实 Alma-relay、物理双机、真实模型和线上交付。配置与关闭方法见 ARC.md P11。
+
+2026-12-28 10:03 · P11-OWNER（主代理，进行中）：隔离 Room 私人派发与 ADE 项目执行，按 CollabPanel 验收结果回写目标并验证后继解锁。
+
+2026-12-28 10:46 · P11-OWNER：两项修复及本地验证完成。TestRoomProjectDispatch 使用真实 Room 路由和临时 SQLite，覆盖双映射与混合后继；TestCollabProjectApprovalProjection 以回环协议夹具覆盖待审、版本冲突、完成和回执丢失。16 项 Go 定向测试及 Node 迁移片段验证通过；未调用真实模型或部署。

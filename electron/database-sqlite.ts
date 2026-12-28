@@ -2347,6 +2347,9 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE bots ADD COLUMN sort_order INTEGER');
         } catch {} // column already exists
+        if (!this.sqlite.prepare("SELECT 1 FROM pragma_table_info('bot_goal_tasks') WHERE name = 'project_binding'").get()) {
+            this.sqlite.exec('ALTER TABLE bot_goal_tasks ADD COLUMN project_binding TEXT');
+        }
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

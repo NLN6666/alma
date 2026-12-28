@@ -1368,8 +1368,23 @@ func (o *Orchestrator) DispatchReadyGoalTasks(ctx context.Context, roomThreadID 
 			_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{Status: &st, ResultSummary: &msg})
 			continue
 		}
-		running := "running"
-		_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{Status: &running})
+		// A concurrent start, completion cascade or project reservation may
+		// have won since FindReadyTasks. Only the winner may call the host.
+		db, err := o.Registry.db(ctx)
+		if err != nil || projectOwned(&task) {
+			continue
+		}
+		claim, err := db.ExecContext(ctx, `UPDATE bot_goal_tasks SET status='running',updated_at=?
+			WHERE id=? AND goal_id=? AND status='todo' AND project_binding IS NULL AND owner_bot_id=?
+			AND EXISTS (SELECT 1 FROM bot_goals WHERE id=? AND status='executing')`,
+			nowISO(), task.ID, goal.ID, task.OwnerBotID, goal.ID)
+		if err != nil {
+			continue
+		}
+		if n, err := claim.RowsAffected(); err != nil || n != 1 {
+			continue
+		}
+		o.Goals.emit(roomThreadID)
 		roomTitle := roomThreadID
 		if room != nil {
 			roomTitle = room.Title
@@ -1429,7 +1444,7 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 		return
 	}
 	task, err := o.Goals.GetTaskByID(ctx, goalTaskID)
-	if err != nil || task == nil {
+	if err != nil || task == nil || task.RoomThreadID != roomThreadID || projectOwned(task) {
 		return
 	}
 	failed := status == "failed" || status == "skipped"
@@ -1453,9 +1468,11 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	if runThreadID != "" {
 		rthPtr = &runThreadID
 	}
-	_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{
+	if _, err := o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{
 		Status: &st, ResultSummary: &sum, RunID: ridPtr, RunThreadID: rthPtr,
-	})
+	}); err != nil {
+		return
+	}
 
 	owner, _ := o.Registry.GetBot(ctx, task.OwnerBotID)
 	prefix := fmt.Sprintf(`Finished "%s":`, task.Title)

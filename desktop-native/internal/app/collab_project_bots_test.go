@@ -44,7 +44,7 @@ func TestCollabProjectBotRoom(t *testing.T) {
 			if blocked.Load() {
 				dep = "todo"
 			}
-			fmt.Fprintf(w, `{"threadId":"room","paused":%t,"members":[{"botId":"b1","enabled":true,"role":"lead"},{"botId":"b2","enabled":true,"role":"reviewer"},{"botId":"b3","enabled":true,"role":"member"}],"goal":{"id":"g","roomThreadId":"room","status":"executing","tasks":[{"id":"task","goalId":"g","title":"PRIVATE board","ownerBotId":"b1","status":"todo","dependsOn":["prev"]},{"id":"prev","goalId":"g","status":%q}]}}`, paused.Load(), dep)
+			fmt.Fprintf(w, `{"threadId":"room","paused":%t,"members":[{"botId":"b1","enabled":true,"role":"lead"},{"botId":"b2","enabled":true,"role":"reviewer"},{"botId":"b3","enabled":true,"role":"member"}],"goal":{"id":"g","roomThreadId":"room","status":"executing","tasks":[{"id":"task","projectBinding":%q,"goalId":"g","title":"PRIVATE board","ownerBotId":"b1","status":"todo","dependsOn":["prev"]},{"id":"prev","goalId":"g","status":%q}]}}`, paused.Load(), roomBinding(p, i.Task), dep)
 		case "/infer":
 			body, _ := io.ReadAll(r.Body)
 			raw := string(body)

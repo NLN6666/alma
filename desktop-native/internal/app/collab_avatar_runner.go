@@ -5,6 +5,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,6 +117,43 @@ type avatarRunner struct {
 	PrimaryRepoDir string
 	RemoteName     string
 	AllowedCIHost  string
+}
+
+// A Room can accept only this desktop's short-lived, single-task receipt.
+// The HTTP payload alone carries no authority to finish a project task.
+func (r *avatarRunner) projectCompletion(ctx context.Context, g avatarGrant, i linkIdentity, policy deliveryPolicyEnvelope, detail taskExecutionDetailPayload, cycle int64) error {
+	version, verErr := detail.TaskVersion.Int64()
+	current, cycleErr := detail.CurrentExecutionCycle.Int64()
+	if detail.SchemaVersion != deliveryContractSchemaVersion || detail.TaskState != "Done" ||
+		detail.ProjectID != i.Project || detail.TaskID != i.Task || policy.ProjectID != i.Project || policy.TaskID != i.Task ||
+		verErr != nil || version < 1 || policy.TaskVersion != detail.TaskVersion ||
+		cycleErr != nil || current < 0 || cycle > 0 && cycle != current || g.BoundExecutionCycle != "" && g.BoundExecutionCycle != detail.CurrentExecutionCycle.String() {
+		return errors.New("项目任务、版本或执行周期不一致，未更新目标看板。")
+	}
+	if err := r.checkWrite(ctx); err != nil {
+		return err
+	}
+	p, d, err := swarmSettings(g.Panel, i)
+	e := g.Executor
+	if err != nil || d != e.Policy || e.Task != i.Task || e.Room != p.RoomID || p.GoalTasks[i.Task] == "" {
+		return errSwarm
+	}
+	dir := os.Getenv("ALMA_SWARM_FILE") + ".usage"
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	id := hex.EncodeToString(nonce[:])
+	path := filepath.Join(dir, id+".done")
+	proof := linkDigest("project-done-v1", id, d, roomBinding(p, i.Task), e.Goal, e.Bot.ID, detail.TaskVersion.String())
+	if err := os.WriteFile(path, []byte(proof), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	return r.botClient.CompleteProjectTask(ctx, e.Room, e.Goal, p.GoalTasks[i.Task], e.Bot.ID, detail.TaskVersion.String(), id)
 }
 
 func (r *avatarRunner) now() time.Time {
@@ -289,6 +328,12 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		Token  struct{ Scopes, ProjectIDs []string }
 	}
 	if err := call(ctx, "whoami", struct{}{}, &me); err != nil {
+		// The Room may have committed before the HTTP response was lost.
+		// A matching, durable project receipt is terminal, never a new turn.
+		if errors.Is(err, errRoomCompleted) {
+			err = save("Completed", "task_done", "")
+			return avatarRunSummary{State: rec.LocalState, Stopped: true, Run: rec}, err
+		}
 		save("Paused", "whoami_failed", "token_invalid")
 		return avatarRunSummary{State: rec.LocalState, Blocked: "token_invalid", Stopped: true, Run: rec}, err
 	}
@@ -348,8 +393,13 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		return avatarRunSummary{State: rec.LocalState, Blocked: "task_locked", Run: rec}, nil
 	}
 	if execDetail.TaskState == "Done" {
-		save("Completed", "task_done", "")
-		return avatarRunSummary{State: rec.LocalState, Blocked: "", Stopped: true, Run: rec}, nil
+		if g.Executor != nil && g.Executor.Room != "" {
+			if err := r.projectCompletion(ctx, g, i, policy, execDetail, rec.ExecutionCycle); err != nil {
+				return avatarRunSummary{State: "WaitingReview", Blocked: "room_sync_pending", Stopped: true, Run: rec}, err
+			}
+		}
+		err := save("Completed", "task_done", "")
+		return avatarRunSummary{State: rec.LocalState, Blocked: "", Stopped: true, Run: rec}, err
 	}
 	if execDetail.TaskState == "InReview" {
 		if execDetail.Execution != nil && execDetail.Execution.ExecutionID != "" {

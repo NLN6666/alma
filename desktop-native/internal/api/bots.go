@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/url"
 )
 
@@ -125,18 +126,19 @@ type BotGoalArtifact struct {
 
 // BotGoalTask is one task node in a room goal's dependency DAG.
 type BotGoalTask struct {
-	ID            string            `json:"id"`
-	GoalID        string            `json:"goalId"`
-	Title         string            `json:"title"`
-	Description   string            `json:"description"`
-	OwnerBotID    string            `json:"ownerBotId"`
-	DependsOn     []string          `json:"dependsOn"`
-	Status        string            `json:"status"` // todo | running | waiting_approval | review | done | failed | blocked
-	RunID         *string           `json:"runId,omitempty"`
-	RunThreadID   *string           `json:"runThreadId,omitempty"`
-	HerdrPaneID   *string           `json:"herdrPaneId,omitempty"`
-	ResultSummary *string           `json:"resultSummary,omitempty"`
-	Artifacts     []BotGoalArtifact `json:"artifacts"`
+	ProjectBinding string            `json:"projectBinding,omitempty"`
+	ID             string            `json:"id"`
+	GoalID         string            `json:"goalId"`
+	Title          string            `json:"title"`
+	Description    string            `json:"description"`
+	OwnerBotID     string            `json:"ownerBotId"`
+	DependsOn      []string          `json:"dependsOn"`
+	Status         string            `json:"status"` // todo | running | waiting_approval | review | done | failed | blocked
+	RunID          *string           `json:"runId,omitempty"`
+	RunThreadID    *string           `json:"runThreadId,omitempty"`
+	HerdrPaneID    *string           `json:"herdrPaneId,omitempty"`
+	ResultSummary  *string           `json:"resultSummary,omitempty"`
+	Artifacts      []BotGoalArtifact `json:"artifacts"`
 }
 
 // BotGoal is a room's shared objective & task board.
@@ -443,6 +445,21 @@ func (c *Client) UpsertRoomGoal(ctx context.Context, threadID string, body map[s
 
 func (c *Client) StartRoomGoal(ctx context.Context, threadID string) error {
 	return c.do(ctx, "POST", "/api/rooms/"+url.PathEscape(threadID)+"/goal/start", map[string]any{}, nil)
+}
+
+func (c *Client) CompleteProjectTask(ctx context.Context, room, goal, task, owner, version, receipt string) error {
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := c.do(ctx, "POST", "/api/rooms/"+url.PathEscape(room)+"/goal/tasks/"+url.PathEscape(task)+"/project-completion", map[string]string{
+		"goal": goal, "owner": owner, "version": version, "receipt": receipt,
+	}, &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New("Room 未确认项目验收状态")
+	}
+	return nil
 }
 
 func (c *Client) SetRoomGoalStatus(ctx context.Context, threadID, status string) error {

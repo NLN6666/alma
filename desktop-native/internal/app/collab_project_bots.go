@@ -18,6 +18,7 @@ type projectBot struct{ ID, Slug, Role, Brief string }
 type projectBoard struct {
 	Room, Goal, State string
 	Owner             string
+	Completed         bool
 	Tasks             []string
 	Bots              []projectBot
 }
@@ -30,6 +31,27 @@ type projectVotes struct {
 func (p swarmPolicy) usesBots() bool { return p.RoomID != "" || p.BotID != "" }
 
 func loadProjectBoard(ctx context.Context, c *api.Client, p swarmPolicy, i linkIdentity) (*projectBoard, error) {
+	return projectRoster(ctx, c, p, i, true)
+}
+
+func roomBinding(p swarmPolicy, node string) string {
+	return linkDigest("project-task-v1", p.Panel, p.User, p.Project, node, p.RoomID, p.GoalTasks[node])
+}
+
+func projectTaskReady(task *api.BotGoalTask, tasks map[string]*api.BotGoalTask) bool {
+	if task.Status != "todo" || task.RunID != nil || task.RunThreadID != nil || task.HerdrPaneID != nil {
+		return false
+	}
+	for _, dep := range task.DependsOn {
+		if prev := tasks[dep]; prev == nil || prev.Status != "done" {
+			return false
+		}
+	}
+	return true
+}
+
+// The runner revalidates on each side effect; it never needs UI strings.
+func projectRoster(ctx context.Context, c *api.Client, p swarmPolicy, i linkIdentity, display bool) (*projectBoard, error) {
 	if c == nil || c.Remote || !loopbackLink(c.Base) || (p.RoomID == "") == (p.BotID == "") || p.Project != i.Project || p.User != i.User || i.Archived {
 		return nil, errSwarm
 	}
@@ -56,39 +78,37 @@ func loadProjectBoard(ctx context.Context, c *api.Client, p swarmPolicy, i linkI
 				return nil, errSwarm
 			}
 			out.Goal, out.State = g.ID, g.Status
-			for _, task := range g.Tasks {
-				if task.GoalID != g.ID {
+			tasks := make(map[string]*api.BotGoalTask, len(g.Tasks))
+			for j := range g.Tasks {
+				task := &g.Tasks[j]
+				if task.GoalID != g.ID || task.ID == "" || tasks[task.ID] != nil {
 					return nil, errSwarm
 				}
-				for panelTask, id := range p.GoalTasks {
-					if id != task.ID {
-						continue
+				tasks[task.ID] = task
+			}
+			for panelTask, id := range p.GoalTasks {
+				task := tasks[id]
+				if task == nil {
+					return nil, errSwarm
+				}
+				mark := ""
+				bound := task.ProjectBinding == roomBinding(p, panelTask)
+				if !bound && !display {
+					return nil, errSwarm
+				}
+				if panelTask == i.Task {
+					mark = "当前 · "
+					out.Completed = bound && task.Status == "done"
+					if bound && (out.Completed || g.Status == "executing" && projectTaskReady(task, tasks)) {
+						out.Owner = task.OwnerBotID
 					}
-					mark := ""
-					if panelTask == i.Task {
-						mark = "当前 · "
-						if g.Status == "executing" && (task.Status == "todo" || task.Status == "running") {
-							out.Owner = task.OwnerBotID
-							for _, dep := range task.DependsOn {
-								done := false
-								for _, t := range g.Tasks {
-									if t.ID == dep && t.Status == "done" {
-										done = true
-										break
-									}
-								}
-								if !done {
-									out.Owner = ""
-									break
-								}
-							}
-						}
+				}
+				if display {
+					if !bound {
+						mark += "未取得项目派发权 · "
 					}
 					out.Tasks = append(out.Tasks, fmt.Sprintf("%s%s → %s · @%s · %s · 依赖 %d", mark, cpShortID(panelTask), task.Title, profiles[task.OwnerBotID].Slug, task.Status, len(task.DependsOn)))
 				}
-			}
-			if len(out.Tasks) != len(p.GoalTasks) {
-				return nil, errSwarm
 			}
 			sort.Strings(out.Tasks)
 		} else if len(p.GoalTasks) > 0 {
@@ -124,12 +144,14 @@ type projectExecutor struct {
 	Room, Goal, Task, Policy string
 }
 
+var errRoomCompleted = errors.New("项目任务验收已同步到目标看板")
+
 func resolveProjectExecutor(ctx context.Context, c *api.Client, panel string, i linkIdentity) (projectExecutor, error) {
 	p, d, err := swarmSettings(panel, i)
 	if err != nil || !p.Enabled || i.Task == "" {
 		return projectExecutor{}, errSwarm
 	}
-	board, err := loadProjectBoard(ctx, c, p, i)
+	board, err := projectRoster(ctx, c, p, i, false)
 	if err != nil {
 		return projectExecutor{}, err
 	}
@@ -139,7 +161,11 @@ func resolveProjectExecutor(ctx context.Context, c *api.Client, panel string, i 
 	}
 	for _, b := range board.Bots {
 		if b.ID == id && b.Role != "reviewer" {
-			return projectExecutor{b, board.Room, board.Goal, i.Task, d}, nil
+			e := projectExecutor{b, board.Room, board.Goal, i.Task, d}
+			if board.Completed {
+				return e, errRoomCompleted
+			}
+			return e, nil
 		}
 	}
 	return projectExecutor{}, errSwarm
@@ -147,9 +173,15 @@ func resolveProjectExecutor(ctx context.Context, c *api.Client, panel string, i 
 
 func (g avatarGrant) checkProjectBot(ctx context.Context, c *api.Client, i linkIdentity) error {
 	if g.Executor == nil {
+		if p, _, err := swarmSettings(g.Panel, i); err == nil && p.RoomID != "" && p.GoalTasks[i.Task] != "" {
+			return errors.New("该任务已映射到房间，请先选择当前目标负责人并重新授权。")
+		}
 		return nil
 	}
 	live, err := resolveProjectExecutor(ctx, c, g.Panel, i)
+	if live == *g.Executor && errors.Is(err, errRoomCompleted) {
+		return err
+	}
 	if err != nil || live != *g.Executor {
 		return errors.New("项目 Bot、目标负责人或授权已改变，已暂停执行。请重新核对并授权。")
 	}
