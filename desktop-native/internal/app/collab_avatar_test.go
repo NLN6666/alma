@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -254,16 +255,21 @@ func TestCollabAvatarViewAndCancelMakesZeroCalls(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	joined := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(joined, "AD2–AD4（MVP）") || !strings.Contains(joined, "api.openai.com") || !strings.Contains(joined, "数据接收方与资料范围预览") {
-		t.Fatalf("missing required AD2-AD4 / recipient disclosures:\n%s", joined)
+	if !strings.Contains(joined, "可写文件的内容") || !strings.Contains(joined, "api.openai.com") {
+		t.Fatalf("missing file / recipient disclosures:\n%s", joined)
 	}
-	if err := tt.Click("预览保存并同步授权引用"); err != nil {
-		t.Fatal(err)
+	for _, label := range []string{"运行测试命令", "任务标题", "1 轮", "7 天", "预览授权"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
 	}
-	tt.Frame()
-	tt.Frame()
-	if d.confirmOp != "bind" {
-		t.Fatalf("expected confirm dialog, got %q", d.confirmOp)
+	if !d.grant.PreauthorizedActions["run_tests"] || d.grant.ReadableRefs["title"] || d.grant.RevisionLimit != 1 || d.grant.LifetimeDays != 7 {
+		t.Fatal("selection did not reach preview")
+	}
+	if _, ok := tt.Find("运行测试命令"); !ok || strings.Contains(strings.Join(tt.Texts(), "\n"), "任务标题") {
+		t.Fatal("preview disagrees with selected permissions", tt.Texts())
 	}
 	if err := tt.Click("取消"); err != nil {
 		t.Fatal(err)
@@ -272,6 +278,51 @@ func TestCollabAvatarViewAndCancelMakesZeroCalls(t *testing.T) {
 	tt.Frame()
 	if d.confirmOp != "" || f.busy || !strings.Contains(d.notice, "未发送请求") {
 		t.Fatalf("cancel did not cleanly abort: op=%q busy=%v notice=%q", d.confirmOp, f.busy, d.notice)
+	}
+}
+
+func TestCollabAvatarResponsiveForm(t *testing.T) {
+	t.Setenv("ALMA_SWARM_FILE", filepath.Join(t.TempDir(), "profile.json"))
+	t.Setenv("ALMA_DISABLE_SWARM", "")
+	for _, tc := range []struct {
+		name string
+		w, h int
+		p    *theme.Palette
+	}{
+		{"dark", 1568, 940, theme.Dark()}, {"light", 430, 2050, theme.Light()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := liveApp()
+			a.collab.panel = "https://panel.invalid/"
+			id := linkIdentity{User: qwPaUUID(), Project: qwPaUUID(), Task: qwPaUUID(), URL: "https://git.invalid/team/repo"}
+			d := &avatarDesk{loaded: true, grant: defaultAvatarGrant(a.collab.panel, id, qwPaUUID())}
+			d.grant.WorkspaceRootPath = "D:/Projects/Example"
+			f := &linkFlow{target: id, avatar: d}
+			tt := ui.NewTester(func(c *ui.Context) { a.avatarView(c, tc.p, f) }, tc.w, tc.h)
+			tt.Frame()
+			tt.Frame()
+			left, ok := tt.Find("执行设置")
+			right, found := tt.Find("模型可见资料")
+			if !ok || !found || tc.w > 1000 && right.X <= left.X+250 || tc.w < 500 && right.Y <= left.Y+250 {
+				t.Fatal(left, right, tt.Texts())
+			}
+			for _, label := range []string{"选择项目 Bot 或负责人", "附件名称与大小", "驳回后自动修订", "90 天", "预览授权"} {
+				r, ok := tt.Find(label)
+				if !ok || r.X < 0 || r.X+r.W > float32(tc.w) || r.W > 320 {
+					t.Fatalf("%s: %v", label, r)
+				}
+			}
+			if dir := os.Getenv("ALMA_BOT_SHOTS"); dir != "" {
+				file, err := os.Create(filepath.Join(dir, "avatar-"+tc.name+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer file.Close()
+				if err := png.Encode(file, tt.Image()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -353,7 +404,9 @@ func TestCollabAvatarLivePanelIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roCall := func(c context.Context, name string, args any, out any) error { return avatarCallMCP(roAgent, c, name, args, out) }
+	roCall := func(c context.Context, name string, args any, out any) error {
+		return avatarCallMCP(roAgent, c, name, args, out)
+	}
 	if err := verifyAvatarToken(ctx, roCall, id); err != errAvatarReadOnly {
 		t.Fatalf("expected errAvatarReadOnly, got %v", err)
 	}
@@ -364,7 +417,9 @@ func TestCollabAvatarLivePanelIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mgCall := func(c context.Context, name string, args any, out any) error { return avatarCallMCP(mgAgent, c, name, args, out) }
+	mgCall := func(c context.Context, name string, args any, out any) error {
+		return avatarCallMCP(mgAgent, c, name, args, out)
+	}
 	if err := verifyAvatarToken(ctx, mgCall, id); err != errAvatarManageDeny {
 		t.Fatalf("expected errAvatarManageDeny, got %v", err)
 	}
@@ -376,7 +431,9 @@ func TestCollabAvatarLivePanelIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	avCall := func(c context.Context, name string, args any, out any) error { return avatarCallMCP(avAgent, c, name, args, out) }
+	avCall := func(c context.Context, name string, args any, out any) error {
+		return avatarCallMCP(avAgent, c, name, args, out)
+	}
 	if err := verifyAvatarToken(ctx, avCall, id); err != nil {
 		t.Fatalf("verifyAvatarToken failed: %v", err)
 	}

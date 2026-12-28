@@ -2,8 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,7 +13,7 @@ import (
 
 var avatarActionLabels = map[string]string{
 	"read_context":        "读取任务资料",
-	"call_model":          "调用成员 BYOK 模型",
+	"call_model":          "调用自有模型",
 	"edit_local":          "本地修改文件",
 	"run_tests":           "运行测试命令",
 	"git_commit":          "本地 Git 提交",
@@ -22,7 +22,104 @@ var avatarActionLabels = map[string]string{
 	"upload_files":        "上传交付附件",
 	"submit_review":       "首次送审",
 	"revise_on_ci":        "CI 失败自动修订",
-	"revise_on_rejection": "正式驳回自动修订",
+	"revise_on_rejection": "驳回后自动修订",
+}
+
+var avatarRefKeys = []string{"title", "description", "checklist", "dependencies", "attachments"}
+var avatarRefLabels = map[string]string{
+	"title": "任务标题", "description": "任务说明及验收条件", "checklist": "检查清单",
+	"dependencies": "依赖摘要", "attachments": "附件名称与大小",
+}
+
+func avatarHeading(c *ui.Context, cp cpTheme, title string) {
+	ui.Text(c, title).FontSize(16).FontWeight(650).TextColor(cp.ink)
+}
+
+func avatarChecks(c *ui.Context, p *theme.Palette, prefix string, keys []string, labels map[string]string, values map[string]bool) {
+	ui.Row(c.Key(prefix + "options")).FillWidth().Wrap().Gap(10).Children(func() {
+		for _, key := range keys {
+			ui.Column(c.Key(prefix + key)).Basis(166).Grow(1).Children(func() {
+				if sCheckbox(c, p, labels[key], values[key], values == nil) && values != nil {
+					values[key] = !values[key]
+				}
+			})
+		}
+	})
+}
+
+func avatarLimit(c *ui.Context, cp cpTheme, key, label string, current int, choices []cpSegItem, set func(int)) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+		ui.Text(c, label).FontSize(14).TextColor(cp.ink).Grow(1)
+		cpSegTabs(c, cp, key, choices, strconv.Itoa(current), func(value string) {
+			if n, err := strconv.Atoi(value); err == nil {
+				set(n)
+			}
+		})
+	})
+}
+
+func avatarBudget(g *avatarGrant) string {
+	leave := g.LeavePolicy
+	if leave == "PauseOnLeave" {
+		leave = "离开项目时暂停"
+	}
+	return fmt.Sprintf("上限：%d 次请求，%d Token，%s 美元，%d 分钟。%s。", g.MaxModelRequests, g.MaxTotalTokens, strconv.FormatFloat(float64(g.MaxCostUSDMicros)/1e6, 'f', -1, 64), g.MaxWallMinutes, leave)
+}
+
+func avatarConfirmation(c *ui.Context, cp cpTheme, f *linkFlow, panel string) {
+	g := &f.avatar.grant
+	line := func(label, value string) {
+		if value == "" {
+			value = "未设置"
+		}
+		ui.Row(c).FillWidth().Gap(10).Children(func() {
+			ui.Text(c, label).Width(82).Shrink(0).FontSize(13).TextColor(cp.muted)
+			ui.Text(c, value).MinWidth(0).Grow(1).Wrap().FontSize(14).TextColor(cp.ink)
+		})
+	}
+	selected := func(keys []string, labels map[string]string, on map[string]bool) string {
+		var names []string
+		for _, key := range keys {
+			if on[key] {
+				names = append(names, labels[key])
+			}
+		}
+		if len(names) == 0 {
+			return "无"
+		}
+		return strings.Join(names, "、")
+	}
+	cpCard(c, cp, "avatar-review", 18, func() {
+		avatarHeading(c, cp, "确认授权范围")
+		ui.Text(c, "保存后，分身可按以下授权自动执行任务。重连后会重新核对权限。").Wrap().FontSize(14).TextColor(cp.muted)
+		line("项目", f.target.Project)
+		line("任务", f.target.Task)
+		line("本机设备", g.DeviceID)
+		line("分身标识", g.AgentID)
+		executor := "独立分身"
+		if g.Executor != nil {
+			executor = "@" + g.Executor.Bot.Slug + " · " + g.Executor.Bot.Brief
+		}
+		line("执行角色", executor)
+		dispatchers := strings.Join(g.AllowedDispatchers, "、")
+		if dispatchers == "" {
+			dispatchers = "项目授权的派发人"
+		}
+		line("派发人", dispatchers)
+		cpDivider(c, cp)
+		line("协作服务", panel)
+		if f.target.URL != "" {
+			line("代码仓库", f.target.URL)
+		}
+		line("模型接收方", g.ProviderEndpointHost)
+		line("可见资料", selected(avatarRefKeys, avatarRefLabels, g.ReadableRefs)+"（另含可写文件内容）")
+		line("可写路径", strings.Join(g.WritablePaths, "\n"))
+		line("测试命令", g.TestCommand)
+		line("自动操作", selected(deliveryKnownActions, avatarActionLabels, g.PreauthorizedActions))
+		line("预算", avatarBudget(g))
+		line("修订上限", fmt.Sprintf("%d 轮", g.RevisionLimit))
+		line("到期时间", g.ExpiresAt)
+	})
 }
 
 func (a *App) avatarInitDesk(f *linkFlow) *avatarDesk {
@@ -246,25 +343,47 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 	d := a.avatarInitDesk(f)
 	g := &d.grant
-	text := func(v string) { ui.Text(c, v).FontSize(13).TextColor(p.Foreground).FillWidth() }
-	muted := func(v string) { ui.Text(c, v).FontSize(12).TextColor(p.MutedForeground).FillWidth() }
+	cp := a.collabTheme(p)
+	text := func(v string) { ui.Text(c, v).FontSize(14).TextColor(cp.ink).Wrap().FillWidth() }
+	muted := func(v string) { ui.Text(c, v).FontSize(13).TextColor(cp.muted).Wrap().FillWidth() }
 	button := func(key, label string) bool {
-		return mgBtn(c.Key(key), p, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).Clicked()
-	}
-	input := func(key, placeholder string, v *string) {
-		artGInput(c.Key(key), p, v, placeholder, 34).Label(placeholder).FillWidth()
+		return mgBtn(c.Key(key), p, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).AlignSelf(ui.Start).Clicked()
 	}
 
-	ui.Scroll(c.Key("avatar-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		ui.Column(c).Padding(20).Gap(10).FillWidth().Children(func() {
-			if sButton(c.Key("avatar-back"), p, btnGhost, "返回关联页面", f.busy).Clicked() {
-				f.avatar = nil
+	ui.Scroll(c.Key("avatar-scroll" + d.confirmOp)).Grow(1).FillWidth().MinHeight(0).Background(cp.shell).Children(func() {
+		cpPageSheet(c, cp, 1060, func() {
+			ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+				if mgBtn(c.Key("avatar-back"), p, btnOpt{Label: "返回关联页面", Icon: cpIcArrowLeft, V: btnGhost, Sm: true, Disabled: f.busy}).Clicked() {
+					f.avatar = nil
+				}
+				ui.Box(c).Grow(1)
+				if f.target.Task != "" {
+					cpMonoChip(c, cp, "任务 "+cpShortID(f.target.Task))
+				}
+				label := "身份详情"
+				if d.showIDs {
+					label = "收起详情"
+				}
+				if button("avatar-ids", label) {
+					d.showIDs = !d.showIDs
+				}
+			})
+			if f.avatar == nil {
 				return
 			}
-			ui.Text(c, "项目分身与预授权 (ADE)").FontSize(16).TextColor(p.Foreground)
-			text("AD2–AD4（MVP）：项目启用自动交付后，按本机预授权在隔离工作树中开发、测试、提 PR 并送审。")
-			muted("项目 " + f.target.Project + " · 账号 " + f.target.User)
-			muted("本机设备 ID · " + g.DeviceID + " · 授权 " + g.GrantID + " (v" + fmt.Sprint(g.GrantVersion) + ") · 状态 " + g.Status)
+			if d.showIDs {
+				cpSubtleCard(c, cp, "avatar-identities", 12, func() {
+					muted("项目：" + f.target.Project + "　账号：" + f.target.User)
+					muted("本机设备：" + g.DeviceID + "　授权：" + g.GrantID + " · v" + fmt.Sprint(g.GrantVersion))
+				})
+			}
+			status := map[string]string{"Active": "已启用", "Draft": "草稿", "Paused": "已暂停", "Revoked": "已撤销"}[g.Status]
+			if status == "" {
+				status = g.Status
+			}
+			cpPageHeader(c, cp, "项目分身与预授权", "设置分身可读取的资料和可执行的操作。保存前可以核对授权范围。", func() {
+				cpStatusPill(c, cp, g.Status, status)
+			})
 			if g.PendingSyncOp == "revoke" {
 				text("本机已停用 · 远端撤权待同步（操作 ID：" + g.PendingOperationID + "）")
 			}
@@ -272,8 +391,11 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				text(d.notice)
 			}
 			if g.Status == "Active" && (!f.busy || d.stepping) {
-				pause := sButton(c.Key("avatar-pause"), p, btnOutline, "暂停分身", false).Clicked()
-				revoke := sButton(c.Key("avatar-revoke"), p, btnOutline, "立即撤销本机授权", false).Clicked()
+				var pause, revoke bool
+				ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
+					pause = sButton(c.Key("avatar-pause"), p, btnOutline, "暂停分身", false).Clicked()
+					revoke = sButton(c.Key("avatar-revoke"), p, btnDanger, "立即撤销本机授权", false).Clicked()
+				})
 				if pause || revoke {
 					a.collab.stopAvatar()
 					if d.stepping {
@@ -307,30 +429,38 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 
 			if d.confirmOp != "" {
-				text("请确认以下配置与数据接收范围：")
-				text(d.confirmText)
-				if button("avatar-confirm-ok", "确认保存授权") {
+				avatarConfirmation(c, cp, f, a.collab.panel)
+				var save, cancel bool
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					save = sButton(c.Key("avatar-confirm-ok"), p, btnPrimary, "确认保存授权", false).Clicked()
+					cancel = sButton(c.Key("avatar-confirm-cancel"), p, btnOutline, "取消", false).Clicked()
+				})
+				if save {
 					op := d.confirmOp
 					d.confirmOp = ""
-					d.confirmText = ""
 					a.avatarRunRemote(f, op)
 					return
 				}
-				if button("avatar-confirm-cancel", "取消") {
+				if cancel {
 					d.confirmOp = ""
-					d.confirmText = ""
 					d.notice = "已取消，未发送请求或调用模型。"
 					return
 				}
 				return
 			}
 
-			if f.target.Task != "" && button("avatar-read-policy", "读取节点派发策略") {
-				a.avatarRunRemote(f, "read_policy")
-				return
-			}
-			if button("avatar-load-providers", "读取可用 BYOK 模型服务") {
-				a.avatarRunRemote(f, "providers")
+			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				if f.target.Task != "" && button("avatar-read-policy", "读取派发策略") {
+					a.avatarRunRemote(f, "read_policy")
+				}
+				if f.target.Task != "" && button("avatar-run-step", "执行一步并核对进度") {
+					a.avatarRunRemote(f, "run_step")
+				}
+				if g.PendingSyncOp == "revoke" && button("avatar-sync-revoke", "核实远端撤权") {
+					a.avatarRunRemote(f, "revoke_sync")
+				}
+			})
+			if f.busy {
 				return
 			}
 			if d.remotePolicy != nil && d.remotePolicy.Policy != nil {
@@ -366,123 +496,118 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					muted("阻塞原因：" + d.run.BlockedReason + "（可在 CollabPanel 抽屉暂停或人工接管）")
 				}
 			}
-			if f.target.Task != "" && button("avatar-run-step", "执行单步 / 轮询核对") {
-				a.avatarRunRemote(f, "run_step")
-				return
-			}
-
-			trustState := "未信任"
-			if f.tree.Root != "" && a.tpTrusted(f.tree.Root) {
-				trustState = "已受信任"
-			}
-			text("工作区根目录：" + g.WorkspaceRootPath + "（" + trustState + "）")
-			input("avatar-agent-id", "分身名称标识", &g.AgentID)
-			if g.Executor != nil {
-				ui.Text(c, "执行 Bot @"+g.Executor.Bot.Slug+" · "+g.Executor.Bot.Brief).FontSize(13).TextColor(p.Foreground).Wrap().FillWidth()
-				if button("avatar-unbind-bot", "改用独立分身（重新授权后生效）") {
-					g.Executor = nil
-				}
-			}
-			if swarmEnabled() && button("avatar-bind-bot", "选择项目 Bot 或当前目标负责人") {
-				a.avatarRunRemote(f, "bot")
-				return
-			}
-			input("avatar-dispatchers", "允许的派发人 UUID（每行一个，留空表示项目授权派发人）", &d.dispatchText)
-			input("avatar-writable", "可写相对路径（每行一条，禁止 .. 与 .git）", &d.writableText)
-			input("avatar-test-cmd", "测试命令", &g.TestCommand)
-
-			if len(d.providers) > 0 {
-				text("选择 BYOK 模型服务（仅列出可披露接收方主机的服务）")
-				for _, prov := range d.providers {
-					host, ok := providerEndpointHost(prov)
-					if !ok {
-						continue
-					}
-					label := prov.Name + " (" + prov.Type + " → " + host + ")"
-					if g.ProviderID == prov.ID {
-						label = "✓ " + label
-					}
-					if button("prov-"+prov.ID, label) {
-						g.ProviderID = prov.ID
-						g.ProviderName = prov.Name
-						g.ProviderType = prov.Type
-						g.ProviderEndpointHost = host
-						if len(prov.Models) > 0 {
-							g.ModelKey = prov.ID + ":" + prov.Models[0]
+			ui.Row(c).FillWidth().Gap(16).Wrap().AlignItems(ui.Start).Children(func() {
+				ui.Column(c.Key("avatar-setup")).Basis(390).MinWidth(0).Grow(1).Gap(14).Children(func() {
+					cpCard(c, cp, "avatar-workspace", 18, func() {
+						avatarHeading(c, cp, "执行设置")
+						ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+							textPath := g.WorkspaceRootPath
+							if textPath == "" {
+								textPath = "未选择工作区"
+							}
+							ui.Text(c, textPath).FontSize(13).TextColor(cp.muted).Wrap().MinWidth(0).Grow(1)
+							if f.tree.Root != "" && a.tpTrusted(f.tree.Root) {
+								cpTagPill(c, cp, "done", "已信任")
+							} else {
+								cpTagPill(c, cp, "warn", "未信任")
+							}
+						})
+						text("分身标识")
+						ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+							artGInput(c.Key("avatar-agent-id"), p, &g.AgentID, "输入分身标识", 34).Label("分身标识").Basis(150).Grow(1)
+							if swarmEnabled() && button("avatar-bind-bot", "选择项目 Bot 或负责人") {
+								a.avatarRunRemote(f, "bot")
+							}
+						})
+						if g.Executor != nil {
+							muted("执行 Bot @" + g.Executor.Bot.Slug + " · " + g.Executor.Bot.Brief)
+							if button("avatar-unbind-bot", "改用独立分身（重新授权后生效）") {
+								g.Executor = nil
+							}
 						}
-					}
-				}
-			}
+						text("允许的派发人")
+						agTextArea(c.Key("avatar-dispatchers"), p, &d.dispatchText, 56).Label("允许的派发人").Placeholder("每行一个 UUID，留空使用项目授权的派发人").FillWidth()
+						text("可写路径")
+						agTextArea(c.Key("avatar-writable"), p, &d.writableText, 56).Label("可写路径").Placeholder("每行一个相对路径，不允许 .. 或 .git").FillWidth()
+						text("测试命令")
+						artGInput(c.Key("avatar-test-cmd"), p, &g.TestCommand, "例如 npm test", 34).Label("测试命令").FillWidth()
+					})
+					cpCard(c, cp, "avatar-model", 18, func() {
+						ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+							avatarHeading(c, cp, "模型与数据接收方")
+							ui.Box(c).Grow(1)
+							if button("avatar-load-providers", "加载模型服务") {
+								a.avatarRunRemote(f, "providers")
+							}
+						})
+						if len(d.providers) > 0 {
+							for _, prov := range d.providers {
+								host, ok := providerEndpointHost(prov)
+								if !ok {
+									continue
+								}
+								label := prov.Name + " (" + prov.Type + " → " + host + ")"
+								if g.ProviderID == prov.ID {
+									label = "✓ " + label
+								}
+								if button("prov-"+prov.ID, label) {
+									g.ProviderID = prov.ID
+									g.ProviderName = prov.Name
+									g.ProviderType = prov.Type
+									g.ProviderEndpointHost = host
+									if len(prov.Models) > 0 {
+										g.ModelKey = prov.ID + ":" + prov.Models[0]
+									}
+								}
+							}
+						}
 
-			text("数据接收方与资料范围预览")
-			modelTarget := "尚未选择模型服务（未授权不会发起任何模型调用）"
-			if g.ProviderEndpointHost != "" {
-				modelTarget = fmt.Sprintf("模型服务：%s (%s) → %s", g.ProviderName, g.ProviderType, g.ProviderEndpointHost)
-			}
-			muted(modelTarget)
-			muted("CollabPanel：" + a.collab.panel + "（仅同步无密钥 GrantRef、版本、范围与设备标识）")
-			if f.target.URL != "" {
-				muted("Gitea：" + f.target.URL + "（仅在预授权 Git/PR 时由本机成员凭据推送开发分支）")
-			}
+						modelTarget := "尚未选择模型服务。授权前不会调用模型。"
+						if g.ProviderEndpointHost != "" {
+							modelTarget = fmt.Sprintf("模型服务：%s (%s) → %s", g.ProviderName, g.ProviderType, g.ProviderEndpointHost)
+						}
+						muted(modelTarget)
+						muted("CollabPanel：" + a.collab.panel + "（同步授权标识、版本、范围和设备标识，不含密钥）")
+						if f.target.URL != "" {
+							muted("Gitea：" + f.target.URL + "（仅在预授权 Git/PR 时由本机成员凭据推送开发分支）")
+						}
 
-			text("允许发送给模型的任务资料（另含可写文件内容）")
-			for _, ref := range []struct{ key, label string }{
-				{"title", "任务标题"}, {"description", "任务说明及验收条件"}, {"checklist", "检查清单"},
-				{"dependencies", "依赖摘要"}, {"attachments", "任务附件名称与大小"},
-			} {
-				prefix := "[ ] "
-				if g.ReadableRefs[ref.key] {
-					prefix = "[x] "
-				}
-				if button("ref-"+ref.key, prefix+ref.label) {
-					g.ReadableRefs[ref.key] = !g.ReadableRefs[ref.key]
-				}
-			}
-
-			text("预算、有效期与修订上限")
-			muted(fmt.Sprintf("请求上限 %d · Token 上限 %d · 费用上限 %d 微美元 · 时长 %d 分钟 · 有效期 %d 天 · 自动修订上限 %d 轮 · 离开策略 %s",
-				g.MaxModelRequests, g.MaxTotalTokens, g.MaxCostUSDMicros, g.MaxWallMinutes, g.LifetimeDays, g.RevisionLimit, g.LeavePolicy))
-			for _, lim := range []int{0, 1, 2} {
-				label := fmt.Sprintf("修订上限 %d 轮", lim)
-				if g.RevisionLimit == lim {
-					label = "✓ " + label
-				}
-				if button(fmt.Sprintf("rev-%d", lim), label) {
-					g.RevisionLimit = lim
-				}
-			}
-			for _, days := range []int{7, 30, 90} {
-				label := fmt.Sprintf("有效期 %d 天", days)
-				if g.LifetimeDays == days {
-					label = "✓ " + label
-				}
-				if button(fmt.Sprintf("days-%d", days), label) {
-					g.LifetimeDays = days
-					g.ExpiresAt = time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour).Format(time.RFC3339)
-				}
-			}
-			muted("个人记忆回流：默认关闭 · 项目经验回流：默认关闭")
-
-			text("逐项预授权动作（未勾选项自动回退人工逐项确认流程）")
-			for _, action := range deliveryKnownActions {
-				label := avatarActionLabels[action]
-				if label == "" {
-					label = action
-				}
-				prefix := "[ ] "
-				if g.PreauthorizedActions[action] {
-					prefix = "[x] "
-				}
-				if button("act-"+action, prefix+label) {
-					g.PreauthorizedActions[action] = !g.PreauthorizedActions[action]
-				}
-			}
+					})
+				})
+				ui.Column(c.Key("avatar-permissions")).Basis(390).MinWidth(0).Grow(1).Gap(14).Children(func() {
+					cpCard(c, cp, "avatar-scope", 18, func() {
+						avatarHeading(c, cp, "模型可见资料")
+						muted("除勾选的任务资料外，模型还会收到可写文件的内容。")
+						avatarChecks(c, p, "ref-", avatarRefKeys, avatarRefLabels, g.ReadableRefs)
+						cpDivider(c, cp)
+						avatarHeading(c, cp, "允许自动执行的操作")
+						muted("未勾选的操作需要你逐项确认。")
+						avatarChecks(c, p, "act-", deliveryKnownActions, avatarActionLabels, g.PreauthorizedActions)
+					})
+					cpCard(c, cp, "avatar-limits", 18, func() {
+						avatarHeading(c, cp, "预算与有效期")
+						muted(avatarBudget(g))
+						avatarLimit(c, cp, "rev", "自动修订", g.RevisionLimit, []cpSegItem{{id: "0", label: "不修订"}, {id: "1", label: "1 轮"}, {id: "2", label: "2 轮"}}, func(n int) { g.RevisionLimit = n })
+						avatarLimit(c, cp, "days", "授权期限", g.LifetimeDays, []cpSegItem{{id: "7", label: "7 天"}, {id: "30", label: "30 天"}, {id: "90", label: "90 天"}}, func(n int) {
+							g.LifetimeDays = n
+							g.ExpiresAt = time.Now().UTC().Add(time.Duration(n) * 24 * time.Hour).Format(time.RFC3339)
+						})
+						muted("个人记忆与项目经验回流默认关闭。")
+					})
+				})
+			})
 
 			if len(d.verdict.BlockedReasons) > 0 {
 				muted("当前阻塞原因：" + strings.Join(d.verdict.BlockedReasons, "、"))
 			}
-
-			if button("avatar-preview-bind", "预览保存并同步授权引用") {
+			var preview, manual bool
+			ui.Row(c).FillWidth().Wrap().Gap(10).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				if f.target.Task != "" {
+					manual = sButton(c.Key("avatar-manual-fallback"), p, btnGhost, "改为逐项确认", f.busy).Clicked()
+				}
+				preview = sButton(c.Key("avatar-preview-bind"), p, btnPrimary, "预览授权", f.busy).Clicked()
+			})
+			if preview {
 				writable, err := validateAvatarWritablePaths(d.writableText)
 				if err != nil {
 					d.notice = err.Error()
@@ -498,33 +623,10 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				}
 				g.AllowedDispatchers = dispatchers
 				g.Automatic = true
-				executor := "独立分身"
-				if g.Executor != nil {
-					executor = "@" + g.Executor.Bot.Slug + " · " + g.Executor.Bot.Brief
-				}
-				summary, _ := json.MarshalIndent(map[string]any{
-					"本机执行角色（使用本次授权的模型与额度）": executor,
-					"自动执行":                 "保存后在当前项目内自动推进；离开项目暂停，重连后重新核对。",
-					"任务范围":                 f.target.Task,
-					"模型可见资料":               g.ReadableRefs,
-					"测试命令":                 g.TestCommand,
-					"deviceId":             g.DeviceID,
-					"agentId":              g.AgentID,
-					"modelRecipientHost":   g.ProviderEndpointHost,
-					"writablePaths":        g.WritablePaths,
-					"preauthorizedActions": g.enabledActions(),
-					"revisionLimit":        g.RevisionLimit,
-					"expiresAt":            g.ExpiresAt,
-				}, "", "  ")
 				d.confirmOp = "bind"
-				d.confirmText = string(summary)
 				return
 			}
-			if g.PendingSyncOp == "revoke" && button("avatar-sync-revoke", "同步/核实远端撤权回执") {
-				a.avatarRunRemote(f, "revoke_sync")
-				return
-			}
-			if f.target.Task != "" && button("avatar-manual-fallback", "转人工逐项确认流程") {
+			if manual {
 				if g.Status == "Active" {
 					d.notice = "请先暂停分身，再转人工。"
 					return

@@ -118,7 +118,7 @@ type avatarDesk struct {
 	writableText string
 	dispatchText string
 	confirmOp    string
-	confirmText  string
+	showIDs      bool
 	notice       string
 	status       string
 	verdict      avatarAuthorityVerdict

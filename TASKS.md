@@ -741,3 +741,7 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 10:46 · P11-OWNER：两项修复及本地验证完成。TestRoomProjectDispatch 使用真实 Room 路由和临时 SQLite，覆盖双映射与混合后继；TestCollabProjectApprovalProjection 以回环协议夹具覆盖待审、版本冲突、完成和回执丢失。16 项 Go 定向测试及 Node 迁移片段验证通过；未调用真实模型或部署。
 
 2026-12-28 10:47 · P11-OWNER：补测私人前置删除，启动前与持久保留后均返回 409，项目后继和私人兄弟节点的依赖不变。三项定向测试通过。
+
+2026-12-28 10:54 · ADE-FORM（主代理，进行中）：重排项目分身授权页，收窄表单、分组权限和预算，保留原有操作与授权边界。
+
+2026-12-28 10:58 · ADE-FORM：原生界面和确认页完成。深色宽屏、浅色窄屏、勾选预览与取消、运行中暂停撤权、按钮规范通过，客户端已构建，未重启日常窗口。
