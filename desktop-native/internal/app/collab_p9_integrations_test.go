@@ -278,8 +278,8 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 		t.Fatal("child inspect failed")
 	}
 	tt.Frame()
-	if err := tt.Click("选择远端 · origin"); err != nil {
-		t.Fatal(err)
+	if a.collab.links.flow.remote != "origin" {
+		t.Fatal("unique matching remote was not preselected")
 	}
 	tt.Frame()
 	if err := tt.Click("关联此工作区"); err != nil {

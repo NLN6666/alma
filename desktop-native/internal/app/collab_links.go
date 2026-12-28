@@ -165,6 +165,9 @@ func (a *App) loadLink(f *linkFlow, workspace, action string) {
 					return
 				}
 				f.notice = errLinkTree.Error()
+				if err == errLinkGit {
+					f.notice = err.Error()
+				}
 				return
 			}
 			if action == "list" {
@@ -250,13 +253,8 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 			return
 		}
 		f.target = i
-		f.remote = ""
+		f.remote = t.candidate(b, i, s.gitea)
 		f.spaces = nil
-		if t.matches(b, i, s.gitea) {
-			f.remote = b.Remote
-		} else if b.Project != "" {
-			f.notice = "已有项目、路径或仓库不匹配。请核对后重新关联。"
-		}
 		return
 	}
 	if f.action == "return" {
@@ -306,7 +304,7 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 	if f.action == "bind" {
 		next := t.binding(i, f.remote)
 		if !t.matches(next, i, s.gitea) {
-			f.notice = "请选择与已配置 Gitea 实例和项目一致的 HTTPS 远端。"
+			f.notice = t.bindingHint(b, i, s.gitea, f.remote)
 			return
 		}
 		book.bind(t.Root, next)
@@ -314,7 +312,7 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 		return
 	}
 	if !t.matches(b, i, s.gitea) {
-		f.notice = "关联已失配，请重新关联。"
+		f.notice = t.bindingHint(b, i, s.gitea, f.remote)
 		return
 	}
 	if f.action == "detach" && book.Chats[f.chat].Task == i.Task {

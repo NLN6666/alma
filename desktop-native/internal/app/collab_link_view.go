@@ -384,18 +384,29 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				}
 
 				if !wsBound {
-					if b.Project != "" {
-						ui.Text(c, "当前已绑定其他项目："+cpShortID(b.Project)).FontSize(12).TextColor(cp.muted)
+					ready := t.matches(t.binding(i, f.remote), i, s.gitea)
+					tone := "warn"
+					if ready {
+						tone = "info"
 					}
-					if t.matches(t.binding(i, f.remote), i, s.gitea) {
+					cpBanner(c, cp, "links-mismatch", tone, "", t.bindingHint(b, i, s.gitea, f.remote), nil)
+					ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+						if button("change-workspace", "更换工作区") {
+							f.workspace, f.remote = "", ""
+							f.tree, f.chats = linkTree{}, nil
+							a.loadLink(f, "", "list")
+						}
+						if button("recheck", "重新核验") {
+							a.loadLink(f, t.Workspace, "inspect")
+						}
+					})
+					if ready {
 						ui.Row(c).Justify(ui.End).Children(func() {
 							if mgBtn(c.Key("bind"), cp.pal, btnOpt{Label: "关联此工作区", V: btnPrimary, Sm: true}).Clicked() {
 								f.action = "bind"
 								f.confirm = "将 " + t.RootPath + " 关联到 " + i.Project + "。改绑其他项目将移除原任务关联，不删除对话。"
 							}
 						})
-					} else {
-						cpBanner(c, cp, "links-mismatch", "warn", "", "请核对 Gitea 配置和远端，确认匹配后再关联。", nil)
 					}
 					return
 				}
@@ -424,15 +435,13 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				})
 			})
 
-			if i.Task == "" {
+			if i.Task == "" || !wsBound {
 				return
 			}
 
 			// Linked conversations card
 			cpCard(c, cp, "links-chats", cp.cardPad(), func() {
-				if wsBound {
-					f.access.view(c, cp, i.Archived, f.busy)
-				}
+				f.access.view(c, cp, i.Archived, f.busy)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Text(c, "关联任务对话").FontSize(15.5).FontWeight(640).TextColor(cp.ink)

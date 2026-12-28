@@ -2,14 +2,92 @@ package app
 
 import (
 	"encoding/json"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func TestCollabLinkFirstBinding(t *testing.T) {
+	const base = "https://git.test:3443/"
+	i := linkIdentity{User: qwPaUUID(), Project: qwPaUUID(), Task: qwPaUUID(), Version: "2", Repository: "1", Binding: qwPaUUID(), URL: base + "team/repo/"}
+	dir := t.TempDir()
+	ws := []api.Workspace{{ID: "root", Path: dir}}
+	a, _ := liveApp()
+	a.client = api.NewClient("http://127.0.0.1:23001")
+	a.collab.shown, a.collab.native.connected = true, true
+	a.collab.panel, a.collab.gitea = "https://panel.test/", base
+	a.collab.native.session = &collab.SessionState{Session: collab.SessionView{UserID: i.User}}
+	f := &linkFlow{key: a.linkKey(), current: a.current, workspace: "root", target: i, action: "inspect", chats: []api.Thread{{ID: "chat", Title: "已有对话", WorkspaceID: &ws[0].ID}}}
+	a.collab.links.flow = f
+	tt := ui.NewTester(func(c *ui.Context) { a.linkView(c, theme.Light(), f) }, 1050, 780)
+	check := func(hint string, ready bool) {
+		t.Helper()
+		tree, err := inspectLinkTree(t.Context(), ws, "root")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.tree = tree
+		a.applyLinkResolved(f, i, true)
+		tt.Frame()
+		tt.Frame()
+		text := strings.Join(tt.Texts(), "\n")
+		_, bind := tt.Find("关联此工作区")
+		if !strings.Contains(text, hint) || bind != ready || strings.Contains(text, "新建并关联对话") || strings.Contains(text, "关联此对话") {
+			t.Fatalf("expected %s, ready=%v: %s", hint, ready, text)
+		}
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("此目录没有 .git", false)
+	if out := os.Getenv("ALMA_BOT_SHOTS"); out != "" {
+		file, err := os.Create(filepath.Join(out, "link-check.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := png.Encode(file, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	check("没有远端", false)
+	git("remote", "add", "origin", base+"team/other.git")
+	check("没有与项目仓库匹配", false)
+	git("remote", "set-url", "origin", base+"team/repo.git")
+	a.collab.gitea = ""
+	check("填写 Gitea", false)
+	a.collab.gitea = "https://other.test/"
+	check("实例与项目仓库不一致", false)
+	a.collab.gitea = base
+	check("确认保存", true)
+	git("remote", "add", "backup", base+"team/repo.git")
+	check("请选择与项目仓库匹配", false)
+	if err := tt.Click("选择远端 · backup"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if f.remote != "backup" || f.confirm != "" {
+		t.Fatal("selecting a remote must not commit the binding")
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := inspectLinkTree(t.Context(), ws, "root"); err != errLinkGit {
+		t.Fatal("missing Git not distinguished", err)
+	}
+}
 
 func TestCollabLinkIdentity(t *testing.T) {
 	const base = "https://panel.test/one/"

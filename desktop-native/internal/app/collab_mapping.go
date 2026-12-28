@@ -80,6 +80,7 @@ func (b *linkBook) save(key string) bool {
 type linkTree struct {
 	Root, Workspace, RootPath, Path, Branch string
 	Remotes                                 map[string]string
+	HasGit                                  bool
 }
 
 func (t linkTree) binding(i linkIdentity, remote string) localBinding {
@@ -92,10 +93,67 @@ func (t linkTree) matches(b localBinding, i linkIdentity, gitea string) bool {
 	if i.URL == "" {
 		return b.Remote == ""
 	}
-	return b.Remote != "" && gitea != "" && strings.HasPrefix(i.URL, gitea) && strings.Count(strings.TrimSuffix(strings.TrimPrefix(i.URL, gitea), "/"), "/") == 1 && t.Remotes[b.Remote] == i.URL
+	return b.Remote != "" && i.onGitea(gitea) && t.Remotes[b.Remote] == i.URL
+}
+
+func (i linkIdentity) onGitea(base string) bool {
+	return base != "" && strings.HasPrefix(i.URL, base) && strings.Count(strings.TrimSuffix(strings.TrimPrefix(i.URL, base), "/"), "/") == 1
+}
+
+// Preselect only an unambiguous match. Saving still requires confirmation.
+func (t linkTree) candidate(b localBinding, i linkIdentity, gitea string) string {
+	if t.matches(b, i, gitea) {
+		return b.Remote
+	}
+	if i.URL == "" || !i.onGitea(gitea) {
+		return ""
+	}
+	match := ""
+	for name, url := range t.Remotes {
+		if url == i.URL {
+			if match != "" {
+				return ""
+			}
+			match = name
+		}
+	}
+	return match
+}
+
+func (t linkTree) bindingHint(b localBinding, i linkIdentity, gitea, remote string) string {
+	if i.URL != "" {
+		switch {
+		case !t.HasGit:
+			return "此目录没有 .git。请更换工作区，选择已克隆仓库的根目录，而不是源码副本或上级文件夹。"
+		case len(t.Remotes) == 0:
+			return "此 Git 仓库没有远端。请在本机配置指向项目仓库的 HTTPS 远端，再重新核验。"
+		case gitea == "":
+			return "请在协作连接中填写 Gitea 实例的 HTTPS 地址。"
+		case !i.onGitea(gitea):
+			return "协作连接中的 Gitea 实例与项目仓库不一致，请核对主机、端口和路径。"
+		case remote == "" || t.Remotes[remote] != i.URL:
+			for _, url := range t.Remotes {
+				if url == i.URL {
+					return "请选择与项目仓库匹配的 Git 远端，再关联此工作区。"
+				}
+			}
+			return "没有与项目仓库匹配的远端。请核对仓库路径，并使用不含凭据的单一 HTTPS 地址。"
+		}
+	}
+	switch {
+	case b.Project == "":
+		return "请点击「关联此工作区」并确认保存，再关联任务对话。"
+	case b.Project != i.Project:
+		return "此工作区已关联其他项目：" + cpShortID(b.Project) + "。改绑将移除原任务关联，保留对话。"
+	case b.Directory != linkDigest(t.RootPath):
+		return "根工作区路径已变化，请核对目录后重新关联此工作区。"
+	default:
+		return "仓库绑定或所选远端已变化，请核对后重新关联此工作区。"
+	}
 }
 
 var errLinkTree = errors.New("目录不可用或工作树与根项目不匹配，请重新选择本机工作区。")
+var errLinkGit = errors.New("本机 Alma 找不到 Git。请确认桌面系统能运行 git，安装或更新 PATH 后重启 Alma。")
 
 func inspectLinkTree(ctx context.Context, rows []api.Workspace, id string) (linkTree, error) {
 	var t linkTree
@@ -156,10 +214,14 @@ func inspectLinkTree(ctx context.Context, rows []api.Workspace, id string) (link
 			return t, nil
 		}
 	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return t, errLinkGit
+	}
 	db := common(path)
 	if db == "" || w != root && !strings.EqualFold(common(base), db) {
 		return t, errLinkTree
 	}
+	t.HasGit = true
 	t.Branch, _ = git(path, "symbolic-ref", "--short", "-q", "HEAD")
 	if t.Branch == "" {
 		t.Branch, _ = git(path, "rev-parse", "--short", "HEAD")
