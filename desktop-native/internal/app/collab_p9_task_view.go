@@ -482,9 +482,17 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				})
 			}
 
-			// Code Repository, Worktree Binding & Returned Line Reference
+			toolButton := func(key, label string) bool {
+				return mgBtn(c.Key(key), p, btnOpt{V: btnOutline, Label: label, Sm: true, Disabled: ws.syncState.Phase != collab.SyncLive}).Basis(142).Grow(1).MinWidth(0).Height(32).Clicked()
+			}
 			cpSubtleCard(c, cp, "td-repo", 12, func() {
-				ui.Text(c, "代码仓库与工作树").FontWeight(620).FontSize(12.5).TextColor(cp.ink)
+				ui.Text(c, "工作树与 AI 交付").FontWeight(620).FontSize(13).TextColor(cp.ink)
+				status := func(subject, value, tone string) {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+						ui.Text(c, subject).FontSize(12).TextColor(cp.muted).Grow(1)
+						cpTagPill(c, cp, tone, value)
+					})
+				}
 				var boundURL, boundName string
 				if detail.Gitea != nil {
 					if detail.Gitea.RepositoryURL != nil {
@@ -497,36 +505,45 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				if boundURL == "" && detail.GiteaRepositoryURL != nil {
 					boundURL = *detail.GiteaRepositoryURL
 				}
-				if boundURL != "" {
-					label := boundURL
-					if boundName != "" {
-						label = boundName + " · " + boundURL
+				if boundURL != "" || boundName != "" {
+					status("项目仓库 · Gitea", "已绑定", "done")
+					if boundName == "" {
+						boundName = boundURL
 					}
-					ui.Text(c, "已绑定 Gitea 仓库").FontSize(12).TextColor(cp.muted)
-					ui.Text(c, label).FontSize(12).TextColor(cp.ink).Wrap().FillWidth()
+					ui.Text(c, boundName).FontSize(12).TextColor(cp.ink).Wrap().FillWidth()
 				} else {
-					ui.Text(c, "未绑定 Gitea 仓库。").FontSize(12).TextColor(cp.muted)
+					status("项目仓库 · Gitea", "未绑定", "locked")
 				}
-				if wt := a.collabLocalWorktreeSummary(proj.ProjectID); wt != "" {
-					ui.Text(c, "本机工作树："+wt).FontSize(12).TextColor(cp.muted).Wrap()
-				}
-				ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
-					// Equal bases keep both columns aligned even with different labels.
-					button := func(key, label string, v btnVariant, disabled bool) bool {
-						return mgBtn(c.Key(key), p, btnOpt{V: v, Label: label, Disabled: disabled, Sm: true}).Basis(142).Grow(1).MinWidth(0).Height(32).Clicked()
+				if ws.preview.client == nil {
+					roots, chats, known := a.collabTaskLinks(proj.ProjectID, node.ID)
+					linkLabel := "管理工作树"
+					if !known {
+						status("本机关联记录", "无法读取", "locked")
+					} else {
+						if len(roots) == 0 {
+							status("本机根工作区", "未关联", "locked")
+							linkLabel = "关联工作树"
+						} else {
+							status("本机根工作区", "已关联", "done")
+							ui.Text(c, strings.Join(roots, "；")).FontSize(12).TextColor(cp.ink).Wrap().FillWidth()
+						}
+						if chats == 0 {
+							status("本任务对话", "未关联", "locked")
+						} else {
+							status("本任务对话", fmt.Sprintf("已关联 %d 个", chats), "done")
+						}
 					}
-					if !webBuild && a.collab.gitea != "" && boundURL != "" && button("td-browse-repo", "浏览仓库", btnOutline, false) {
-						a.collabOpenNativeCode(proj.ProjectID, node.ID, taskVerStr, "")
+					isTaskArchived := node.ArchivedAt != nil || proj.ArchivedAt != nil
+					hint := "工作树按根工作区关联到项目。"
+					if !isTaskArchived {
+						hint += "交给 AI 时，为本任务选择对话。"
 					}
-					if button("td-link-wt", "关联工作树", btnOutline, false) {
-						a.collabOpenLocalWorkspaceLink(proj.ProjectID, node.ID)
-					}
-					if !webBuild && collabGitHubHostsText() != "" && button("td-open-gh", "GitHub 只读 PR", btnOutline, false) {
-						a.collabOpenNativeGitHub(proj.ProjectID, node.ID, taskVerStr, "", "", "")
-					}
-					if a.collab.native.ws.preview.client == nil {
-						isTaskArchived := node.ArchivedAt != nil || proj.ArchivedAt != nil
-						if !isTaskArchived && button("td-open-assist", "交给 AI · 引用与交付", btnOutline, false) {
+					ui.Text(c, hint).FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
+					ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+						if toolButton("td-link-wt", linkLabel) {
+							a.collabOpenLocalWorkspaceLink(proj.ProjectID, node.ID)
+						}
+						if !isTaskArchived && toolButton("td-open-assist", "交给 AI · 引用与交付") {
 							var q workQuote
 							if ref := ts.lastCodeRef; ref != nil && ref.ProjectID == proj.ProjectID && ref.TaskID == node.ID &&
 								!ref.ReadOnlyManual && ref.Provider == "gitea" && ref.Kind == "diff" && ref.HeadSHA != "" {
@@ -542,17 +559,8 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 							}
 							a.collabOpenNativeTaskSubflow(proj.ProjectID, node.ID, "assist", q)
 						}
-						if !webBuild && !isTaskArchived && designEnabled() && button("td-open-design", "Design · 设计画布", btnOutline, false) {
-							a.collabOpenNativeTaskSubflow(proj.ProjectID, node.ID, "design", workQuote{})
-						}
-						if !webBuild && swarmEnabled() && button("td-open-swarm", "成员与分身", btnOutline, false) {
-							a.collabOpenNativeTaskSubflow(proj.ProjectID, node.ID, "swarm", workQuote{})
-						}
-						if learningEnabled() && button("td-open-learning", "项目学习", btnOutline, false) {
-							a.collabOpenNativeTaskSubflow(proj.ProjectID, node.ID, "learning", workQuote{})
-						}
-					}
-				})
+					})
+				}
 				if ref := ts.lastCodeRef; ref != nil && ref.ProjectID == proj.ProjectID && ref.TaskID == node.ID {
 					ui.Column(c.Key("td-coderef")).Padding(10).Gap(4).Radius(8).Background(cp.surface).Border(1, cp.line).Children(func() {
 						tag := "已绑定核验"
@@ -585,6 +593,20 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					})
 				}
 			})
+
+			if ws.preview.client == nil && !webBuild && (swarmEnabled() || learningEnabled()) {
+				cpSubtleCard(c, cp, "td-team", 12, func() {
+					ui.Text(c, "团队协作").FontWeight(620).FontSize(13).TextColor(cp.ink)
+					ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+						if swarmEnabled() && toolButton("td-open-swarm", "成员与分身") {
+							a.collabOpenNativeTaskSubflow(proj.ProjectID, node.ID, "swarm", workQuote{})
+						}
+						if learningEnabled() && toolButton("td-open-learning", "项目学习") {
+							a.collabOpenNativeTaskSubflow(proj.ProjectID, node.ID, "learning", workQuote{})
+						}
+					})
+				})
+			}
 
 			// OA Sign-offs status
 			if len(detail.Task.Signoffs) > 0 || caps.CanSetSigners {

@@ -101,11 +101,18 @@ func (a *App) collabNativePane(c *ui.Context, base *theme.Palette) {
 				if n.errText != "" {
 					cpBanner(c, cp, "collab-err-banner", "danger", "", n.errText, nil)
 				}
+				notice := func(key string, message *string) {
+					cpBanner(c, cp, key, "info", "", *message, func() {
+						if button(key+"-dismiss", "关闭提示", btnGhost, false) {
+							*message = ""
+						}
+					})
+				}
 				if showStatus {
-					cpBanner(c, cp, "collab-status-banner", "info", "", n.status, nil)
+					notice("collab-status-banner", &n.status)
 				}
 				if s.status != "" {
-					cpBanner(c, cp, "collab-link-status", "info", "", s.status, nil)
+					notice("collab-link-status", &s.status)
 				}
 			})
 		}

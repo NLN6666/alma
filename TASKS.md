@@ -770,3 +770,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 16:33 · ROOM-IM：已完成原生组件复用和隔离回归，未连接真实远端、推送或重新打包。
 2026-12-28 16:37 · GITEA-LAYOUT：整理 PR 列表、Actions 空日志、Wiki 权限与编辑区、Release 表单和窄屏布局。
 2026-12-28 16:42 · GITEA-LAYOUT：已完成四处排版与交互验证。未操作真实 Gitea，未推送或重新打包。
+2026-12-28 16:46 · PROJECT-TOOLS：整理项目标签栏和任务协作入口，区分仓库、工作区及任务对话关联，支持关闭顶部提示。
+2026-12-28 16:50 · PROJECT-TOOLS：完成原生交互和截图验证。设计画布按任务打开，未选任务时引导选择；未推送、打包或操作真实账号。

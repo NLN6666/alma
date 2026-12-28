@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -419,24 +420,32 @@ func (a *App) collabGiteaReferencesSection(c *ui.Context, p *theme.Palette, keyP
 	})
 }
 
-func (a *App) collabLocalWorktreeSummary(projectID string) string {
+func (a *App) collabTaskLinks(projectID, taskID string) (roots []string, chats int, known bool) {
 	key := a.linkKey()
 	if key == "" {
-		return ""
+		return nil, 0, false
 	}
 	book, err := readLinks(key)
 	if err != nil {
-		return ""
+		return nil, 0, false
 	}
-	var parts []string
 	for root, b := range book.Roots {
 		if b.Project == projectID {
-			if b.Remote != "" {
-				parts = append(parts, fmt.Sprintf("工作区 %s · 远端 %s", root, b.Remote))
-			} else {
-				parts = append(parts, fmt.Sprintf("工作区 %s", root))
+			name := root
+			if ws := a.sbWorkspace(root); ws != nil && ws.Name != "" {
+				name = ws.Name
 			}
+			if b.Remote != "" {
+				name += " · 远端 " + b.Remote
+			}
+			roots = append(roots, name)
 		}
 	}
-	return strings.Join(parts, "；")
+	slices.Sort(roots)
+	for _, edge := range book.Chats {
+		if edge.Task == taskID && book.Roots[edge.Root].Project == projectID {
+			chats++
+		}
+	}
+	return roots, chats, true
 }

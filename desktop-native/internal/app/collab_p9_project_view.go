@@ -68,6 +68,23 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 		syncTone = "danger"
 	}
 
+	var node *collab.ProjectTaskView
+	if cur.TaskID != "" && cur.Tab != "settings" && ws.canvas.editor == nil {
+		for j := range proj.Nodes {
+			if proj.Nodes[j].ID == cur.TaskID {
+				node = &proj.Nodes[j]
+				break
+			}
+		}
+		if node == nil {
+			cpBanner(c, cp, "tk-missing", "danger", "", "任务不存在或没有访问权限。", nil)
+			cur.TaskID = ""
+		}
+	}
+	taskID, taskVersion := "", ""
+	if node != nil {
+		taskID, taskVersion = node.ID, strconv.FormatInt(int64(node.Version), 10)
+	}
 	ui.Row(c.Key("proj-head")).Shrink(0).FillWidth().AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
 		ui.Column(c).Grow(1).MinWidth(220).Gap(6).Children(func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
@@ -87,23 +104,11 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 			cpStatusPill(c, cp, syncTone, fmt.Sprintf("%s · #%d", collabSyncPhaseText(st.Phase), proj.Seq))
-			curTaskVer := ""
-			if cur.TaskID != "" {
-				for _, n := range proj.Nodes {
-					if n.ID == cur.TaskID {
-						curTaskVer = strconv.FormatInt(int64(n.Version), 10)
-						break
-					}
-				}
-			}
-			if !webBuild && a.collab.gitea != "" && mgBtn(c.Key("proj-open-repo"), p, btnOpt{V: btnOutline, Label: "浏览项目仓库", Icon: cpIcGitBranch, Sm: true, Disabled: st.Phase != collab.SyncLive}).Clicked() {
-				a.collabOpenNativeCode(proj.ProjectID, cur.TaskID, curTaskVer, "")
-			}
 			if !webBuild && collabGitHubHostsText() != "" && mgBtn(c.Key("proj-open-gh"), p, btnOpt{V: btnOutline, Label: "GitHub 只读 PR", Icon: cpIcGitPullRequest, Sm: true, Disabled: st.Phase != collab.SyncLive}).Clicked() {
-				a.collabOpenNativeGitHub(proj.ProjectID, cur.TaskID, curTaskVer, "", "", "")
+				a.collabOpenNativeGitHub(proj.ProjectID, taskID, taskVersion, "", "", "")
 			}
-			if mgBtn(c.Key("proj-link-ws"), p, btnOpt{V: btnOutline, Label: "关联本地工作区", Icon: cpIcFolder, Sm: true, Disabled: st.Phase != collab.SyncLive}).Clicked() {
-				a.collabOpenLocalWorkspaceLink(proj.ProjectID, cur.TaskID)
+			if node == nil && ws.preview.client == nil && mgBtn(c.Key("proj-link-ws"), p, btnOpt{V: btnOutline, Label: "管理本地工作区", Icon: cpIcFolder, Sm: true, Disabled: st.Phase != collab.SyncLive}).Clicked() {
+				a.collabOpenLocalWorkspaceLink(proj.ProjectID, "")
 			}
 		})
 	})
@@ -147,6 +152,31 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 		} else {
 			navigation()
 		}
+		if !webBuild && ws.preview.client == nil {
+			var tools []cpSegItem
+			if a.collab.gitea != "" {
+				tools = append(tools, cpSegItem{id: "repo", label: "浏览仓库", icon: cpIcGitBranch, disabled: st.Phase != collab.SyncLive})
+			}
+			if designEnabled() && proj.ArchivedAt == nil && (node == nil || node.ArchivedAt == nil) && ws.canvas.editor == nil {
+				tools = append(tools, cpSegItem{id: "design", label: "设计画布", icon: cpIcPalette, disabled: st.Phase != collab.SyncLive})
+			}
+			if len(tools) > 0 {
+				cpSegTabs(c, cp, "project-tools", tools, "", func(id string) {
+					if id == "repo" {
+						a.collabOpenNativeCode(proj.ProjectID, taskID, taskVersion, "")
+					} else if node != nil {
+						a.collabOpenNativeTaskSubflow(proj.ProjectID, taskID, "design", workQuote{})
+					} else {
+						if cur.Tab != "tasks" {
+							next := *cur
+							next.Tab, next.TaskID, next.ScrollY = "tasks", "", 0
+							a.collabNavTo(next)
+						}
+						a.collab.native.status = "请先选择任务，再点击「设计画布」。"
+					}
+				})
+			}
+		}
 		if cur.Tab == "canvas" && ws.canvas.editor == nil {
 			cs := &ws.canvas
 			if proj.ConfiguredEdges != nil {
@@ -180,19 +210,6 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 		}
 
 	})
-	var node *collab.ProjectTaskView
-	if cur.TaskID != "" && cur.Tab != "settings" && ws.canvas.editor == nil {
-		for j := range proj.Nodes {
-			if proj.Nodes[j].ID == cur.TaskID {
-				node = &proj.Nodes[j]
-				break
-			}
-		}
-		if node == nil {
-			cpBanner(c, cp, "tk-missing", "danger", "", "任务不存在或没有访问权限。", nil)
-			cur.TaskID = ""
-		}
-	}
 	height := max(float32(440), min(float32(740), (wh-40)*.64))
 	content := func() {
 		switch cur.Tab {

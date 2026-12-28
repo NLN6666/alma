@@ -28,7 +28,7 @@ import (
 func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *testing.T) {
 	collabWebViewsCreated.Store(0)
 	t.Setenv("ALMA_DISABLE_DESIGN", "")
-	t.Setenv("ALMA_DISABLE_SWARM", "1")
+	t.Setenv("ALMA_DISABLE_SWARM", "")
 	t.Setenv("ALMA_DISABLE_COLLAB_LEARNING", "")
 	t.Setenv("ALMA_DISABLE_LEARNING_RETURN", "")
 
@@ -254,6 +254,25 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 	if !waitFor(func() bool { return a.collab.native.session != nil && a.collab.native.ws.summaryLoaded }) {
 		t.Fatal("login failed")
 	}
+	a.collabNavTo(collabNavEntry{Kind: routeProject, ProjectID: projID, Tab: "overview"})
+	if !waitFor(func() bool { return a.collab.native.ws.syncState.Phase == collab.SyncLive }) {
+		t.Fatal("project overview did not load")
+	}
+	tt.Frame()
+	if err := tt.Click("设计画布"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.collab.native.ws.current().Tab != "tasks" || a.collab.links.flow != nil || !tt.HasText("请先选择任务，再点击「设计画布」。") {
+		t.Fatal("design without a task must guide selection", tt.Texts())
+	}
+	if err := tt.Click("关闭提示"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("请先选择任务，再点击「设计画布」。") || a.collab.native.session == nil {
+		t.Fatal("notice not dismissed independently of session")
+	}
 	a.collabNavTo(collabNavEntry{Kind: routeProject, ProjectID: projID, Tab: "tasks", TaskID: nodeID, Filter: "active", DeadlineFilter: "all"})
 	if !waitFor(func() bool { return a.collab.native.ws.syncState.Phase == collab.SyncLive }) {
 		t.Fatal("project sync did not become live")
@@ -264,7 +283,13 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 	}
 
 	// 1. Bind child worktree & attach chat1 -> enter chat1 -> simulate fresh restart -> linkReturn back to task.
-	a.collabOpenLocalWorkspaceLink(projID, nodeID)
+	tt.Frame()
+	if !tt.HasText("未关联") || !tt.HasText("成员与分身") || !tt.HasText("项目学习") {
+		t.Fatal("missing task controls", tt.Texts())
+	}
+	if err := tt.Click("关联工作树"); err != nil {
+		t.Fatal(err)
+	}
 	if !waitFor(func() bool { return a.collab.links.flow != nil && len(a.collab.links.flow.spaces) == 2 }) {
 		t.Fatal("workspaces did not load")
 	}
@@ -353,6 +378,22 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 		t.Fatalf("native linkReturn failed: shown=%v flow=%v cur=%+v", a.collab.shown, a.collab.links.flow, a.collab.native.ws.current())
 	}
 
+	if !waitFor(func() bool { return tt.HasText("已关联 1 个") && tt.HasText("管理工作树") }) {
+		t.Fatal("missing saved links", tt.Texts())
+	}
+	if roots, chats, known := a.collabTaskLinks(projID, "other-task"); !known || len(roots) != 1 || chats != 0 {
+		t.Fatal("project link confused with task link", roots, chats, known)
+	}
+	a.collab.native.status = "已通过 Gitea OAuth 登录。"
+	tt.Frame()
+	botIMShot(t, tt, "project-tools.png")
+	if err := tt.Click("关闭提示"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("已通过 Gitea OAuth 登录。") || !tt.HasText("管理工作树") {
+		t.Fatal("dismissal changed task context", tt.Texts())
+	}
 	// 2. Manual GitHub ref MUST NOT leak into AI assist quote!
 	a.collab.native.ws.task.lastCodeRef = &collabCodeSelectionRef{
 		Provider: "github", Host: "https://github.com", Repo: "team/demo", Number: "4",
@@ -458,6 +499,18 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 		t.Fatalf("offerPull did not prefill native draft: %q", a.collab.native.ws.task.subManualPRURL)
 	}
 
+	a.collab.dropFlow()
+	tt.Frame()
+	if err := tt.Click("设计画布"); err != nil {
+		t.Fatal(err)
+	}
+	if !waitFor(func() bool {
+		flow := a.collab.links.flow
+		return flow != nil && flow.design != nil && flow.target.Task == nodeID
+	}) {
+		t.Fatal("design did not open for selected task", tt.Texts())
+	}
+	a.collab.dropFlow()
 	// 4. Verify role preview drops active flow and clears activeUserID/linkKey.
 	a.collab.links.flow = &linkFlow{target: linkIdentity{Project: projID, Task: nodeID}}
 	a.collabStartRolePreview(projID, []string{"student"}, collabNavEntry{Kind: routeProject, ProjectID: projID, Tab: "tasks", TaskID: nodeID})
