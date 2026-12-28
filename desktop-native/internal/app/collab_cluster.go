@@ -41,7 +41,7 @@ type clusterCommand struct {
 }
 
 type projectCluster struct {
-	chat         clusterChat
+	chats        map[string]*clusterChat
 	form         clusterForm
 	view         clusterView
 	peers        *projectPeers
@@ -89,7 +89,7 @@ func (g *projectCluster) stop() {
 		g.peers = nil
 	}
 	g.view = clusterView{}
-	g.chat = clusterChat{}
+	g.chats = nil
 	g.policy = nil
 	g.task = ""
 }
@@ -296,7 +296,7 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 				}
 				old := g.view.Rooms
 				g.peers, g.view = ps, v
-				a.syncClusterChat(g, old)
+				a.syncClusterChat(g, old, start)
 				if save && !saveClusterProfile(id, p) {
 					cvLocalDel(id)
 					g.notice = "系统凭据库不可用，本次仅临时加入。"

@@ -565,12 +565,13 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				})
 			}
 		}
-		if len(a.bots.rooms) == 0 {
+		if !a.hasBotRooms() {
 			return
 		}
 		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false) {
 			return
 		}
+		a.sharedRoomRows(c, p, false)
 		for _, r := range a.bots.rooms {
 			room := r
 			active := a.current == room.ThreadID
@@ -698,7 +699,7 @@ func (a *App) sbBotsOpen(key string) bool {
 		}
 	}
 	if key == "rooms" {
-		return len(a.bots.rooms) > 0
+		return a.hasBotRooms()
 	}
 	return a.botsHasExtras()
 }

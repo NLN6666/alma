@@ -208,7 +208,11 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 				}
 				ui.Text(c, fmt.Sprintf("%s · %s · %d 个 Bot", n.Name, owner, n.Bots)).Wrap().FillWidth().TextColor(cp.ink)
 			}
-			a.clusterRoomsView(c.Key("project-rooms"), p, g)
+			if g.view.SupportsRooms {
+				hint("在聊天侧栏的「房间」或「机器人」旁点 +，选择此项目即可建群。")
+			} else {
+				hint("当前服务器只支持任务讨论。更新 CollabPanel 后可跨设备建群。")
+			}
 			hint("任务邀请仍在「成员与分身」里处理。加入集群不会授权执行任务。")
 			if g.task != "" && btn("open-event", "查看最近通知的任务", false) {
 				a.collabOpenNativeTaskSubflow(project, g.task, "swarm", workQuote{})

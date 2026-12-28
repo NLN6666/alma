@@ -68,6 +68,7 @@ type botsSettingsState struct {
 	roomTitle   string
 	roomBudget  string
 	roomMembers map[string]bool
+	roomProject *roomSelection
 
 	// "Delete Bot…" confirmation
 	del botDeleteConfirm
@@ -759,7 +760,7 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 			d6Xs(c, p, T("settings.bots.roomsIntro", "Shared group rooms where multiple bots plan goals, debate, and execute tasks in parallel."))
 		})
 
-		a.projectRoomSettings(c, p)
+		a.sharedRoomRows(c, p, true)
 		// Existing rooms
 		if len(a.bots.rooms) > 0 {
 			d6Divided(c, p, len(a.bots.rooms), func(i int, first bool) {
@@ -792,20 +793,28 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 					})
 				})
 			})
-		} else {
+		} else if !a.hasBotRooms() {
 			d6Xs(c, p, T("settings.bots.noRooms", "No Bot Rooms yet.")).Margin(sgStep8, 0, 0, 0)
 		}
 
 		// Create room form
 		ui.Column(c).Margin(sgStackY, 0, 0, 0).Gap(sgFieldY).Padding(sgListItemPad, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
 			d6H3(c, p, T("settings.bots.newRoom", "New Bot Room"))
+			a.roomScope(c, p, &st.roomProject, st.busy)
 			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Wrap().Children(func() {
 				g3ShellInput(c.Key("nr-title"), p, &st.roomTitle, T("settings.bots.roomTitlePlaceholder", "Room title (e.g. Launch Squad)")).Width(220)
+				if st.roomProject != nil {
+					return
+				}
 				ui.Text(c, T("settings.bots.budget", "Budget $:")).FontSize(textXs).TextColor(p.MutedForeground)
 				g3ShellInput(c.Key("nr-budget"), p, &st.roomBudget, T("settings.bots.none", "None")).Width(68)
 			})
 			ui.Row(c).Gap(sgStep6).Wrap().AlignItems(ui.Center).Children(func() {
 				ui.Text(c, T("settings.bots.members", "Members:")).FontSize(textXs).TextColor(p.MutedForeground)
+				if st.roomProject != nil {
+					ui.Column(c).FillWidth().Children(func() { a.sharedRoomMembers(c, p, st.roomProject) })
+					return
+				}
 				for _, b := range a.bots.bots {
 					if !b.Enabled {
 						continue
@@ -826,7 +835,7 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 				}
 			})
 			ui.Row(c).Justify(ui.End).Children(func() {
-				if d6SmButton(c.Key("nr-create"), p, btnPrimary, T("settings.bots.createRoom", "Create Room"), st.busy || strings.TrimSpace(st.roomTitle) == "").Clicked() {
+				if d6SmButton(c.Key("nr-create"), p, btnPrimary, T("settings.bots.createRoom", "Create Room"), st.busy || strings.TrimSpace(st.roomTitle) == "" || st.roomProject != nil && !a.canCreateSharedRoom(st.roomProject)).Clicked() {
 					a.botsCreateRoom(st)
 				}
 			})
@@ -1047,6 +1056,16 @@ func (a *App) botsLeaveGroup(st *botsSettingsState, botID, membershipID string) 
 
 func (a *App) botsCreateRoom(st *botsSettingsState) {
 	if a.client == nil {
+		return
+	}
+	if pick := st.roomProject; pick != nil {
+		a.createSharedRoom(pick, st.roomTitle, func(route string) {
+			if st.roomProject == pick {
+				st.roomProject = nil
+				st.roomTitle = ""
+				a.d6OpenThread(route)
+			}
+		})
 		return
 	}
 	var members []string

@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -31,11 +32,14 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	local, remote := qwPaUUID(), qwPaUUID()
 	v := clusterView{SupportsRooms: true, Project: i.Project, User: i.User, DeviceID: qwPaUUID(), Now: time.Now()}
 	v.Nodes = []clusterNode{{User: i.User, Name: "工作站", DeviceID: v.DeviceID, Seat: local, Roster: "lead"}, {User: x.From, Name: "远端", DeviceID: qwPaUUID(), Seat: remote, Roster: "review"}}
-	g := &projectCluster{view: v, peers: &projectPeers{ctx: t.Context()}}
+	g := &projectCluster{view: v, peers: &projectPeers{ctx: t.Context()}, policy: &clusterPolicy{ctx: t.Context()}}
 	a.collab.clusters = map[string]*projectCluster{i.Project: g}
-	a.collab.native.session = &collab.SessionState{}
+	a.collab.native.connected = true
+	a.collab.native.session = &collab.SessionState{Session: collab.SessionView{UserID: i.User}}
+	settings := &botsSettingsState{}
+	settings.ensureDefaults()
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Gap(8).Children(func() { a.projectRoomSettings(c, theme.Light()) })
+		ui.Column(c).FillWidth().Gap(8).Children(func() { a.botsRoomsCard(c, theme.Light(), settings) })
 	}, 430, 680)
 	click := func(label string) {
 		t.Helper()
@@ -46,10 +50,10 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	click("新建项目房间")
-	click("@lead")
-	click("@review")
-	if !g.chat.selected[clusterRoomBot{local, "lead"}] || !g.chat.selected[clusterRoomBot{remote, "review"}] {
+	click("项目 " + cpShortID(i.Project))
+	click("@lead · 本机 · 工作站")
+	click("@review · 远端 · " + cpShortID(remote))
+	if !a.canCreateSharedRoom(settings.roomProject) || len(settings.roomProject.bots) != 2 {
 		t.Fatal(tt.Texts())
 	}
 	shot := func(name string) {
@@ -67,12 +71,18 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot("picker")
-	g.chat.selected = nil
-	g.chat.current = clusterResult{Seat: local, Room: clusterConversation{ID: qwPaUUID(), Title: "设计讨论", Members: []clusterRoomMember{{local, i.User, "工作站", []string{"lead"}}, {remote, x.From, "远端", []string{"review"}}}, Posts: []clusterPost{{Author: remote, At: v.Now, Text: "@all 看看方案", Replies: []clusterReply{{ID: x.ID, Seat: local, Slug: "lead", Status: "pending"}, {ID: qwPaUUID(), Seat: remote, Slug: "review", Status: "pending"}}}}}}
+	id := qwPaUUID()
+	g.view.Rooms = []clusterRoomSummary{{ID: id, Title: "设计讨论", Revision: 1}}
+	st := g.chatFor(id)
+	st.current = clusterResult{Seat: local, Room: clusterConversation{ID: id, Revision: 1, Title: "设计讨论", Members: []clusterRoomMember{{local, i.User, "工作站", []string{"lead"}}, {remote, x.From, "远端", []string{"review"}}}, Posts: []clusterPost{{ID: qwPaUUID(), Author: remote, At: v.Now, Text: "@all 看看方案", Replies: []clusterReply{{ID: x.ID, Seat: local, Slug: "lead", Status: "pending"}, {ID: qwPaUUID(), Seat: remote, Slug: "review", Status: "pending"}}}}}}
+	a.cv.page = v.roomRoute(id)
+	tt = ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().FillHeight().Children(func() { a.cvPage(c, theme.Light()) })
+	}, 430, 680)
 	click("@review · 远端")
 	click("@all")
-	if g.chat.draft != "@review @all " {
-		t.Fatal(g.chat.draft)
+	if st.draft != "@review @all " {
+		t.Fatal(st.draft)
 	}
 	if _, found := tt.Find("批准 @review 回复"); found {
 		t.Fatal("foreign approval")
@@ -83,12 +93,12 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot("chat")
-	g.chat.current.Room.Members[1].Slugs = []string{"all"}
-	g.chat.draft = ""
+	st.current.Room.Members[1].Slugs = []string{"all"}
+	st.draft = ""
 	tag := "@all:" + cpShortID(remote)
 	click(tag + " · 远端")
-	if g.chat.draft != tag+" " {
-		t.Fatal("single Bot mention expanded to broadcast", g.chat.draft)
+	if st.draft != tag+" " {
+		t.Fatal("single Bot mention expanded to broadcast", st.draft)
 	}
 	if len(clusterChoices([]api.BotProfile{{ID: "bot", Slug: "all", Enabled: true}}, nil)) != 1 {
 		t.Fatal("valid Bot excluded from cluster")
@@ -105,6 +115,137 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	click("添加 林晓 · 远端")
 	if !r.selected[clusterAddress(x.From, v.Nodes[1].DeviceID)] {
 		t.Fatal(tt.Texts())
+	}
+}
+
+func TestCollabClusterRoomSidebar(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	i, _, x := swarmFixture(t)
+	a, tt, pump, created := nrApp(t)
+	seat, other := qwPaUUID(), qwPaUUID()
+	v := clusterView{User: i.User, Project: i.Project, DeviceID: qwPaUUID(), Presence: qwPaUUID(), SupportsRooms: true, Now: time.Now()}
+	v.Nodes = []clusterNode{{User: i.User, DeviceID: v.DeviceID, Seat: seat, Name: "Desk", Roster: "lead"}, {User: x.From, DeviceID: qwPaUUID(), Seat: other, Name: "Peer", Roster: "review"}}
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := json.NewEncoder(w)
+		switch r.URL.Path {
+		case "/auth/providers":
+			out.Encode(collab.AuthProviders{})
+		case "/auth/csrf":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Csrf", Value: "test", Secure: true, HttpOnly: true, Path: "/"})
+			out.Encode(map[string]string{"token": "test"})
+		case "/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Session", Value: "test", Secure: true, HttpOnly: true, Path: "/"})
+			w.WriteHeader(204)
+		case "/api/session":
+			out.Encode(collab.SessionView{UserID: i.User})
+		case "/api/projects/" + i.Project + "/cluster-rooms":
+			var q clusterAction
+			if json.NewDecoder(r.Body).Decode(&q) != nil || q.Presence != v.Presence {
+				t.Error("bad session")
+				w.WriteHeader(400)
+				return
+			}
+			room := clusterConversation{ID: q.Room, Title: "Team", Revision: 1, Members: []clusterRoomMember{{seat, i.User, "Desk", []string{"lead"}}, {other, x.From, "Peer", []string{"review"}}}}
+			switch q.Op {
+			case "create":
+				if len(q.Bots) != 2 || q.Bots[1].Seat != other || q.Text != "Team" {
+					t.Error("bad selection", q.Bots, q.Text)
+				}
+			case "post":
+				room.Revision++
+				room.Posts = []clusterPost{{ID: q.ID, Author: seat, At: v.Now, Text: q.Text}}
+			case "read":
+				room.Title = "Invited"
+				room.Posts = []clusterPost{{ID: x.ID, Author: other, At: v.Now, Text: "From peer"}}
+			default:
+				t.Error(q.Op)
+			}
+			out.Encode(clusterResult{Seat: seat, Project: i.Project, Room: room})
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer panel.Close()
+	session, err := collab.LoginPassword(t.Context(), panel.URL, "", "alice", "pw", collab.ClientOptions{Transport: panel.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Client.Close()
+	g := &projectCluster{view: v, peers: &projectPeers{ctx: t.Context()}, policy: &clusterPolicy{ctx: t.Context()}}
+	a.collab.native.connected = true
+	a.collab.native.session = session
+	a.collab.clusters = map[string]*projectCluster{i.Project: g}
+	a.botsNewRoomOpen("bots", "b-designer")
+	for range 20 {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	nrClickLast(t, tt, "项目 "+cpShortID(i.Project))
+	nrClickLast(t, tt, "@lead · 本机 · Desk")
+	nrClickLast(t, tt, "@review · Peer · "+cpShortID(other))
+	a.bots.newRoom.title = "Team"
+	tt.Frame()
+	if _, ok := a.botsNewRoomBody(); ok {
+		t.Fatal("project selection became a local room")
+	}
+	if err := tt.Click("Create room"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	pump(func() bool { return !a.bots.newRoom.open })
+	if len(g.view.Rooms) != 1 || !tt.HasText("Rooms") || !tt.HasText("Team") || len(created()) != 0 {
+		t.Fatal(tt.Texts())
+	}
+	id := g.view.Rooms[0].ID
+	st := g.chats[id]
+	if a.cvRoute() != v.roomRoute(id) {
+		t.Fatal(a.cvRoute())
+	}
+	st.draft = "hello team"
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("发送"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	pump(func() bool { return !st.busy })
+	if !tt.HasText("hello team") || st.draft != "" {
+		t.Fatal(tt.Texts())
+	}
+	st.draft = "private draft"
+	old := g.view.Rooms
+	g.view.Rooms = nil
+	a.syncClusterChat(g, old, st.created.Add(-time.Second))
+	if len(g.view.Rooms) != 1 {
+		t.Fatal("stale heartbeat removed new room")
+	}
+	invite := qwPaUUID()
+	old = g.view.Rooms
+	g.view.Rooms = append(old, clusterRoomSummary{ID: invite, Title: "Invited", Revision: 1})
+	a.syncClusterChat(g, old, time.Now())
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Invited"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	pump(func() bool { return g.chats[invite] != nil && !g.chats[invite].busy })
+	if !tt.HasText("From peer") || g.chats[invite].draft != "" || len(created()) != 0 {
+		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("Team"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.cvRoute() != v.roomRoute(id) || st.draft != "private draft" {
+		t.Fatal("lost original room draft")
+	}
+	a.collab.native.connected = false
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("hello team") || tt.HasText("Invited") {
+		t.Fatal("room survived logout")
 	}
 }
 

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
 )
@@ -51,10 +53,31 @@ type clusterAction struct {
 	Bots     []clusterRoomBot `json:"bots,omitempty"`
 }
 type clusterChat struct {
-	current              clusterResult
-	selected             map[clusterRoomBot]bool
-	title, draft, notice string
-	busy                 bool
+	current       clusterResult
+	draft, notice string
+	busy          bool
+	created       time.Time
+	list          ui.ListState
+}
+
+func (g *projectCluster) chatFor(id string) *clusterChat {
+	if g.chats == nil {
+		g.chats = make(map[string]*clusterChat)
+	}
+	if g.chats[id] == nil {
+		g.chats[id] = &clusterChat{list: ui.ListState{FollowEnd: true, Estimate: 96}}
+	}
+	return g.chats[id]
+}
+
+const sharedRoomPrefix = "/bot-room/"
+
+func (v clusterView) roomRoute(id string) string {
+	return sharedRoomPrefix + v.Project + "/" + v.selfSeat() + "/" + id
+}
+
+func (a *App) sharedRoomOnline(g *projectCluster) bool {
+	return g != nil && g.online() && g.view.SupportsRooms && a.collab.activeUserID() == g.view.User && g.view.selfSeat() != "" && a.collab.clusters[g.view.Project] == g && swarmEnabled() && !webBuild
 }
 
 func (v clusterView) selfSeat() string {
@@ -65,7 +88,16 @@ func (v clusterView) selfSeat() string {
 	}
 	return ""
 }
-func (a *App) syncClusterChat(g *projectCluster, old []clusterRoomSummary) {
+func (a *App) syncClusterChat(g *projectCluster, old []clusterRoomSummary, requestedAt time.Time) {
+	// A pulse started before creation cannot remove the just-opened sidebar row.
+	for _, prev := range old {
+		if st := g.chats[prev.ID]; st != nil && st.created.After(requestedAt) && !slices.ContainsFunc(g.view.Rooms, func(r clusterRoomSummary) bool { return r.ID == prev.ID }) {
+			g.view.Rooms = append([]clusterRoomSummary{prev}, g.view.Rooms...)
+		}
+	}
+	if !slices.Equal(old, g.view.Rooms) {
+		a.sbTouch()
+	}
 	for _, r := range g.view.Rooms {
 		pending := 0
 		for _, prev := range old {
@@ -75,9 +107,9 @@ func (a *App) syncClusterChat(g *projectCluster, old []clusterRoomSummary) {
 			}
 		}
 		if r.Pending > pending {
-			a.pushToast(toastSuccess, "项目房间 · "+r.Title, "有 Bot 发言待批准，请打开项目概览或协作房间。")
+			a.pushToast(toastSuccess, "项目房间 · "+r.Title, "有 Bot 发言待批准，请在聊天侧栏打开房间。")
 		}
-		if open := g.chat.current.Room; open.ID == r.ID && open.Revision < r.Revision && !g.chat.busy {
+		if st := g.chats[r.ID]; st != nil && a.cvRoute() == g.view.roomRoute(r.ID) && st.current.Room.Revision < r.Revision && !st.busy {
 			a.clusterTalk(g, clusterAction{Op: "read", Room: r.ID})
 		}
 	}
@@ -167,14 +199,89 @@ func (a *App) approveRoomBot(ctx context.Context, c *collab.Client, local *api.C
 	q.Op, q.Text = "publish", text
 	return roomExchange(ctx, c, v, q)
 }
-func (a *App) clusterTalk(g *projectCluster, q clusterAction) {
-	session := a.collab.native.session
-	if session == nil || !g.online() || g.policy == nil || g.chat.busy || g.view.selfSeat() == "" {
+
+type roomSelection struct {
+	group *projectCluster
+	seat  string
+	bots  []clusterRoomBot
+	busy  bool
+	err   string
+}
+
+func (s *roomSelection) names() []string {
+	names := make([]string, len(s.bots))
+	for j, b := range s.bots {
+		names[j] = "@" + b.Slug
+	}
+	return names
+}
+
+func (a *App) canCreateSharedRoom(s *roomSelection) bool {
+	if s.busy || len(s.bots) < botsNewRoomMin || len(s.bots) > 16 || !a.sharedRoomOnline(s.group) || s.group.view.selfSeat() != s.seat {
+		return false
+	}
+	for _, b := range s.bots {
+		if !slices.ContainsFunc(s.group.view.Nodes, func(n clusterNode) bool { return n.Seat == b.Seat && slices.Contains(strings.Fields(n.Roster), b.Slug) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) createSharedRoom(s *roomSelection, title string, open func(string)) {
+	if !a.canCreateSharedRoom(s) {
 		return
 	}
-	g.chat.busy = true
-	g.chat.notice = ""
-	v, policy, prior, local := g.view, g.policy, g.chat.current, a.client
+	g := s.group
+	v, policy, session := g.view, g.policy, a.collab.native.session
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = botsNewRoomAutoTitle(s.names())
+	}
+	q := clusterAction{Op: "create", Room: qwPaUUID(), Text: title, Bots: slices.Clone(s.bots)}
+	s.busy, s.err = true, ""
+	go func() {
+		ctx, cancel := context.WithTimeout(policy.ctx, 12*time.Second)
+		defer cancel()
+		out, err := roomExchange(ctx, session.Client, v, q)
+		a.update(func() {
+			s.busy = false
+			if session != a.collab.native.session || policy != g.policy || !a.sharedRoomOnline(g) {
+				return
+			}
+			if err != nil {
+				s.err = "未确认建房成功。请先检查房间列表和成员在线状态。"
+				return
+			}
+			st := g.chatFor(q.Room)
+			st.created = time.Now()
+			if st.current.Room.Revision <= out.Room.Revision {
+				st.current = out
+			}
+			if !slices.ContainsFunc(g.view.Rooms, func(r clusterRoomSummary) bool { return r.ID == q.Room }) {
+				g.view.Rooms = append([]clusterRoomSummary{{ID: q.Room, Title: out.Room.Title, Revision: out.Room.Revision}}, g.view.Rooms...)
+			}
+			a.sbTouch()
+			if !a.sbBotsOpen("rooms") {
+				a.sbBotsSetOpen("rooms", true)
+			}
+			open(v.roomRoute(q.Room))
+		})
+	}()
+}
+
+func (a *App) clusterTalk(g *projectCluster, q clusterAction) {
+	session := a.collab.native.session
+	if !a.sharedRoomOnline(g) || g.policy == nil {
+		return
+	}
+	st := g.chatFor(q.Room)
+	if st.busy {
+		return
+	}
+	st.busy = true
+	st.notice = ""
+	v, policy, prior, local := g.view, g.policy, st.current, a.client
 	go func() {
 		ctx, cancel := context.WithTimeout(policy.ctx, 45*time.Second)
 		defer cancel()
@@ -186,11 +293,13 @@ func (a *App) clusterTalk(g *projectCluster, q clusterAction) {
 			out, err = roomExchange(ctx, session.Client, v, q)
 		}
 		a.update(func() {
-			if a.collab.native.session != session || g.policy != policy || !g.online() {
+			if a.collab.native.session != session || g.policy != policy || g.chats[q.Room] != st {
 				return
 			}
-			st := &g.chat
 			st.busy = false
+			if !a.sharedRoomOnline(g) {
+				return
+			}
 			if err != nil {
 				st.notice = "未确认操作成功。请刷新房间，检查在线状态、点名、模型策略和额度。"
 				if out.Room.ID != "" {
@@ -198,14 +307,14 @@ func (a *App) clusterTalk(g *projectCluster, q clusterAction) {
 				}
 				return
 			}
-			if st.current.Room.ID != out.Room.ID || q.Op == "post" && q.Text == st.draft {
+			if out.Room.Revision < st.current.Room.Revision {
+				return
+			}
+			if q.Op == "post" && q.Text == st.draft {
 				st.draft = ""
+				st.list.ScrollToEnd()
 			}
 			st.current = out
-			if q.Op == "create" {
-				st.selected = nil
-				st.title = ""
-			}
 		})
 	}()
 }

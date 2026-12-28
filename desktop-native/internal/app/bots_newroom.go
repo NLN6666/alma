@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ type botsNewRoom struct {
 
 	title   string
 	members []string // bot ids, in the order picked
+	project *roomSelection
 
 	// refocus: a bot was picked; the name field takes the keys back, so
 	// Enter creates the room rather than pressing the row clicked last.
@@ -41,7 +43,7 @@ const botsNewRoomMin = 1
 // botsNewRoomOpen opens the popover under header anchor ("bots" or
 // "rooms"), a fresh form, with bot preselect picked if it is one.
 func (a *App) botsNewRoomOpen(anchor, preselect string) {
-	if anchor == "rooms" && len(a.bots.rooms) == 0 {
+	if anchor == "rooms" && !a.hasBotRooms() {
 		anchor = "bots"
 	}
 	nr := &a.bots.newRoom
@@ -124,6 +126,9 @@ func (a *App) botsNewRoomPlaceholder() string {
 
 // botsNewRoomNames is the picked bots' names, in the order picked.
 func (a *App) botsNewRoomNames() []string {
+	if pick := a.bots.newRoom.project; pick != nil {
+		return pick.names()
+	}
 	var names []string
 	for _, b := range a.botsNewRoomPicked() {
 		names = append(names, b.Name)
@@ -135,6 +140,9 @@ func (a *App) botsNewRoomNames() []string {
 // it can be created: one bot at least.
 func (a *App) botsNewRoomBody() (map[string]any, bool) {
 	nr := &a.bots.newRoom
+	if nr.project != nil {
+		return nil, false
+	}
 	picked := a.botsNewRoomPicked()
 	if len(picked) < botsNewRoomMin {
 		return nil, false
@@ -160,6 +168,15 @@ func (a *App) botsNewRoomCreate() {
 	nr := &a.bots.newRoom
 	client := a.client
 	if client == nil || nr.busy {
+		return
+	}
+	if pick := nr.project; pick != nil {
+		a.createSharedRoom(pick, nr.title, func(route string) {
+			if nr.project == pick && nr.open {
+				a.botsNewRoomClose()
+				a.navigate(route)
+			}
+		})
 		return
 	}
 	body, ok := a.botsNewRoomBody()
@@ -237,6 +254,9 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 	}
 	T := i18n.T
 	_, valid := a.botsNewRoomBody()
+	if nr.project != nil {
+		valid = a.canCreateSharedRoom(nr.project)
+	}
 	placeholder := a.botsNewRoomPlaceholder()
 	submit := func() {
 		if valid {
@@ -259,9 +279,10 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 					nr.refocus = false
 				}
 
+				a.roomScope(c, p, &nr.project, nr.busy)
 				a.botsNewRoomList(c, p)
 
-				if nr.err != "" {
+				if nr.err != "" && nr.project == nil {
 					ui.Text(c, nr.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(3)
 				}
 
@@ -290,44 +311,47 @@ func (a *App) botsNewRoomPopover(c *ui.Context, p *theme.Palette, header ui.Elem
 // botsNewRoomList is every enabled bot, a check on the picked ones.
 func (a *App) botsNewRoomList(c *ui.Context, p *theme.Palette) {
 	nr := &a.bots.newRoom
-	picked := map[string]bool{}
-	for _, id := range nr.members {
-		picked[id] = true
-	}
 	ui.Scroll(c.Key("nr-bots")).FillWidth().MaxHeight(196).Children(func() {
 		ui.Column(c).FillWidth().Gap(1).Children(func() {
+			if nr.project != nil {
+				a.sharedRoomMembers(c, p, nr.project)
+				return
+			}
 			for i := range a.bots.bots {
 				b := &a.bots.bots[i]
 				if !b.Enabled {
 					continue
 				}
 				id := b.ID
-				on := picked[id]
-				row := ui.ButtonBase(c.Key("nr-bot-"+id)).FillWidth().Height(28).Padding(0, 6).Gap(7).AlignItems(ui.Center).Radius(radiusMd).Label(b.Name)
-				row.Role(ui.RoleCheckBox).Checked(on)
-				if row.Hovered() {
-					row.Background(sbHoverFill(p))
-				}
-				row.Transition(colorFade(hoverDuration))
-				row.Children(func() {
-					botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 18, false)
-					ui.Text(c, b.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
-					box := ui.Box(c.Key("ck")).Size(14, 14).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center)
-					if on {
-						box.Background(p.Primary)
-					} else {
-						box.Border(1, p.Input)
-					}
-					box.Children(func() {
-						if on {
-							ui.Icon(c, luCheck).Size(10, 10).TextColor(p.PrimaryForeground)
-						}
-					})
-				})
-				if row.Clicked() {
+				if roomMemberRow(c, p, id, b.Name, b.Slug, b.Avatar, b.Color, slices.Contains(nr.members, id)) {
 					a.botsNewRoomToggle(id)
 				}
 			}
 		})
 	})
+}
+
+func roomMemberRow(c *ui.Context, p *theme.Palette, id, name, slug string, avatar *string, color string, on bool) bool {
+	row := ui.ButtonBase(c.Key("nr-bot-"+id)).FillWidth().Height(28).Padding(0, 6).Gap(7).AlignItems(ui.Center).Radius(radiusMd).Label(name)
+	row.Role(ui.RoleCheckBox).Checked(on)
+	if row.Hovered() {
+		row.Background(sbHoverFill(p))
+	}
+	row.Transition(colorFade(hoverDuration))
+	row.Children(func() {
+		botAvatar(c.Key("av"), p, avatar, color, slug, 18, false)
+		ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+		box := ui.Box(c.Key("ck")).Size(14, 14).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center)
+		if on {
+			box.Background(p.Primary)
+		} else {
+			box.Border(1, p.Input)
+		}
+		box.Children(func() {
+			if on {
+				ui.Icon(c, luCheck).Size(10, 10).TextColor(p.PrimaryForeground)
+			}
+		})
+	})
+	return row.Clicked()
 }
