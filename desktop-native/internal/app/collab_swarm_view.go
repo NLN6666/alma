@@ -57,6 +57,12 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			text("服务器时间 " + v.Now.Local().Format(time.DateTime) + " · 离开此页停止续约。讨论仅使用下方摘录，对能查看任务的成员公开。")
 			policy, digest := r.policy, r.digest
+			if r.peers != nil {
+				text(r.peers.status())
+			}
+			if r.approval == nil {
+				r.boardView(text, btn, func() { a.loadSwarmBoard(f) })
+			}
 			if v.bound() {
 				if btn("leave", "本机下线") {
 					send(swarmRequest{Op: "leave"})
@@ -96,7 +102,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				text("发起成员链：" + strings.Join(x.Chain, " → ") + " · 代理：" + x.Agent + "（全零表示本人）")
 				text("仅发送以下摘录和用途，不附带文件、历史或工具权限：\n" + x.Text)
 				text(fmt.Sprintf("%s → %s · 截止 %s · 最多输出 %d token。按服务商计费，答复自动发布到本任务。", policy.Model, policy.Endpoint, x.Until.Local().Format(time.DateTime), x.Limit))
-				if btn("once", "仅允许本次并发布建议") {
+				if (ap.bots == nil || ap.bots.choose(x, text, btn)) && btn("once", "仅允许本次并发布建议") {
 					r.approval = nil
 					a.swarmSend(f, nil, ap)
 				}
@@ -134,7 +140,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					targets = append(targets, m.User)
 				}
 			}
-			artGInput(c.Key("excerpt"), p, &r.excerpt, "只粘贴允许分享的文字，最多 1200 字符", 36).Label("个人意见或资料摘录").FillWidth()
+			artGInput(c.Key("excerpt"), p, &r.excerpt, "可用 @名字 @名字 或 @all 点名，空格分隔，最多 1200 字符", 36).Label("个人意见或资料摘录").FillWidth()
 			ui.Row(c).Wrap().FillWidth().Gap(6).Children(func() {
 				for _, purpose := range []string{"discuss", "challenge", "evidence", "draft"} {
 					label := swarmLabels[purpose]
@@ -188,7 +194,14 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					}
 					if mine && x.Status == "pending" {
 						if v.bound() && digest != "" && digest == r.bindingDigest && policy.permitted(v.LocalOnly) && policy.decision(i, x, swarmAway(a), v.Now) == "ask" && btn(x.ID+"review", "检查请求和费用") {
-							r.approval = &swarmApproval{x, digest, v.Lease, false}
+							if policy.usesBots() && r.board == nil {
+								a.loadSwarmBoard(f)
+								return
+							}
+							r.approval = &swarmApproval{item: x, digest: digest, lease: v.Lease}
+							if policy.usesBots() {
+								r.approval.bots = &projectVotes{client: a.client, board: *r.board, selected: map[string]bool{}}
+							}
 						}
 						action("reject", "拒绝")
 					}

@@ -731,3 +731,7 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 09:41 · P10-WS（主代理）：在 dev 整合已关联对话的任务上下文、公开项目代办、来源标记和 AI 与数据安全权限；保留分身与发送取消机制。
 
 2026-12-28 09:42 · P10-WS：dev 整合及定向回归完成，配套 CollabPanel main 为 aa1a26f780。未部署。
+
+2026-12-28 09:48 · P11-ROOM（主代理，进行中）：项目绑定个人 Bot 和 Room、多人点名和目标看板；跨账号设备经自建 Relay 互发邀请及回执，项目权限和预算仍在原边界复核。仅本机隔离验证，不部署。
+
+2026-12-28 09:59 · P11-ROOM：dev 本地实现与定向验收完成。Windows MyGo 和 API 共 16 项顶层测试通过，WASM 应用包编译通过。跨账号设备以本机 TLS/WebSocket 协议夹具验证，未部署，未验证真实 Alma-relay、物理双机、真实模型和线上交付。配置与关闭方法见 ARC.md P11。

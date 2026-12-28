@@ -101,6 +101,7 @@ type swarmApproval struct {
 	item          swarmItem
 	digest, lease string
 	automatic     bool
+	bots          *projectVotes
 }
 
 func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, call swarmCall, away func() bool) (swarmSnapshot, error) {
@@ -114,11 +115,15 @@ func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, ca
 		return p, nil
 	}
 	var v swarmSnapshot
-	if _, err := check(time.Now()); err != nil {
+	initial, err := check(time.Now())
+	if err != nil {
 		return v, err
 	}
+	if initial.usesBots() != (a.bots != nil) || a.bots != nil && !a.bots.valid(ctx, initial, i, x) {
+		return v, errSwarm
+	}
 	q := swarmRequest{Op: "claim", ID: x.ID, Revision: x.Revision, Lease: a.lease, Away: away()}
-	v, err := call(ctx, q)
+	v, err = call(ctx, q)
 	if err != nil {
 		return v, err
 	}
@@ -139,15 +144,25 @@ func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, ca
 	}
 	// Recheck both authorities after the durable reservation and again before publishing.
 	q.Op = "sync"
-	q.Away = away()
-	v, err = call(ctx, q)
-	if err != nil {
-		return v, err
+	recheck := func() error {
+		q.Away = away()
+		v, err = call(ctx, q)
+		if err != nil {
+			return err
+		}
+		if _, err := check(v.Now); err != nil || !matches() || !p.permitted(v.LocalOnly) ||
+			a.bots != nil && !a.bots.valid(ctx, p, i, x) {
+			return errSwarm
+		}
+		return nil
 	}
-	if _, err = check(v.Now); err != nil || !matches() || !p.permitted(v.LocalOnly) {
-		return v, errSwarm
+	var text string
+	var used int
+	if a.bots != nil {
+		text, used, err = a.bots.discuss(ctx, p, x, recheck)
+	} else if err = recheck(); err == nil {
+		text, used, err = swarmInfer(ctx, p, x)
 	}
-	text, used, err := swarmInfer(ctx, p, x)
 	if err != nil {
 		return v, err
 	}
@@ -167,6 +182,8 @@ func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, ca
 }
 
 type swarmRoom struct {
+	board                             *projectBoard
+	peers                             *projectPeers
 	view                              swarmSnapshot
 	policy                            swarmPolicy
 	digest, bindingDigest             string
@@ -227,6 +244,8 @@ func (p *swarmPulse) run(v swarmSnapshot, interval time.Duration, call swarmCall
 }
 
 func (r *swarmRoom) stop() {
+	r.stopPeers()
+	r.board = nil
 	if r.pulse != nil {
 		r.pulse.cancel()
 		r.pulse = nil
@@ -260,7 +279,11 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 	}
 	panel, i := a.collab.panel, f.target
 	p, d, e := swarmSettings(panel, i)
-	p.Key = ""
+	a.observePeers(f, p, d, v)
+	p.Key, p.Relay = "", nil
+	if r.digest != d || !v.bound() {
+		r.board = nil
+	}
 	r.policy, r.digest = p, d
 	interval := time.Duration(v.Interval) * time.Second
 	if !v.bound() {
@@ -311,7 +334,7 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 	if r.approval == nil && e == nil && d == r.bindingDigest && p.permitted(v.LocalOnly) {
 		for _, x := range v.Items {
 			if p.decision(i, x, away(), v.Now) == "auto" {
-				a.swarmSend(f, nil, &swarmApproval{x, d, v.Lease, true})
+				a.swarmSend(f, nil, &swarmApproval{item: x, digest: d, lease: v.Lease, automatic: true})
 				return
 			}
 		}
@@ -337,7 +360,11 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 			base = r.pulse.ctx
 		}
 	}
-	ctx, cancel := context.WithTimeout(base, 40*time.Second)
+	timeout := 40 * time.Second
+	if approval != nil && approval.bots != nil {
+		timeout = min(time.Until(approval.item.Until), 10*time.Second+30*time.Second*time.Duration(len(approval.bots.speakers(approval.item))))
+	}
+	ctx, cancel := context.WithTimeout(base, timeout)
 	r.serial++
 	serial := r.serial
 	if approval != nil {
@@ -350,6 +377,10 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 	if len(commands) == 1 && commands[0].Op == "bind" {
 		r.bindingDigest = r.digest
 	}
+	if len(commands) == 1 && (commands[0].Op == "leave" || commands[0].Op == "hide" || commands[0].Op == "disable") {
+		r.stopPeers()
+	}
+	peers := r.peers
 	call := swarmPanel(panel, i)
 	away := func() bool { return swarmAway(a) }
 	go func() {
@@ -369,7 +400,13 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 				if err != nil {
 					break
 				}
+				if peers != nil && (q.Op == "invite" || q.Op == "reassign" || q.Op == "delegate" || q.Op == "reject") {
+					peers.send(v.find(q.ID))
+				}
 			}
+		}
+		if peers != nil && approval != nil && err == nil {
+			peers.send(v.find(last))
 		}
 		a.update(func() {
 			if f.swarm != r || !a.linkActive(f) || serial != r.serial {

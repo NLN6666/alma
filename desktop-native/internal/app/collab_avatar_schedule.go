@@ -134,7 +134,7 @@ func (a *App) scheduleAvatar(job *avatarSchedule, delay time.Duration) {
 
 func (a *App) newAvatarRunner(ctx context.Context, device string) *avatarRunner {
 	client := a.client
-	return &avatarRunner{StoreDir: avatarStoreDir(), DeviceID: device, RemoteName: "origin", MCPFile: os.Getenv("ALMA_AVATAR_MCP_FILE"),
+	return &avatarRunner{botClient: client, StoreDir: avatarStoreDir(), DeviceID: device, RemoteName: "origin", MCPFile: os.Getenv("ALMA_AVATAR_MCP_FILE"),
 		TrustChecker: func(root string) bool { return root != "" && checkWorkTrust(ctx, client, root) == nil },
 		ProviderLookup: func(c context.Context, id string) (api.ProvConfig, bool) {
 			ps, err := client.ProvList(c)

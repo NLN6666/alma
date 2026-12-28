@@ -57,6 +57,7 @@ type avatarRunSummary struct {
 }
 
 type avatarRunner struct {
+	botClient      *api.Client
 	StoreDir       string
 	DeviceID       string
 	MCPFile        string

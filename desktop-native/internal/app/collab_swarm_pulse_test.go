@@ -83,7 +83,7 @@ func TestCollabSwarmSlowTurns(t *testing.T) {
 			}
 			return v, nil
 		}
-		_, err := (swarmApproval{x, d, lease, false}).run(pulse.ctx, p.Panel, i, call, away)
+		_, err := (swarmApproval{item: x, digest: d, lease: lease}).run(pulse.ctx, p.Panel, i, call, away)
 		if (err == nil) != (turn < 3) {
 			t.Fatalf("turn %d: %v", turn, err)
 		}

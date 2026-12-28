@@ -39,6 +39,7 @@ var (
 // avatarGrant stores local project-avatar configuration and pre-authorizations.
 // No API keys or MCP tokens are ever written to this file.
 type avatarGrant struct {
+	Executor               *projectExecutor `json:"projectBot,omitempty"`
 	Automatic              bool            `json:"automatic,omitempty"`
 	GrantID                string          `json:"grantId"`
 	GrantVersion           int64           `json:"grantVersion"`

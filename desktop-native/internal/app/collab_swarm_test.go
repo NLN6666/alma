@@ -61,7 +61,7 @@ func TestCollabSwarmCounter(t *testing.T) {
 	p.Rules[1].Mode = "deny"
 	lease := qwPaUUID()
 	d := swarmSave(t, p)
-	ap := swarmApproval{x, d, lease, true}
+	ap := swarmApproval{item: x, digest: d, lease: lease, automatic: true}
 	ctx := context.Background()
 	run := func(ap swarmApproval, away bool, mutate func(*swarmItem), revoke bool) error {
 		call := func(_ context.Context, q swarmRequest) (swarmSnapshot, error) {

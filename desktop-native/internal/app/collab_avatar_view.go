@@ -107,6 +107,22 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 		var nextPolicy *deliveryPolicyEnvelope
 		nextGrant := g
 		var err error
+		if op == "bot" {
+			executor, e := resolveProjectExecutor(ctx, client, panel, target)
+			a.update(func() {
+				if !a.linkActive(f) || f.avatar != d {
+					return
+				}
+				f.busy = false
+				if e != nil || a.client != client {
+					d.notice = "未找到可执行的项目 Bot。请核对项目配置、房间状态、目标负责人及前置任务。"
+					return
+				}
+				d.grant.Executor = &executor
+				d.notice = "已选择本机 Bot。预览并同步授权后生效。"
+			})
+			return
+		}
 		if op == "providers" {
 			ps, e := client.ProvList(ctx)
 			err = e
@@ -170,6 +186,9 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 					outNotice = "已读取服务端节点策略。"
 				}
 			case "bind":
+				if err = g.checkProjectBot(ctx, client, target); err != nil {
+					break
+				}
 				nextGrant, err = syncBindAvatarGrant(ctx, call, path, g, target, policy)
 				if err == nil {
 					outNotice = "已保存并同步授权引用 v" + fmt.Sprint(nextGrant.GrantVersion) + "。"
@@ -358,6 +377,16 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			text("工作区根目录：" + g.WorkspaceRootPath + "（" + trustState + "）")
 			input("avatar-agent-id", "分身名称标识", &g.AgentID)
+			if g.Executor != nil {
+				ui.Text(c, "执行 Bot @"+g.Executor.Bot.Slug+" · "+g.Executor.Bot.Brief).FontSize(13).TextColor(p.Foreground).Wrap().FillWidth()
+				if button("avatar-unbind-bot", "改用独立分身（重新授权后生效）") {
+					g.Executor = nil
+				}
+			}
+			if swarmEnabled() && button("avatar-bind-bot", "选择项目 Bot 或当前目标负责人") {
+				a.avatarRunRemote(f, "bot")
+				return
+			}
 			input("avatar-dispatchers", "允许的派发人 UUID（每行一个，留空表示项目授权派发人）", &d.dispatchText)
 			input("avatar-writable", "可写相对路径（每行一条，禁止 .. 与 .git）", &d.writableText)
 			input("avatar-test-cmd", "测试命令", &g.TestCommand)
@@ -469,7 +498,12 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				}
 				g.AllowedDispatchers = dispatchers
 				g.Automatic = true
+				executor := "独立分身"
+				if g.Executor != nil {
+					executor = "@" + g.Executor.Bot.Slug + " · " + g.Executor.Bot.Brief
+				}
 				summary, _ := json.MarshalIndent(map[string]any{
+					"本机执行角色（使用本次授权的模型与额度）": executor,
 					"自动执行":                 "保存后在当前项目内自动推进；离开项目暂停，重连后重新核对。",
 					"任务范围":                 f.target.Task,
 					"模型可见资料":               g.ReadableRefs,
