@@ -9,10 +9,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +24,177 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func TestCollabClusterRoomsNative(t *testing.T) {
+	i, _, x := swarmFixture(t)
+	a, _ := liveApp()
+	local, remote := qwPaUUID(), qwPaUUID()
+	v := clusterView{SupportsRooms: true, Project: i.Project, User: i.User, DeviceID: qwPaUUID(), Now: time.Now()}
+	v.Nodes = []clusterNode{{User: i.User, Name: "工作站", DeviceID: v.DeviceID, Seat: local, Roster: "lead"}, {User: x.From, Name: "远端", DeviceID: qwPaUUID(), Seat: remote, Roster: "review"}}
+	g := &projectCluster{view: v, peers: &projectPeers{ctx: t.Context()}}
+	a.collab.clusters = map[string]*projectCluster{i.Project: g}
+	a.collab.native.session = &collab.SessionState{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Gap(8).Children(func() { a.projectRoomSettings(c, theme.Light()) })
+	}, 430, 680)
+	click := func(label string) {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	click("新建项目房间")
+	click("@lead")
+	click("@review")
+	if !g.chat.selected[clusterRoomBot{local, "lead"}] || !g.chat.selected[clusterRoomBot{remote, "review"}] {
+		t.Fatal(tt.Texts())
+	}
+	shot := func(name string) {
+		if dir := os.Getenv("ALMA_BOT_SHOTS"); dir != "" {
+			file, err := os.Create(filepath.Join(dir, name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if err = png.Encode(file, tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	shot("picker")
+	g.chat.selected = nil
+	g.chat.current = clusterResult{Seat: local, Room: clusterConversation{ID: qwPaUUID(), Title: "设计讨论", Members: []clusterRoomMember{{local, i.User, "工作站", []string{"lead"}}, {remote, x.From, "远端", []string{"review"}}}, Posts: []clusterPost{{Author: remote, At: v.Now, Text: "@all 看看方案", Replies: []clusterReply{{ID: x.ID, Seat: local, Slug: "lead", Status: "pending"}, {ID: qwPaUUID(), Seat: remote, Slug: "review", Status: "pending"}}}}}}
+	click("@review · 远端")
+	click("@all")
+	if g.chat.draft != "@review @all " {
+		t.Fatal(g.chat.draft)
+	}
+	if _, found := tt.Find("批准 @review 回复"); found {
+		t.Fatal("foreign approval")
+	}
+	if _, found := tt.Find("批准 @lead 回复"); !found {
+		t.Fatal(tt.Texts())
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	shot("chat")
+	g.chat.current.Room.Members[1].Slugs = []string{"all"}
+	g.chat.draft = ""
+	tag := "@all:" + cpShortID(remote)
+	click(tag + " · 远端")
+	if g.chat.draft != tag+" " {
+		t.Fatal("single Bot mention expanded to broadcast", g.chat.draft)
+	}
+	if len(clusterChoices([]api.BotProfile{{ID: "bot", Slug: "all", Enabled: true}}, nil)) != 1 {
+		t.Fatal("valid Bot excluded from cluster")
+	}
+	r := &swarmRoom{selected: map[string]bool{}, purpose: "discuss", view: swarmSnapshot{User: i.User, DeviceID: v.DeviceID, Now: v.Now, Cards: []swarmCard{{User: x.From, DeviceID: v.Nodes[1].DeviceID, Name: "林晓", Avatar: "远端", Status: "ask", Person: "online", Device: "online"}, {User: qwPaUUID(), Name: "普通成员", Person: "online"}}}}
+	f := &linkFlow{target: i, swarm: r}
+	tt = ui.NewTester(func(c *ui.Context) { a.swarmView(c, theme.Light(), f) }, 1100, 880)
+	tt.Frame()
+	tt.Frame()
+	shot("devices")
+	if _, found := tt.Find("普通成员"); found {
+		t.Fatal("ordinary people should remain search-only")
+	}
+	click("添加 林晓 · 远端")
+	if !r.selected[clusterAddress(x.From, v.Nodes[1].DeviceID)] {
+		t.Fatal(tt.Texts())
+	}
+}
+
+func TestCollabClusterRoomApproval(t *testing.T) {
+	i, p, x := swarmFixture(t)
+	p.Mode, p.BotID, p.AllowAway = "ask", "b1", true
+	p.BotRoles = map[string]string{"b1": "Review design"}
+	seat, author := qwPaUUID(), qwPaUUID()
+	v := clusterView{Project: i.Project, User: i.User, DeviceID: qwPaUUID(), Presence: qwPaUUID()}
+	v.Nodes = []clusterNode{{Seat: seat, DeviceID: v.DeviceID, User: v.User}}
+	room := qwPaUUID()
+	result := func(status, text string) clusterResult {
+		return clusterResult{Project: i.Project, Seat: seat, LocalOnly: true, Room: clusterConversation{ID: room, Members: []clusterRoomMember{{Seat: author, User: x.From}}, Posts: []clusterPost{{Text: "PRIVATE history"}, {ID: x.Root, Author: author, Text: "@review check", Replies: []clusterReply{{ID: x.ID, Seat: seat, Slug: "review", Status: status, Text: text}}}}}}
+	}
+	var runs atomic.Int32
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/bots":
+			io.WriteString(w, `{"bots":[{"id":"b1","slug":"review","enabled":true,"soul":"PRIVATE"}]}`)
+		case "/infer":
+			raw, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(raw), "@review check") || strings.Contains(string(raw), "PRIVATE") {
+				t.Error("wrong inference scope")
+			}
+			runs.Add(1)
+			io.WriteString(w, `{"choices":[{"message":{"content":"approved"}}],"usage":{"completion_tokens":3}}`)
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer local.Close()
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := json.NewEncoder(w)
+		switch r.URL.Path {
+		case "/auth/providers":
+			out.Encode(collab.AuthProviders{})
+		case "/auth/csrf":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Csrf", Value: "test", Path: "/", Secure: true, HttpOnly: true})
+			out.Encode(map[string]string{"token": "test"})
+		case "/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Session", Value: "test", Path: "/", Secure: true, HttpOnly: true})
+			w.WriteHeader(204)
+		case "/api/session":
+			out.Encode(collab.SessionView{UserID: i.User})
+		case "/api/projects/" + i.Project + "/cluster-rooms":
+			var q clusterAction
+			if json.NewDecoder(r.Body).Decode(&q) != nil || q.Presence != v.Presence || q.DeviceID != v.DeviceID || q.Room != room {
+				t.Error("missing room binding")
+				w.WriteHeader(400)
+				return
+			}
+			switch q.Op {
+			case "claim", "read":
+				out.Encode(result("running", ""))
+			case "publish":
+				out.Encode(result("done", q.Text))
+			default:
+				t.Error(q.Op)
+				w.WriteHeader(400)
+			}
+		default:
+			t.Error(r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer panel.Close()
+	st, err := collab.LoginPassword(t.Context(), panel.URL, "", "alice", "pw", collab.ClientOptions{Transport: panel.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Client.Close()
+	a, _ := liveApp()
+	p.Panel = st.Base
+	q := clusterAction{Op: "claim", Room: room, ID: x.ID}
+	approve := func() (clusterResult, error) {
+		return a.approveRoomBot(t.Context(), st.Client, api.NewClient(local.URL), v, p, result("pending", ""), q)
+	}
+	p.Endpoint = "https://invalid.example/infer"
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "")
+	if _, err = approve(); err == nil {
+		t.Fatal("project local-only policy bypassed")
+	}
+	p.Endpoint = local.URL + "/infer"
+	got, err := approve()
+	if err != nil || runs.Load() != 1 || got.Room.Posts[1].Replies[0].Text != "approved" {
+		t.Fatal(err, runs.Load())
+	}
+}
 
 func TestCollabClusterPairing(t *testing.T) {
 	i, p, x := swarmFixture(t)

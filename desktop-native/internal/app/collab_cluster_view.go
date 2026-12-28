@@ -72,7 +72,7 @@ func (a *App) restoreClusters(rows []collab.ProjectSummary) {
 					g.notice = "本机设置不可用，请重新选择 Bot 和模型。"
 					return
 				}
-				a.startCluster(g, p, false)
+				a.startCluster(g, p, p.RoomProfile == "")
 			})
 		}()
 	}
@@ -81,7 +81,7 @@ func clusterChoices(bots []api.BotProfile, rooms []api.BotRoom) []clusterChoice 
 	var out []clusterChoice
 	names := map[string]string{}
 	for _, b := range bots {
-		if !b.Enabled || b.DailyBudgetUsd != nil || b.Slug == "" || b.Slug == "all" {
+		if !b.Enabled || b.DailyBudgetUsd != nil || b.Slug == "" {
 			continue
 		}
 		names[b.ID] = b.Slug
@@ -208,7 +208,8 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 				}
 				ui.Text(c, fmt.Sprintf("%s · %s · %d 个 Bot", n.Name, owner, n.Bots)).Wrap().FillWidth().TextColor(cp.ink)
 			}
-			hint("在任务的「成员与分身」里邀请设备。加入集群不会授权执行任务。")
+			a.clusterRoomsView(c.Key("project-rooms"), p, g)
+			hint("任务邀请仍在「成员与分身」里处理。加入集群不会授权执行任务。")
 			if g.task != "" && btn("open-event", "查看最近通知的任务", false) {
 				a.collabOpenNativeTaskSubflow(project, g.task, "swarm", workQuote{})
 			}
@@ -230,7 +231,7 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 			}
 			return
 		}
-		hint("选择一个 Bot 或房间。只使用项目角色，不共享私聊、私人指令和工具。")
+		hint("选择一个 Bot 或房间。项目成员可见设备名称和所选 Bot 的 @名字，不共享私聊、私人指令和工具。")
 		ui.Row(c).Wrap().FillWidth().Gap(8).Children(func() {
 			for j, entry := range f.choices {
 				label := entry.title

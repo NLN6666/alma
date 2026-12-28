@@ -34,6 +34,7 @@ type swarmRule struct {
 	Until                              time.Time
 }
 type swarmPolicy struct {
+	RoomProfile                                              string `json:",omitempty"`
 	RoomID, BotID                                            string
 	BotRoles                                                 map[string]string
 	GoalTasks                                                map[string]string

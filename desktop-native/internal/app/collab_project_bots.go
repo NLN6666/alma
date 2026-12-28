@@ -125,7 +125,7 @@ func projectRoster(ctx context.Context, c *api.Client, p swarmPolicy, i linkIden
 		if brief == "" {
 			continue
 		}
-		if len(brief) > 1024 || b.Slug == "" || len(b.Slug) > 64 || strings.ContainsAny(b.Slug, "@ \r\n\t") || b.Slug == "all" || seen[b.Slug] || m.Role != "member" && m.Role != "reviewer" && m.Role != "lead" {
+		if len(brief) > 1024 || b.Slug == "" || len(b.Slug) > 64 || strings.ContainsAny(b.Slug, "@ \r\n\t") || seen[b.Slug] || m.Role != "member" && m.Role != "reviewer" && m.Role != "lead" {
 			return nil, errSwarm
 		}
 		seen[b.Slug] = true

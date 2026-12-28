@@ -143,12 +143,21 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Start).Gap(14).Children(func() {
 					ui.Column(c).Basis(304).Grow(1).MinWidth(0).Children(func() {
 						cpCard(c, cp, "swarm-members", 16, func() {
-							avatarHeading(c, cp, fmt.Sprintf("任务成员 · %d", len(v.Cards)))
+							avatarHeading(c, cp, fmt.Sprintf("成员与设备 · %d", len(v.Cards)))
 							query := cpSearchPeople(c, cp, "invite-filter", "搜索邀请成员")
 							q := cpQuery(*query)
 							matches := 0
 							for _, m := range v.Cards {
 								id := clusterAddress(m.User, m.DeviceID)
+								roster := ""
+								if group := a.collab.clusters[i.Project]; group != nil && group.online() {
+									for _, node := range group.view.Nodes {
+										if node.User == m.User && node.DeviceID == m.DeviceID {
+											roster = node.Roster
+											break
+										}
+									}
+								}
 								label := m.Name
 								if id != m.User {
 									label += " · " + m.Avatar
@@ -158,7 +167,11 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 									names[m.User] = m.Name
 								}
 								if id != self && !r.selected[id] {
-									if matches >= 8 || !cpNameMatch(m.Name, q) && !cpNameMatch(m.Avatar, q) {
+									if q == "" {
+										if id == m.User {
+											continue
+										}
+									} else if matches >= 8 || !cpNameMatch(m.Name, q) && !cpNameMatch(m.Avatar, q) && !cpNameMatch(roster, strings.TrimPrefix(q, "@")) {
 										continue
 									}
 									matches++
@@ -196,6 +209,9 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 								})
 								if m.Avatar != "" {
 									label := m.Avatar + "：" + swarmLabels[m.Status] + " · 设备" + swarmLabels[m.Device]
+									if roster != "" {
+										label += " · @" + strings.ReplaceAll(roster, " ", " @")
+									}
 									if !m.Until.IsZero() {
 										label += " 至 " + m.Until.Local().Format(time.TimeOnly)
 									}
@@ -203,7 +219,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 								}
 							}
 							cpDivider(c, cp)
-							hint("搜索并添加成员。对方分身不可用时，只会收到留言。")
+							hint("添加在线设备，或搜索其他成员。只有能查看此任务的成员可以参与。")
 						})
 					})
 					ui.Column(c).Basis(460).Grow(2).MinWidth(0).Children(func() {

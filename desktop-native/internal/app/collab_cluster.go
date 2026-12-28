@@ -16,16 +16,21 @@ import (
 )
 
 type clusterNode struct {
+	Seat, Roster                    string
 	User, DeviceID, Name, PublicKey string
 	Bots                            int
 }
 type clusterView struct {
+	SupportsRooms                                   bool
+	Rooms                                           []clusterRoomSummary
 	User, Project, DeviceID, Presence, Relay, Token string
 	Now, Until                                      time.Time
 	Interval                                        int
 	Nodes                                           []clusterNode
 }
 type clusterCommand struct {
+	Profile   string `json:"profile,omitempty"`
+	Roster    string `json:"roster,omitempty"`
 	User      string `json:"user"`
 	Op        string `json:"op"`
 	DeviceID  string `json:"deviceId"`
@@ -36,6 +41,7 @@ type clusterCommand struct {
 }
 
 type projectCluster struct {
+	chat         clusterChat
 	form         clusterForm
 	view         clusterView
 	peers        *projectPeers
@@ -83,6 +89,7 @@ func (g *projectCluster) stop() {
 		g.peers = nil
 	}
 	g.view = clusterView{}
+	g.chat = clusterChat{}
 	g.policy = nil
 	g.task = ""
 }
@@ -94,7 +101,7 @@ func (s *collabState) stopClusters() {
 }
 func clusterExchange(ctx context.Context, c *collab.Client, project string, q clusterCommand) (clusterView, error) {
 	var v clusterView
-	err := c.PostProjectJSON(ctx, project, "cluster", q, func(body io.Reader) error { return json.NewDecoder(io.LimitReader(body, 128<<10)).Decode(&v) })
+	err := c.PostProjectJSON(ctx, project, "cluster", q, func(body io.Reader) error { return json.NewDecoder(io.LimitReader(body, 1<<20)).Decode(&v) })
 	if err != nil {
 		return clusterView{}, err
 	}
@@ -193,6 +200,10 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 		return
 	}
 	client := s.native.session.Client
+	local := a.client
+	if p.RoomProfile == "" {
+		p.RoomProfile = qwPaUUID()
+	}
 	ctx, cancel := context.WithCancel(a.collabNativeCtx())
 	g.cancel = cancel
 	g.ctx = ctx
@@ -227,6 +238,20 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 				limit = deadline
 			}
 			req, end := context.WithDeadline(ctx, limit)
+			if q.Profile != "" {
+				rosterCtx, done := context.WithTimeout(req, 3*time.Second)
+				q.Roster = ""
+				if board, e := projectRoster(rosterCtx, local, p, linkIdentity{User: p.User, Project: p.Project}, false); e == nil {
+					var names []string
+					for _, b := range board.Bots {
+						if !strings.Contains(b.Slug, ":") {
+							names = append(names, b.Slug)
+						}
+					}
+					q.Roster = strings.Join(names, " ")
+				}
+				done()
+			}
 			v, err := clusterExchange(req, client, p.Project, q)
 			end()
 			if err != nil {
@@ -256,7 +281,8 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 			v.Token = ""
 			previous = v
 			ps := peers
-			save := remember && q.Op == "join"
+			joining := q.Op == "join"
+			save := remember && joining
 			a.update(func() {
 				if ctx.Err() != nil || s.clusters[p.Project] != g {
 					return
@@ -268,13 +294,21 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 						f.swarm.disconnect(errSwarm)
 					}
 				}
+				old := g.view.Rooms
 				g.peers, g.view = ps, v
+				a.syncClusterChat(g, old)
 				if save && !saveClusterProfile(id, p) {
 					cvLocalDel(id)
 					g.notice = "系统凭据库不可用，本次仅临时加入。"
 				}
 			})
 			q = clusterCommand{User: p.User, Op: "pulse", DeviceID: v.DeviceID, Presence: v.Presence}
+			if v.SupportsRooms {
+				q.Profile = p.RoomProfile
+				if joining {
+					continue
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return

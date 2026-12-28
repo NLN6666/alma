@@ -759,3 +759,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 12:41 · COLLAB-ENDPOINTS：配置回填、地址清空与切换验证完成；OAuth 取消按钮越界在修改前同样出现。
 2026-12-28 12:43 · CLUSTER：实现项目级设备自动发现、加密配对与原生加入入口，任务执行仍独立授权。
 2026-12-28 12:56 · CLUSTER：两端本地实现及隔离验证完成。真实 Relay 注册、实体多机和模型联调未执行，需先更新 CollabPanel 并配置专用中继。
+2026-12-28 14:35 · CLUSTER-ROOMS：任务讨论显示在线设备，打通项目集群和协作房间，支持无任务会话与按 Bot 审批。
+2026-12-28 14:44 · CLUSTER-ROOMS：两端本地开发、隔离验证完成。未部署、未重启日常实例，未做真实多机和模型联调。

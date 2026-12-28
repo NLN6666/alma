@@ -225,7 +225,7 @@ func TestCollabSwarmInviteRecovery(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) { a.swarmView(c, p, f) }, w, h)
 		tt.Frame()
 		tt.Frame()
-		left, ok := tt.Find("任务成员 · 4")
+		left, ok := tt.Find("成员与设备 · 4")
 		right, found := tt.Find("发起讨论")
 		if !ok || !found || w > 1000 && right.X <= left.X+200 || w < 500 && right.Y <= left.Y+100 {
 			t.Fatal(left, right, tt.Texts())

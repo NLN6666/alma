@@ -759,6 +759,7 @@ func (a *App) botsRoomsCard(c *ui.Context, p *theme.Palette, st *botsSettingsSta
 			d6Xs(c, p, T("settings.bots.roomsIntro", "Shared group rooms where multiple bots plan goals, debate, and execute tasks in parallel."))
 		})
 
+		a.projectRoomSettings(c, p)
 		// Existing rooms
 		if len(a.bots.rooms) > 0 {
 			d6Divided(c, p, len(a.bots.rooms), func(i int, first bool) {
