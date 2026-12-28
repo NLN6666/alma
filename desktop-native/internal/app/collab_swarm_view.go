@@ -12,7 +12,7 @@ import (
 )
 
 func swarmEnabled() bool {
-	return os.Getenv("ALMA_DISABLE_SWARM") != "1" && os.Getenv("ALMA_SWARM_FILE") != ""
+	return os.Getenv("ALMA_DISABLE_SWARM") != "1"
 }
 
 var swarmLabels = map[string]string{"online": "在线", "away": "离开", "offline": "离线", "disabled": "已停用", "ask": "可申请", "busy": "忙碌", "pending": "待审批", "running": "已领取", "pause": "已暂停", "exit": "已退出", "human": "等待人工介入", "rejected": "已拒绝", "done": "已发布", "cancelled": "已取消", "note": "离线留言，不执行", "interrupted": "已中断，请核实", "reassigned": "已改派", "discuss": "讨论", "challenge": "提出异议", "evidence": "补充证据", "draft": "起草子任务答复"}
@@ -67,6 +67,8 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 						})
 						if r.peers != nil {
 							hint(r.peers.status())
+						} else if group := a.collab.clusters[i.Project]; group != nil && group.online() {
+							hint(group.peers.status())
 						}
 						if r.approval == nil {
 							r.boardView(text, btn, func() { a.loadSwarmBoard(f) })
@@ -90,7 +92,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 								return
 							}
 						} else {
-							hint("本机未启用分身，仍可邀请其他成员。要启用分身，请在 ALMA_SWARM_FILE 指定的文件中配置模型和限额。")
+							hint("本机未启用分身，仍可邀请其他成员。可在项目概览加入 Bot 集群。")
 						}
 						ui.Row(c).Gap(8).Wrap().FillWidth().Children(func() {
 							for _, op := range []string{"disable", "hide"} {
@@ -135,7 +137,8 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					return
 				}
 				names := map[string]string{}
-				var targets []string
+				var targets []swarmCard
+				self := clusterAddress(i.User, v.DeviceID)
 				invite := false
 				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Start).Gap(14).Children(func() {
 					ui.Column(c).Basis(304).Grow(1).MinWidth(0).Children(func() {
@@ -145,18 +148,26 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							q := cpQuery(*query)
 							matches := 0
 							for _, m := range v.Cards {
-								names[m.User] = m.Name
-								if m.User != i.User && !r.selected[m.User] {
+								id := clusterAddress(m.User, m.DeviceID)
+								label := m.Name
+								if id != m.User {
+									label += " · " + m.Avatar
+								}
+								names[id] = label
+								if names[m.User] == "" {
+									names[m.User] = m.Name
+								}
+								if id != self && !r.selected[id] {
 									if matches >= 8 || !cpNameMatch(m.Name, q) && !cpNameMatch(m.Avatar, q) {
 										continue
 									}
 									matches++
 								}
-								ui.Row(c.Key("member-" + m.User)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-									if m.User == i.User {
-										ui.Text(c, m.Name+"（我）").FontSize(14).TextColor(cp.muted).Wrap().MinWidth(0).Grow(1)
+								ui.Row(c.Key("member-" + id)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+									if id == self {
+										ui.Text(c, label+"（我）").FontSize(14).TextColor(cp.muted).Wrap().MinWidth(0).Grow(1)
 									} else {
-										ui.Text(c, m.Name).FontSize(14).TextColor(cp.ink).Wrap().MinWidth(0).Grow(1)
+										ui.Text(c, label).FontSize(14).TextColor(cp.ink).Wrap().MinWidth(0).Grow(1)
 									}
 									tone := m.Person
 									if m.Person == "online" {
@@ -165,21 +176,21 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 										tone = "warn"
 									}
 									cpStatusPill(c, cp, tone, swarmLabels[m.Person])
-									if m.User != i.User {
+									if id != self && !(m.User == i.User && id == m.User) {
 										action := "添加"
-										if r.selected[m.User] {
+										if r.selected[id] {
 											action = "移除"
 										}
-										if mgBtn(c.Key("select-"+m.User), p, btnOpt{V: btnOutline, Label: action, AriaLabel: action + " " + m.Name, Sm: true, Disabled: r.busy}).Clicked() {
-											if r.selected[m.User] {
-												delete(r.selected, m.User)
+										if mgBtn(c.Key("select-"+id), p, btnOpt{V: btnOutline, Label: action, AriaLabel: action + " " + label, Sm: true, Disabled: r.busy}).Clicked() {
+											if r.selected[id] {
+												delete(r.selected, id)
 											} else {
-												r.selected[m.User] = true
+												r.selected[id] = true
 												*query = ""
 											}
 										}
-										if r.selected[m.User] {
-											targets = append(targets, m.User)
+										if r.selected[id] {
+											targets = append(targets, m)
 										}
 									}
 								})
@@ -233,7 +244,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				if invite {
 					var commands []swarmRequest
 					for _, target := range targets {
-						commands = append(commands, swarmRequest{Op: "invite", Target: target, ID: qwPaUUID(), Text: r.excerpt, Purpose: r.purpose, Limit: 256, Delegate: r.delegate})
+						commands = append(commands, swarmRequest{Op: "invite", Target: target.User, TargetDevice: target.DeviceID, ID: qwPaUUID(), Text: r.excerpt, Purpose: r.purpose, Limit: 256, Delegate: r.delegate})
 					}
 					r.excerpt = ""
 					r.selected = map[string]bool{}
@@ -244,15 +255,23 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				if len(v.Items) == 0 {
 					cpSubtleCard(c, cp, "swarm-empty", 16, func() { hint("还没有讨论。发出邀请后，可在这里查看审批进度和答复。") })
 				}
-				names[i.User] = "我"
+				names[self] = "我"
 				for _, x := range v.Items {
 					cpCard(c, cp, "item-"+x.ID, 16, func() {
-						from := names[x.From]
+						source, target := clusterAddress(x.From, x.FromDevice), clusterAddress(x.Target, x.TargetDevice)
+						from := names[source]
+						if from == "" {
+							from = names[x.From] + "（已离线）"
+						}
+						to := names[target]
+						if to == "" {
+							to = names[x.Target] + "（已离线）"
+						}
 						if x.Agent != swarmZero {
-							from = names[x.From] + " 的代理 " + x.Agent
+							from += " 的代理 " + x.Agent
 						}
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-							ui.Text(c, from+" → "+names[x.Target]+" · "+swarmLabels[x.Purpose]+" · v"+x.Version).FontSize(14).TextColor(cp.ink).Wrap().Grow(1).MinWidth(0)
+							ui.Text(c, from+" → "+to+" · "+swarmLabels[x.Purpose]+" · v"+x.Version).FontSize(14).TextColor(cp.ink).Wrap().Grow(1).MinWidth(0)
 							cpStatusPill(c, cp, x.Status, swarmLabels[x.Status])
 						})
 						text(x.Text)
@@ -266,7 +285,7 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 						if x.Version != i.Version {
 							return
 						}
-						mine, author := x.Target == i.User, x.From == i.User
+						mine, author := target == self, source == self
 						if x.Status == "done" && learningEnabled() && btn(x.ID+"learn", "将摘录和分身建议带入项目学习") {
 							a.openLearning(f, x.ID)
 							return
@@ -301,15 +320,15 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							if mine && x.Status == "done" && !x.Confirmed {
 								action("confirm", "本人确认建议")
 							}
-							if len(targets) == 1 && targets[0] != x.Target {
+							if len(targets) == 1 && clusterAddress(targets[0].User, targets[0].DeviceID) != target {
 								op := ""
 								if author && x.Agent == swarmZero && x.Status != "done" && x.Status != "reassigned" && x.Status != "cancelled" {
 									op = "reassign"
 								} else if mine && v.bound() && x.Status == "done" && x.Delegate {
 									op = "delegate"
 								}
-								if op != "" && btn(x.ID+op, map[string]string{"delegate": "以分身身份转委托给 ", "reassign": "重新分派给 "}[op]+names[targets[0]]) {
-									send(swarmRequest{Op: op, Target: targets[0], Parent: x.ID, ID: qwPaUUID(), Purpose: x.Purpose, Limit: x.Limit, Revision: x.Revision, Delegate: op == "delegate"})
+								if op != "" && btn(x.ID+op, map[string]string{"delegate": "以分身身份转委托给 ", "reassign": "重新分派给 "}[op]+names[clusterAddress(targets[0].User, targets[0].DeviceID)]) {
+									send(swarmRequest{Op: op, Target: targets[0].User, TargetDevice: targets[0].DeviceID, Parent: x.ID, ID: qwPaUUID(), Purpose: x.Purpose, Limit: x.Limit, Revision: x.Revision, Delegate: op == "delegate"})
 								}
 							}
 						})

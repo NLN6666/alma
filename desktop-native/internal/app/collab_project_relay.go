@@ -33,6 +33,7 @@ type projectWire struct {
 }
 type projectEvent struct {
 	ID, Status, Digest string
+	Task, Version      string `json:",omitempty"`
 	Revision           int
 	Time               int64
 }
@@ -50,7 +51,7 @@ func pairedWire(key []byte, panel string, i linkIdentity, from, device, to, targ
 	return projectWire{base64.RawURLEncoding.EncodeToString(material[32:]), box}
 }
 func eventFor(x swarmItem) projectEvent {
-	return projectEvent{x.ID, x.Status, linkDigest(x.ID, x.From, x.Target, x.Version, x.Purpose, x.Text, x.Result), x.Revision, time.Now().Unix()}
+	return projectEvent{ID: x.ID, Status: x.Status, Digest: linkDigest(x.ID, x.From, x.Target, x.Version, x.Purpose, x.Text, x.Result), Revision: x.Revision, Time: time.Now().Unix()}
 }
 func (w projectWire) encode(e projectEvent) string {
 	raw, _ := json.Marshal(e)
@@ -83,6 +84,8 @@ type projectPeer struct {
 	online  atomic.Bool
 }
 type projectPeers struct {
+	token               atomic.Value
+	device              string
 	http                *http.Client
 	delivery            atomic.Int32
 	ctx                 context.Context
@@ -180,15 +183,30 @@ func (a *App) observePeers(f *linkFlow, p swarmPolicy, d string, v swarmSnapshot
 	}
 }
 func (ps *projectPeers) send(x swarmItem) {
+	ps.sendTask(x, "")
+}
+
+func (ps *projectPeers) sendTask(x swarmItem, task string) {
 	user := x.From
+	device := x.FromDevice
 	if x.Status == "pending" && x.From == ps.identity.User {
 		user = x.Target
+		device = x.TargetDevice
 	} else if x.Target != ps.identity.User || (x.Status != "done" && x.Status != "rejected") {
 		return
 	}
-	p := ps.links[user]
-	if p == nil || x.Version != ps.identity.Version {
+	if ps.device != "" {
+		user = clusterAddress(user, device)
+	} else if x.Version != ps.identity.Version {
 		return
+	}
+	p := ps.links[user]
+	if p == nil {
+		return
+	}
+	e := eventFor(x)
+	if ps.device != "" {
+		e.Task, e.Version = task, x.Version
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(ps.ctx, 6*time.Second)
@@ -197,7 +215,7 @@ func (ps *projectPeers) send(x swarmItem) {
 		if err != nil {
 			return
 		}
-		req.Header.Set(projectHeader, p.out.encode(eventFor(x)))
+		req.Header.Set(projectHeader, p.out.encode(e))
 		res, err := ps.http.Do(req)
 		if err == nil {
 			res.Body.Close()
@@ -216,6 +234,9 @@ func (p *projectPeer) listen(ps *projectPeers, key string, receive func(projectE
 	ctx := ps.ctx
 	seen := map[string]int64{}
 	for ctx.Err() == nil {
+		if token, ok := ps.token.Load().(string); ok {
+			key = token
+		}
 		p.session(ps, key, seen, receive)
 		p.online.Store(false)
 		select {

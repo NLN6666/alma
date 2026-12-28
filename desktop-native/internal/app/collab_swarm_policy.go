@@ -21,6 +21,7 @@ var errSwarm = errors.New("未通过身份、授权、时限或额度检查。�
 var errSwarmUnknown = errors.New("未取得回执。已停止派发，先同步核实；不会自动重发或退还未知用量。")
 
 type swarmItem struct {
+	FromDevice, TargetDevice                                                      string
 	ID, Root, Parent, From, Agent, Target, Version, Purpose, Text, Status, Result string
 	Chain                                                                         []string
 	Limit, Revision                                                               int
@@ -87,9 +88,11 @@ func (p swarmPolicy) permitted(localOnly bool) bool {
 	return local && (u.Scheme == "http" || u.Scheme == "https") || !localOnly && u.Scheme == "https" && os.Getenv("ALMA_LOCAL_MODELS_ONLY") != "1"
 }
 func (p swarmPolicy) decision(i linkIdentity, x swarmItem, away bool, now time.Time) string {
+	ownPair := x.From == i.User && validLinkID.MatchString(x.FromDevice) && validLinkID.MatchString(x.TargetDevice) &&
+		x.FromDevice != swarmZero && x.TargetDevice != swarmZero && x.FromDevice != x.TargetDevice && len(x.Chain) == 1 && x.Agent == swarmZero
 	if !p.Enabled || p.User != i.User || p.Project != i.Project || p.Avatar == "" || p.Model == "" || !p.destination() || away && !p.AllowAway ||
-		x.Target != i.User || x.Version != i.Version || x.From == i.User || x.Agent == "" || x.Status != "pending" || !now.Before(x.Until) || !slices.Contains(p.Purposes, x.Purpose) ||
-		x.Limit <= 0 || x.Limit > p.MaxOutput || x.Limit > 1024 || len(x.Chain) < 1 || len(x.Chain) > 4 || x.Chain[len(x.Chain)-1] != x.From || slices.Contains(x.Chain, i.User) ||
+		x.Target != i.User || x.Version != i.Version || x.From == i.User && !ownPair || x.Agent == "" || x.Status != "pending" || !now.Before(x.Until) || !slices.Contains(p.Purposes, x.Purpose) ||
+		x.Limit <= 0 || x.Limit > p.MaxOutput || x.Limit > 1024 || len(x.Chain) < 1 || len(x.Chain) > 4 || x.Chain[len(x.Chain)-1] != x.From || !ownPair && slices.Contains(x.Chain, i.User) ||
 		!validLinkID.MatchString(x.ID) || !validLinkID.MatchString(x.Root) || !validLinkID.MatchString(x.From) || !validLinkID.MatchString(x.Agent) {
 		return "deny"
 	}
@@ -120,7 +123,7 @@ func (p swarmPolicy) decision(i linkIdentity, x swarmItem, away bool, now time.T
 			return "deny"
 		}
 	}
-	if mode == "auto" && auto && !p.usesBots() {
+	if mode == "auto" && auto && !p.usesBots() && !ownPair {
 		return "auto"
 	}
 	return "ask"
@@ -135,7 +138,15 @@ type swarmLedger map[string]swarmCharge
 // Lock across windows and processes. A crash before settlement leaves the
 // maximum charged. Never infer that a timed-out request was free.
 func swarmBudget(p swarmPolicy, x swarmItem, day string, actual int) error {
-	dir := os.Getenv("ALMA_SWARM_FILE") + ".usage"
+	path := os.Getenv("ALMA_SWARM_FILE")
+	if path == "" {
+		dir := ksKeyDir()
+		if dir == "" {
+			return errSwarm
+		}
+		path = filepath.Join(dir, "cluster")
+	}
+	dir := path + ".usage"
 	if os.MkdirAll(dir, 0700) != nil {
 		return errSwarm
 	}

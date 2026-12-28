@@ -237,6 +237,12 @@ flowchart LR
 
 ## P11 · 项目 Bot 与自建 Relay 配置
 
+**自动组网（推荐）**：管理员在 CollabPanel 配置 `Swarm__RelayUrl`（HTTPS）和 `Swarm__RelayTokenSecret`（与专用 Alma-relay 的 `RELAY_TOKEN_SECRET` 一致，至少 32 个字符，使用安全随机值）。Compose 对应 `COLLABPANEL_RELAY_URL`、`COLLABPANEL_RELAY_TOKEN_SECRET`。不要使用公共中继、手机配对码或私人账号令牌。中继必须支持 HS256 注册门禁；凭证用于注册，不授予项目操作权限。
+
+桌面登录后，在项目概览选择「加入 Bot 集群」，选择本机 Bot 或房间，填写设备名和项目模型。项目成员能看到设备名和 Bot 数量；本机加密保存选择，登录后自动恢复，退出集群清除。每次上线生成临时设备标识和 X25519 密钥，与同项目在线设备自动配对；每个项目最多 33 台，每个成员最多 8 台。项目心跳 15 秒，45 秒未续约下线。任务讨论可按设备邀请，进入相应任务后须单独绑定并逐个批准 Bot 发言；离开讨论停止任务续约，项目收件不停止。自动组网不授予 ADE 执行权限。
+
+**手工配置与目标任务映射**：
+
 沿用 [实施任务](TASKS.md) 中 P7 的 `ALMA_SWARM_FILE`，在工作树外、仅本人可读的对应项目条目中增加以下字段。不要把配置或密钥提交到仓库。
 
 - `BotID` 或 `RoomID` 二选一。用 `alma bot list`、`alma room list` 查本机标识。`BotRoles` 为 Bot ID 到项目专用角色说明的映射；缺少说明的成员不参与。项目角色使用项目模型和预算，不复制私人 SOUL、工具或对话。无法核算私人美元限额时，不允许设有该限额的 Bot 或房间参与。

@@ -1,0 +1,271 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+type clusterChoice struct {
+	title, bot, room string
+	roles            map[string]string
+}
+type clusterForm struct {
+	away                       bool
+	open, busy                 bool
+	name, endpoint, model, key string
+	choices                    []clusterChoice
+	selected                   int
+}
+
+var clusterVault hoKeychainSealer
+
+func saveClusterProfile(id string, p swarmPolicy) bool {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return false
+	}
+	sealed, err := clusterVault.seal(string(raw))
+	if err != nil {
+		return false
+	}
+	cvLocalSet(id, sealed)
+	return true
+}
+func (a *App) restoreClusters(rows []collab.ProjectSummary) {
+	s := &a.collab
+	session := s.native.session
+	if webBuild || !swarmEnabled() || session == nil || session.Session.MustChangePassword {
+		return
+	}
+	if s.clusters == nil {
+		s.clusters = map[string]*projectCluster{}
+	}
+	for _, row := range rows {
+		project := row.ProjectID
+		if row.ArchivedAt != nil || s.clusters[project] != nil {
+			continue
+		}
+		id := clusterKey(session.Base, session.Session.UserID, project)
+		sealed, ok := cvLocalGet(id)
+		if !ok {
+			continue
+		}
+		g := &projectCluster{notice: "正在恢复本机设置…"}
+		s.clusters[project] = g
+		go func() {
+			raw, err := clusterVault.unseal(sealed)
+			var p swarmPolicy
+			valid := err == nil && json.Unmarshal([]byte(raw), &p) == nil && p.Project == project && p.Panel == session.Base && p.User == session.Session.UserID && p.Enabled && p.Mode == "ask" && p.destination() && p.usesBots() && p.Relay == nil
+			a.update(func() {
+				if s.native.session != session || s.clusters[project] != g {
+					return
+				}
+				if !valid {
+					g.notice = "本机设置不可用，请重新选择 Bot 和模型。"
+					return
+				}
+				a.startCluster(g, p, false)
+			})
+		}()
+	}
+}
+func clusterChoices(bots []api.BotProfile, rooms []api.BotRoom) []clusterChoice {
+	var out []clusterChoice
+	names := map[string]string{}
+	for _, b := range bots {
+		if !b.Enabled || b.DailyBudgetUsd != nil || b.Slug == "" || b.Slug == "all" {
+			continue
+		}
+		names[b.ID] = b.Slug
+		out = append(out, clusterChoice{title: "@" + b.Slug, bot: b.ID, roles: map[string]string{b.ID: "作为项目成员，独立分析本次摘录并给出建议。"}})
+	}
+	for _, room := range rooms {
+		if room.Paused || room.BudgetUsd != nil {
+			continue
+		}
+		roles := map[string]string{}
+		for _, m := range room.Members {
+			if !m.Enabled || names[m.BotID] == "" {
+				continue
+			}
+			switch m.Role {
+			case "lead":
+				roles[m.BotID] = "作为负责人，梳理任务目标、分工和依赖。"
+			case "reviewer":
+				roles[m.BotID] = "作为评审，指出风险和验证方法。"
+			case "member":
+				roles[m.BotID] = "作为项目成员，给出独立的实施建议。"
+			}
+		}
+		if len(roles) > 0 {
+			out = append(out, clusterChoice{title: fmt.Sprintf("房间 · %s（%d 个 Bot）", room.Title, len(roles)), room: room.ThreadID, roles: roles})
+		}
+	}
+	return out
+}
+func (a *App) loadClusterChoices(project string, g *projectCluster) {
+	c := a.client
+	if c == nil || c.Remote || !loopbackLink(c.Base) {
+		g.notice = "请先连接本机 Alma 服务。"
+		return
+	}
+	g.form = clusterForm{busy: true, selected: -1, endpoint: "http://127.0.0.1:1234/v1/chat/completions"}
+	g.notice = "正在读取本机 Bot 和房间…"
+	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
+	go func() {
+		defer cancel()
+		list, err := c.ListBots(ctx, false)
+		var choices []clusterChoice
+		if err == nil {
+			var rooms []api.BotRoom
+			rooms, err = c.ListRooms(ctx)
+			if err == nil {
+				choices = clusterChoices(list.Bots, rooms)
+			}
+		}
+		a.update(func() {
+			if a.collab.clusters[project] != g || a.client != c {
+				return
+			}
+			g.form.busy = false
+			if err != nil {
+				g.notice = "无法读取本机 Bot 或房间。"
+				return
+			}
+			if len(choices) == 0 {
+				g.notice = "请先启用本机 Bot。暂停或设有美元限额的 Bot 和房间不能加入。"
+				return
+			}
+			g.notice = ""
+			g.form.open = true
+			g.form.choices = choices
+		})
+	}()
+}
+func (a *App) leaveCluster(project string, g *projectCluster) {
+	s := &a.collab
+	client := s.native.session.Client
+	q := clusterCommand{User: g.view.User, Op: "remove", DeviceID: g.view.DeviceID, Presence: g.view.Presence}
+	cvLocalDel(clusterKey(s.native.session.Base, s.native.session.Session.UserID, project))
+	g.stop()
+	delete(s.clusters, project)
+	if q.DeviceID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 6*time.Second)
+		defer cancel()
+		if _, err := clusterExchange(ctx, client, project, q); err != nil {
+			a.update(func() {
+				if s.native.session != nil && s.native.session.Client == client {
+					a.pushToast(toastError, "本机已退出", "未确认远端下线，在线记录将在心跳到期后失效。")
+				}
+			})
+		}
+	}()
+}
+func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
+	s := &a.collab
+	if s.native.session == nil || s.native.ws.preview.client != nil || webBuild || !swarmEnabled() {
+		return
+	}
+	if s.clusters == nil {
+		s.clusters = map[string]*projectCluster{}
+	}
+	g := s.clusters[project]
+	if g == nil {
+		g = &projectCluster{}
+		s.clusters[project] = g
+	}
+	f := &g.form
+	cp := a.collabTheme(p)
+	cpCard(c, cp, "cluster-"+project, 18, func() {
+		btn := func(k, label string, disabled bool) bool {
+			return mgBtn(c.Key(k), p, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: disabled}).Clicked()
+		}
+		hint := func(t string) { ui.Text(c, t).FontSize(13).Wrap().FillWidth().TextColor(cp.muted) }
+		avatarHeading(c, cp, "Bot 集群")
+		if g.notice != "" {
+			hint(g.notice)
+		}
+		if g.online() {
+			hint(g.peers.status())
+			for _, n := range g.view.Nodes {
+				owner := cpShortID(n.User)
+				if n.User == g.view.User {
+					owner = "我的设备"
+				}
+				if n.User == g.view.User && n.DeviceID == g.view.DeviceID {
+					owner = "本机"
+				}
+				ui.Text(c, fmt.Sprintf("%s · %s · %d 个 Bot", n.Name, owner, n.Bots)).Wrap().FillWidth().TextColor(cp.ink)
+			}
+			hint("在任务的「成员与分身」里邀请设备。加入集群不会授权执行任务。")
+			if g.task != "" && btn("open-event", "查看最近通知的任务", false) {
+				a.collabOpenNativeTaskSubflow(project, g.task, "swarm", workQuote{})
+			}
+			if btn("leave", "退出集群并清除本机设置", false) {
+				a.leaveCluster(project, g)
+			}
+			return
+		}
+		if g.cancel != nil {
+			return
+		}
+		if !f.open {
+			hint("加入后自动发现项目设备。每次发言仍需本机批准。")
+			if btn("open", "加入 Bot 集群", f.busy) {
+				a.loadClusterChoices(project, g)
+			}
+			if g.notice != "" && !f.busy && btn("forget", "清除本机设置", false) {
+				a.leaveCluster(project, g)
+			}
+			return
+		}
+		hint("选择一个 Bot 或房间。只使用项目角色，不共享私聊、私人指令和工具。")
+		ui.Row(c).Wrap().FillWidth().Gap(8).Children(func() {
+			for j, entry := range f.choices {
+				label := entry.title
+				if f.selected == j {
+					label = "已选 · " + label
+				}
+				if btn(fmt.Sprint("node-", j), label, false) {
+					f.selected = j
+				}
+			}
+		})
+		g5Input(c.Key("device"), p, &f.name, "设备名称，项目成员可见").Height(34).FillWidth()
+		hint("项目模型 · OpenAI Chat Completions 地址和模型名仅保存在本机。")
+		g5Input(c.Key("endpoint"), p, &f.endpoint, "完整接口地址").Height(34).FillWidth()
+		g5Input(c.Key("model"), p, &f.model, "模型名称").Height(34).FillWidth()
+		g5Input(c.Key("key"), p, &f.key, "模型密钥（可选）").Password().Height(34).FillWidth()
+		if sCheckbox(c.Key("cluster-away"), p, "离开时允许执行已批准的发言", f.away, false) {
+			f.away = !f.away
+		}
+		hint("无法检测桌面锁定状态时按离开处理。再次登录后自动上线。每天最多输出 50000 token，单项目 30000，单成员 10000，单条调用链 4096。")
+		if btn("connect", "确认加入", f.selected < 0 || strings.TrimSpace(f.name) == "" || strings.TrimSpace(f.model) == "") {
+			entry := f.choices[f.selected]
+			policy := swarmPolicy{Panel: s.native.session.Base, User: s.native.session.Session.UserID, Project: project, Enabled: true, Avatar: strings.TrimSpace(f.name), Endpoint: strings.TrimSpace(f.endpoint), Model: strings.TrimSpace(f.model), Key: f.key, Mode: "ask", BotID: entry.bot, RoomID: entry.room, BotRoles: entry.roles, Daily: 50000, ProjectDaily: 30000, MemberDaily: 10000, ChainLimit: 4096, MaxOutput: 1024, Purposes: []string{"discuss", "challenge", "evidence", "draft"}}
+			policy.AllowAway = f.away
+			if !policy.destination() || len([]rune(policy.Avatar)) > 40 {
+				g.notice = "请使用不超过 40 个字符的名称和允许的模型地址。"
+				return
+			}
+			*f = clusterForm{}
+			a.startCluster(g, policy, true)
+			return
+		}
+		if btn("cancel", "取消", false) {
+			*f = clusterForm{}
+			g.notice = ""
+		}
+	})
+}

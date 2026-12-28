@@ -255,6 +255,9 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 	now := time.Now()
 	active := activeNodes(proj.Nodes)
 
+	if proj.ArchivedAt == nil {
+		a.clusterView(c, p, proj.ProjectID)
+	}
 	// 4. Project description.
 	canEditDesc := proj.Capabilities.CanEditDescription != nil && *proj.Capabilities.CanEditDescription
 	ui.Column(c.Key("ov-desc")).Padding(22, 26).Gap(14).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {

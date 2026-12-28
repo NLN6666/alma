@@ -14,6 +14,7 @@ import (
 // Saved addresses only prefill the form. Active endpoints and session state
 // remain window-local; startup never contacts a site.
 type collabState struct {
+	clusters                  map[string]*projectCluster
 	shown, dark, confirmClose bool
 	panel, gitea, status      string
 	links                     linkSession

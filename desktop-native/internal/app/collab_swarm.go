@@ -13,10 +13,12 @@ import (
 )
 
 type swarmCard struct {
+	DeviceID                                   string
 	User, Name, Person, Device, Avatar, Status string
 	Until                                      time.Time
 }
 type swarmSnapshot struct {
+	DeviceID                            string `json:"-"`
 	LocalOnly                           bool
 	User, Project, Task, Version, Lease string
 	Now                                 time.Time
@@ -36,32 +38,39 @@ func (v swarmSnapshot) find(id string) swarmItem {
 func (v swarmSnapshot) bound() bool { return v.Lease != "" && v.Lease != swarmZero }
 
 type swarmRequest struct {
-	Op        string `json:"op"`
-	User      string `json:"user"`
-	Task      string `json:"task"`
-	Version   string `json:"version"`
-	Lease     string `json:"lease,omitempty"`
-	ID        string `json:"id,omitempty"`
-	Target    string `json:"target,omitempty"`
-	Parent    string `json:"parent,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Purpose   string `json:"purpose,omitempty"`
-	Revision  int    `json:"revision,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	Away      bool   `json:"away"`
-	AllowAway bool   `json:"allowAway,omitempty"`
-	Delegate  bool   `json:"delegate,omitempty"`
+	DeviceID     string `json:"deviceId,omitempty"`
+	TargetDevice string `json:"targetDevice,omitempty"`
+	Presence     string `json:"presence,omitempty"`
+	Op           string `json:"op"`
+	User         string `json:"user"`
+	Task         string `json:"task"`
+	Version      string `json:"version"`
+	Lease        string `json:"lease,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Target       string `json:"target,omitempty"`
+	Parent       string `json:"parent,omitempty"`
+	Text         string `json:"text,omitempty"`
+	Purpose      string `json:"purpose,omitempty"`
+	Revision     int    `json:"revision,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Away         bool   `json:"away"`
+	AllowAway    bool   `json:"allowAway,omitempty"`
+	Delegate     bool   `json:"delegate,omitempty"`
 }
 type swarmCall func(context.Context, swarmRequest) (swarmSnapshot, error)
 
 // Use only the panel's host-only session, never the Gitea or default profile.
 // Acquire a separate CSRF pair without exposing the device binding to page JS.
 func swarmPanel(panel string, i linkIdentity) swarmCall {
+	return devicePanel(panel, i, "", "")
+}
+func devicePanel(panel string, i linkIdentity, device, presence string) swarmCall {
 	return func(ctx context.Context, q swarmRequest) (swarmSnapshot, error) {
 		if os.Getenv("ALMA_DISABLE_SWARM") == "1" {
 			return swarmSnapshot{}, errSwarm
 		}
 		q.User, q.Task, q.Version = i.User, i.Task, i.Version
+		q.DeviceID, q.Presence = device, presence
 		v, err := panelPost(ctx, panel, i, "swarm", q, func(body io.Reader, dst *swarmSnapshot) error {
 			return json.NewDecoder(io.LimitReader(body, 4<<20)).Decode(dst)
 		})
@@ -71,6 +80,7 @@ func swarmPanel(panel string, i linkIdentity) swarmCall {
 		if v.User != i.User || v.Project != i.Project || v.Task != i.Task || v.Version != i.Version || v.Interval < 1 || v.Interval > 300 {
 			return swarmSnapshot{}, errSwarmUnknown
 		}
+		v.DeviceID = device
 		return v, nil
 	}
 }
@@ -98,6 +108,7 @@ func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route s
 }
 
 type swarmApproval struct {
+	cluster       *clusterPolicy
 	item          swarmItem
 	digest, lease string
 	automatic     bool
@@ -107,7 +118,10 @@ type swarmApproval struct {
 func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, call swarmCall, away func() bool) (swarmSnapshot, error) {
 	x := a.item
 	check := func(now time.Time) (swarmPolicy, error) {
-		p, d, err := swarmSettings(panel, i)
+		p, d, err := a.cluster.settings(panel, i)
+		if a.cluster != nil && x.TargetDevice != a.cluster.device {
+			return p, errSwarm
+		}
 		mode := p.decision(i, x, away(), now)
 		if err != nil || d != a.digest || mode == "deny" || a.automatic && mode != "auto" || ctx.Err() != nil || a.lease == "" || a.lease == swarmZero {
 			return p, errSwarm
@@ -182,6 +196,8 @@ func (a swarmApproval) run(ctx context.Context, panel string, i linkIdentity, ca
 }
 
 type swarmRoom struct {
+	cluster                           *clusterPolicy
+	release                           func()
 	board                             *projectBoard
 	peers                             *projectPeers
 	view                              swarmSnapshot
@@ -211,7 +227,7 @@ func (p *swarmPulse) run(v swarmSnapshot, interval time.Duration, call swarmCall
 	for {
 		var remaining time.Duration
 		for _, card := range v.Cards {
-			if card.User == v.User {
+			if clusterAddress(card.User, card.DeviceID) == clusterAddress(v.User, v.DeviceID) {
 				remaining = card.Until.Sub(v.Now)
 				break
 			}
@@ -257,6 +273,10 @@ func (r *swarmRoom) stop() {
 	if r.cancel != nil {
 		r.cancel()
 	}
+	if r.release != nil {
+		r.release()
+		r.release = nil
+	}
 	r.approval = nil
 }
 
@@ -278,7 +298,8 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 		r.approval = nil
 	}
 	panel, i := a.collab.panel, f.target
-	p, d, e := swarmSettings(panel, i)
+	cfg := r.cluster
+	p, d, e := cfg.settings(panel, i)
 	a.observePeers(f, p, d, v)
 	p.Key, p.Relay = "", nil
 	if r.digest != d || !v.bound() {
@@ -287,6 +308,7 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 	r.policy, r.digest = p, d
 	interval := time.Duration(v.Interval) * time.Second
 	if !v.bound() {
+		r.release = nil
 		if r.pulse != nil {
 			r.pulse.cancel()
 			r.pulse = nil
@@ -301,12 +323,22 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 		return
 	}
 	if r.pulse == nil {
+		if cfg != nil {
+			lease := v.Lease
+			r.release = func() {
+				go func() {
+					ctx, end := context.WithTimeout(cfg.ctx, 5*time.Second)
+					defer end()
+					_, _ = call(ctx, swarmRequest{Op: "leave", Lease: lease})
+				}()
+			}
+		}
 		ctx, cancel := context.WithCancel(a.ctx)
 		pulse := &swarmPulse{ctx, cancel}
 		r.pulse = pulse
 		renew := func(ctx context.Context, q swarmRequest) (swarmSnapshot, error) {
-			cfg, hash, err := swarmSettings(panel, i)
-			if err != nil || !cfg.Enabled || hash != d {
+			live, hash, err := cfg.settings(panel, i)
+			if err != nil || !live.Enabled || hash != d {
 				q.Op = "leave"
 			}
 			return call(ctx, q)
@@ -333,7 +365,7 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 	}
 	if r.approval == nil && e == nil && d == r.bindingDigest && p.permitted(v.LocalOnly) {
 		for _, x := range v.Items {
-			if p.decision(i, x, away(), v.Now) == "auto" {
+			if clusterAddress(x.Target, x.TargetDevice) == clusterAddress(i.User, v.DeviceID) && p.decision(i, x, away(), v.Now) == "auto" {
 				a.swarmSend(f, nil, &swarmApproval{item: x, digest: d, lease: v.Lease, automatic: true})
 				return
 			}
@@ -382,6 +414,15 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 	}
 	peers := r.peers
 	call := swarmPanel(panel, i)
+	r.cluster = nil
+	if group := a.collab.clusters[i.Project]; group != nil && group.policy != nil && group.policy.ctx.Err() == nil {
+		r.cluster = group.policy
+		call = devicePanel(panel, i, group.view.DeviceID, group.view.Presence)
+		peers = group.peers
+	}
+	if approval != nil {
+		approval.cluster = r.cluster
+	}
 	away := func() bool { return swarmAway(a) }
 	go func() {
 		defer cancel()
@@ -401,12 +442,12 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 					break
 				}
 				if peers != nil && (q.Op == "invite" || q.Op == "reassign" || q.Op == "delegate" || q.Op == "reject") {
-					peers.send(v.find(q.ID))
+					peers.sendTask(v.find(q.ID), i.Task)
 				}
 			}
 		}
 		if peers != nil && approval != nil && err == nil {
-			peers.send(v.find(last))
+			peers.sendTask(v.find(last), i.Task)
 		}
 		a.update(func() {
 			if f.swarm != r || !a.linkActive(f) || serial != r.serial {

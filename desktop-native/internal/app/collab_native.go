@@ -151,6 +151,7 @@ func (n *nativeCollabState) clearPasswords() {
 }
 
 func (s *collabState) dropSession(logoutServer bool) {
+	s.stopClusters()
 	s.grant = nil
 	s.stopAvatar()
 	n := &s.native
@@ -663,6 +664,7 @@ func (a *App) collabNativeFetchProjects() {
 				return
 			}
 			n.projects = rows
+			a.restoreClusters(rows)
 			if n.stopProgress != nil {
 				n.stopProgress()
 			}
