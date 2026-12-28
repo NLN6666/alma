@@ -159,6 +159,14 @@ func (a *App) cvTitleCenter(c *ui.Context, p *theme.Palette) {
 		AlignItems(ui.Center).Justify(ui.Center).PassThrough()
 	w3TitleCenter(col) // w3_retro.go: centred on the window, in the band
 	if a.current == "" {
+		if _, room := a.activeSharedRoom(); room.ID != "" {
+			col.Children(func() {
+				title := ui.Text(c.Key("cv-collapsed-title"), room.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).
+					TextColor(p.Foreground).MaxWidth(cvTitleMaxW).MaxWidthPercent(50).MaxLines(1).Ellipsis("…").TextAlign(ui.Center)
+				a.gwcRedact(title, p.Foreground, gwcCenter)
+			})
+			return
+		}
 		if a.cv.page != "" || w3On() { // z6: retro hides the title bar's h1
 			return
 		}

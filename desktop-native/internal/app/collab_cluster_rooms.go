@@ -57,7 +57,10 @@ type clusterChat struct {
 	draft, notice string
 	busy          bool
 	created       time.Time
-	list          ui.ListState
+	list          *ui.ListState
+	stream        sharedRoomStream
+	width         float32
+	focus         bool
 }
 
 func (g *projectCluster) chatFor(id string) *clusterChat {
@@ -65,7 +68,7 @@ func (g *projectCluster) chatFor(id string) *clusterChat {
 		g.chats = make(map[string]*clusterChat)
 	}
 	if g.chats[id] == nil {
-		g.chats[id] = &clusterChat{list: ui.ListState{FollowEnd: true, Estimate: 96}}
+		g.chats[id] = &clusterChat{list: newBotIMList()}
 	}
 	return g.chats[id]
 }
@@ -97,6 +100,11 @@ func (a *App) syncClusterChat(g *projectCluster, old []clusterRoomSummary, reque
 	}
 	if !slices.Equal(old, g.view.Rooms) {
 		a.sbTouch()
+	}
+	for id, st := range g.chats {
+		if !st.busy && st.draft == "" && !slices.ContainsFunc(g.view.Rooms, func(r clusterRoomSummary) bool { return r.ID == id }) {
+			delete(g.chats, id)
+		}
 	}
 	for _, r := range g.view.Rooms {
 		pending := 0

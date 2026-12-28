@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -146,33 +145,40 @@ func (a *App) sharedRoomRows(c *ui.Context, p *theme.Palette, settings bool) {
 	}
 }
 
-func (a *App) sharedRoomChat(c *ui.Context, p *theme.Palette) {
+func (a *App) activeSharedRoom() (*projectCluster, clusterRoomSummary) {
+	if !strings.HasPrefix(a.cv.page, sharedRoomPrefix) {
+		return nil, clusterRoomSummary{}
+	}
 	project, tail, _ := strings.Cut(strings.TrimPrefix(a.cv.page, sharedRoomPrefix), "/")
 	seat, id, _ := strings.Cut(tail, "/")
 	g := a.collab.clusters[project]
 	if !a.sharedRoomOnline(g) || seat != g.view.selfSeat() {
+		return nil, clusterRoomSummary{}
+	}
+	for _, room := range g.view.Rooms {
+		if room.ID == id {
+			return g, room
+		}
+	}
+	return g, clusterRoomSummary{}
+}
+
+func (a *App) sharedRoomChat(c *ui.Context, p *theme.Palette) {
+	g, summary := a.activeSharedRoom()
+	if g == nil {
 		d6Sm(c, p, "房间已断开，请用原账号登录并加入项目集群。")
 		return
 	}
-	idx := slices.IndexFunc(g.view.Rooms, func(r clusterRoomSummary) bool { return r.ID == id })
-	if idx < 0 {
+	id := summary.ID
+	if id == "" {
 		d6Sm(c, p, "房间不在当前设备的列表中。")
 		return
 	}
-	summary := g.view.Rooms[idx]
 	st := g.chatFor(id)
 	refresh := func() { a.clusterTalk(g, clusterAction{Op: "read", Room: id}) }
 	if !st.busy && st.notice == "" && st.current.Room.Revision < summary.Revision {
 		refresh()
 	}
-	ui.Row(c).FillWidth().Padding(10, botIMPadX).AlignItems(ui.Center).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Icon(c, luHash).Size(16, 16).TextColor(p.MutedForeground)
-		ui.Text(c, summary.Title).FontSize(15).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		d6Xs(c, p, a.roomProjectName(project))
-		if d6SmButton(c.Key("refresh"), p, btnGhost, "刷新房间", st.busy).Clicked() {
-			refresh()
-		}
-	})
 	if st.notice != "" {
 		d6Xs(c, p, st.notice).Wrap().FillWidth()
 	}
@@ -180,100 +186,10 @@ func (a *App) sharedRoomChat(c *ui.Context, p *theme.Palette) {
 	if room.ID != id {
 		if st.busy {
 			d6Xs(c, p, "正在读取消息…")
+		} else if d6SmButton(c.Key("retry-read"), p, btnOutline, "重新加载房间", false).Clicked() {
+			refresh()
 		}
 		return
 	}
-	names := map[string]string{}
-	counts := map[string]int{}
-	for _, m := range room.Members {
-		names[m.Seat] = m.Name + " · " + cpShortID(m.Seat)
-		for _, s := range m.Slugs {
-			counts[s]++
-		}
-	}
-	if len(room.Posts) == 0 {
-		ui.Column(c).FillWidth().Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() { d6Xs(c, p, "发消息开始讨论，或用 @all 邀请所有 Bot。") })
-	} else {
-		st.list.Key = func(j int) any {
-			if j >= 0 && j < len(room.Posts) {
-				return room.Posts[j].ID
-			}
-			return j
-		}
-		ui.List(c, &st.list, len(room.Posts), func(j int) {
-			post := room.Posts[j]
-			ui.Column(c.Key(post.ID)).FillWidth().Gap(6).Padding(8, 0).Children(func() {
-				roomBubble(c, p, names[post.Author]+" · "+post.At.Local().Format("01-02 15:04"), post.Text, post.Author == seat)
-				for _, r := range post.Replies {
-					label := "@" + r.Slug + " · " + names[r.Seat]
-					if r.Status == "done" {
-						roomBubble(c, p, label, r.Text, false)
-						continue
-					}
-					status := swarmLabels[r.Status]
-					expired := g.view.Now.Sub(post.At) >= 5*time.Minute
-					if expired && (r.Status == "pending" || r.Status == "running") {
-						status = "已过期"
-					}
-					if status == "" {
-						status = r.Status
-					}
-					d6Xs(c, p, label+" · "+status)
-					if r.Seat == seat && !expired && r.Status == "pending" {
-						ui.Row(c.Key(r.ID)).Wrap().Gap(6).Children(func() {
-							if d6SmButton(c.Key("approve"), p, btnOutline, "批准 @"+r.Slug+" 回复", st.busy).Clicked() {
-								a.clusterTalk(g, clusterAction{Room: id, Op: "claim", ID: r.ID})
-							}
-							if d6SmButton(c.Key("reject"), p, btnGhost, "拒绝", st.busy).Clicked() {
-								a.clusterTalk(g, clusterAction{Room: id, Op: "reject", ID: r.ID})
-							}
-						})
-					}
-				}
-			})
-		}).FillWidth().Grow(1).MinHeight(0).Padding(8, botIMPadX)
-	}
-	ui.Column(c.Key("compose")).FillWidth().Shrink(0).Gap(8).Padding(10, botIMPadX).Children(func() {
-		ui.Scroll(c.Key("mentions")).FillWidth().MaxHeight(80).Children(func() {
-			ui.Row(c).Wrap().Gap(6).FillWidth().Children(func() {
-				mention := func(tag, label string) {
-					if d6SmButton(c.Key(tag), p, btnOutline, label, false).Clicked() {
-						st.draft = strings.TrimSpace(strings.TrimSpace(st.draft)+" "+tag) + " "
-					}
-				}
-				mention("@all", "@all")
-				for _, m := range room.Members {
-					for _, s := range m.Slugs {
-						tag := "@" + s
-						if s == "all" || counts[s] > 1 {
-							tag += ":" + cpShortID(m.Seat)
-						}
-						mention(tag, tag+" · "+m.Name)
-					}
-				}
-			})
-		})
-		send := func() {
-			if !st.busy && strings.TrimSpace(st.draft) != "" {
-				a.clusterTalk(g, clusterAction{Op: "post", Room: id, ID: qwPaUUID(), Text: st.draft})
-			}
-		}
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			artGInputSz(c.Key("draft"), p, &st.draft, "发消息，@名字 邀请 Bot 回复", 38, textSm, lhSm).Grow(1).MinWidth(0).OnSubmit(send)
-			if d6SmButton(c.Key("send"), p, btnPrimary, "发送", st.busy || strings.TrimSpace(st.draft) == "").Clicked() {
-				send()
-			}
-		})
-	})
-}
-
-func roomBubble(c *ui.Context, p *theme.Palette, name, text string, self bool) {
-	bg, fg := p.Card, p.Foreground
-	if self {
-		bg, fg = p.ChatUserBg, w3UserFg(p)
-	}
-	ui.Column(c).AlignSelf(botIMBubbleAlign(self)).MaxWidthPercent(78).Gap(4).Children(func() {
-		d6Xs(c, p, name).AlignSelf(botIMBubbleAlign(self))
-		ui.Column(c).Padding(8, 12).Background(bg).Radius(botIMBubbleR).Border(1, p.Border.Alpha(.5)).Selectable().Children(func() { ui.Text(c, text).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Wrap() })
-	})
+	a.sharedRoomIM(c, p, g, st, refresh)
 }

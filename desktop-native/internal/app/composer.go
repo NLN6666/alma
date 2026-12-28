@@ -76,18 +76,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	if noModel && (!home || a.routed != "") {
 		a.cmpNoModelHint(c, p)
 	}
-	form := ui.Column(c).Border(1, p.Border)
-	// Concentric with the window's corner (n1_wincorners.go); the hero
-	// sits mid-page and keeps the chat composer's radius.
-	fb := form.Bounds()
-	if home || !a.qwQuickChat() {
-		fb = ui.Rect{} // in the messages' column (mainpane.go): clear of the window's corner
-	}
-	formR := n1ConcentricRadius(c, fb, 18.875)
-	form.Radius(formR)
+	form, formR := a.composerFrame(c, p, home)
 	if !sideDock {
 		a.asNoteForm(form) // the Appshot fly's drop target (as_service.go)
-		// Where the PiP panel rests above (bz_pip.go).
 		a.bzNoteComposer(form.Bounds())
 	}
 	dragOver := form.FileDragOver() || (!home && !sideDock && a.cmp.paneDrop)
@@ -162,10 +153,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.cmpSetExpanded(key, false) // composer_expand.go: sent, it closes
 		return true
 	}
-	submitKey, _ := a.settingAt("keybindings.sendMessage").(string)
-	if submitKey == "" {
-		submitKey = "Enter"
-	}
+	submitKey := a.composerSendKey()
 	expanded := a.cmpExpanded(key) // composer_expand.go: a page to write in, where Enter breaks the line
 	keyTip := func(s string) string { return s }
 	if expanded {
@@ -195,9 +183,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			taPadR = 9.8
 		}
 		taBox.Children(func() { ta = ui.TextAreaBase(c, &text) })
-		ta.Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
-			Margin(4.875, 0, 0, 0).Padding(9.75, taPadR, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
-			Background(ui.Transparent).BorderWidth(0).Disabled(noModel).
+		composerTextField(ta, p, placeholder, home, taPadR).Disabled(noModel).
 			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Composing() {
@@ -371,7 +357,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.czCaret(c, p, ta, key, text, textSm)
 		// p1: prompt-toolbar is 35.75 (p-1 around 29.25); 3.4 / 2.95 left the form
 		// 0.175 short, the scroller 0.15 tall and bottom-anchored chats 1px low.
-		bar := ui.Row(c.Key("cmp-toolbar")).Height(29.3).Margin(3.225, 0, 3.225, 0).Padding(0, 4.9, 0, a.cgToolbarPadL(3.3)).Gap(3.2).AlignItems(ui.Center) // cg_align.go
+		bar := a.composerToolbar(c)
 		// @container/toolbar: the model's label shows from @xl up, told by
 		// the toolbar's width in the frame before (0 on the first frame).
 		barW := bar.Bounds().W
@@ -589,6 +575,33 @@ func (a *App) cmpIncognitoAction(c *ui.Context, p *theme.Palette, key string, di
 	if b.Clicked() && !disabled {
 		a.cmpSetIncognito(key, !on)
 	}
+}
+
+func (a *App) composerFrame(c *ui.Context, p *theme.Palette, home bool) (ui.Element, float32) {
+	form := ui.Column(c).Border(1, p.Border)
+	var bounds ui.Rect
+	if !home && a.qwQuickChat() {
+		bounds = form.Bounds()
+	}
+	radius := n1ConcentricRadius(c, bounds, 18.875)
+	return form.Radius(radius), radius
+}
+
+func (a *App) composerSendKey() string {
+	if key, _ := a.settingAt("keybindings.sendMessage").(string); key != "" {
+		return key
+	}
+	return "Enter"
+}
+
+func composerTextField(ta ui.Element, p *theme.Palette, placeholder string, home bool, padR float32) ui.Element {
+	return ta.Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
+		Margin(4.875, 0, 0, 0).Padding(9.75, padR, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm).
+		Background(ui.Transparent).BorderWidth(0)
+}
+
+func (a *App) composerToolbar(c *ui.Context) ui.Element {
+	return ui.Row(c.Key("cmp-toolbar")).Height(29.3).Margin(3.225, 0, 3.225, 0).Padding(0, 4.9, 0, a.cgToolbarPadL(3.3)).Gap(3.2).AlignItems(ui.Center)
 }
 
 // cmpSubmitButton is PromptInputSubmit: a primary disc when ready, a mute

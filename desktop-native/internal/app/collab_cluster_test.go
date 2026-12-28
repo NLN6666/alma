@@ -76,6 +76,7 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	st := g.chatFor(id)
 	st.current = clusterResult{Seat: local, Room: clusterConversation{ID: id, Revision: 1, Title: "设计讨论", Members: []clusterRoomMember{{local, i.User, "工作站", []string{"lead"}}, {remote, x.From, "远端", []string{"review"}}}, Posts: []clusterPost{{ID: qwPaUUID(), Author: remote, At: v.Now, Text: "@all 看看方案", Replies: []clusterReply{{ID: x.ID, Seat: local, Slug: "lead", Status: "pending"}, {ID: qwPaUUID(), Seat: remote, Slug: "review", Status: "pending"}}}}}}
 	a.cv.page = v.roomRoute(id)
+	st.current.Room.Posts = append(st.current.Room.Posts, clusterPost{ID: qwPaUUID(), Author: local, At: v.Now, Text: "确认方案", Replies: []clusterReply{{ID: qwPaUUID(), Seat: remote, Slug: "review", Status: "done", Text: "我来检查跨主机消息。"}}})
 	tt = ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).FillWidth().FillHeight().Children(func() { a.cvPage(c, theme.Light()) })
 	}, 430, 680)
@@ -93,13 +94,40 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	shot("chat")
+	left, lok := tt.Find("我来检查跨主机消息。")
+	right, rok := tt.Find("确认方案")
+	if !lok || !rok || left.X >= right.X || right.X+right.W > 430 {
+		t.Fatal("incorrect bubble alignment", left, right, tt.Texts())
+	}
+	st.current.Room.Revision++
 	st.current.Room.Members[1].Slugs = []string{"all"}
 	st.draft = ""
 	tag := "@all:" + cpShortID(remote)
-	click(tag + " · 远端")
+	click("@all · 远端")
 	if st.draft != tag+" " {
 		t.Fatal("single Bot mention expanded to broadcast", st.draft)
 	}
+	st.current.Room.Revision++
+	st.current.Room.Members[1].Slugs = []string{"lead"}
+	st.current.Room.Posts[0].Replies[1].Slug = "lead"
+	st.current.Room.Posts[1].Replies[0].Slug = "lead"
+	wire := "@lead:" + cpShortID(remote) + "  确认方案"
+	st.current.Room.Posts[1].Text = wire
+	st.current.Room.Posts[1].Replies[0].Text = "**已收到**，我来检查跨主机消息。"
+	st.draft = ""
+	tt = ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().FillHeight().Background(theme.Dark().Background).Children(func() { a.cvPage(c, theme.Dark()) })
+	}, 1050, 680)
+	click("@lead · 远端")
+	if st.stream.entries[3].text != "@lead（远端）  确认方案" || st.current.Room.Posts[1].Text != wire {
+		t.Fatal("qualified mention display changed the submitted message")
+	}
+	if st.draft != "@lead:"+cpShortID(remote)+" " {
+		t.Fatal("wrong seat", st.draft)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	shot("chat-wide")
 	if len(clusterChoices([]api.BotProfile{{ID: "bot", Slug: "all", Enabled: true}}, nil)) != 1 {
 		t.Fatal("valid Bot excluded from cluster")
 	}
@@ -127,6 +155,8 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 	seat, other := qwPaUUID(), qwPaUUID()
 	v := clusterView{User: i.User, Project: i.Project, DeviceID: qwPaUUID(), Presence: qwPaUUID(), SupportsRooms: true, Now: time.Now()}
 	v.Nodes = []clusterNode{{User: i.User, DeviceID: v.DeviceID, Seat: seat, Name: "Desk", Roster: "lead"}, {User: x.From, DeviceID: qwPaUUID(), Seat: other, Name: "Peer", Roster: "review"}}
+	var revision atomic.Int32
+	var reads atomic.Int32
 	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		out := json.NewEncoder(w)
@@ -155,9 +185,13 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 					t.Error("bad selection", q.Bots, q.Text)
 				}
 			case "post":
-				room.Revision++
+				room.Revision += int(revision.Add(1))
 				room.Posts = []clusterPost{{ID: q.ID, Author: seat, At: v.Now, Text: q.Text}}
 			case "read":
+				if reads.Add(1) == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
 				room.Title = "Invited"
 				room.Posts = []clusterPost{{ID: x.ID, Author: other, At: v.Now, Text: "From peer"}}
 			default:
@@ -198,6 +232,19 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 	if len(g.view.Rooms) != 1 || !tt.HasText("Rooms") || !tt.HasText("Team") || len(created()) != 0 {
 		t.Fatal(tt.Texts())
 	}
+	a.sidebarShown = false
+	for range 20 {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
+	if title, ok := tt.Find("Team"); !ok || title.Y > 60 || title.X < 300 || a.current != "" {
+		t.Fatal("missing room title with sidebar hidden", title, tt.Texts())
+	}
+	a.sidebarShown = true
+	for range 20 {
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
+	}
 	id := g.view.Rooms[0].ID
 	st := g.chats[id]
 	if a.cvRoute() != v.roomRoute(id) {
@@ -206,17 +253,33 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 	st.draft = "hello team"
 	tt.Frame()
 	tt.Frame()
-	if err := tt.Click("发送"); err != nil {
+	if err := tt.Click(i18n.T("chat.sendMessage", "Send message")); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	pump(func() bool { return !st.busy })
 	if !tt.HasText("hello team") || st.draft != "" {
 		t.Fatal(tt.Texts())
 	}
+	st.draft = "keyboard send"
+	tt.Frame()
+	if err := tt.Click(cmpFieldName(false)); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	pump(func() bool { return !st.busy })
+	if !tt.HasText("keyboard send") || st.draft != "" || len(created()) != 0 {
+		t.Fatal(tt.Texts())
+	}
 	st.draft = "private draft"
 	old := g.view.Rooms
+	g.chatFor("evicted")
+	g.chatFor("unsent").draft = "keep"
 	g.view.Rooms = nil
 	a.syncClusterChat(g, old, st.created.Add(-time.Second))
+	if g.chats["evicted"] != nil || g.chats["unsent"] == nil {
+		t.Fatal("incorrect draft retention")
+	}
 	if len(g.view.Rooms) != 1 {
 		t.Fatal("stale heartbeat removed new room")
 	}
@@ -231,6 +294,10 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 	}
 	tt.Frame()
 	pump(func() bool { return g.chats[invite] != nil && !g.chats[invite].busy })
+	if err := tt.Click("重新加载房间"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	pump(func() bool { return !g.chats[invite].busy })
 	if !tt.HasText("From peer") || g.chats[invite].draft != "" || len(created()) != 0 {
 		t.Fatal(tt.Texts())
 	}
@@ -244,7 +311,7 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 	a.collab.native.connected = false
 	tt.Frame()
 	tt.Frame()
-	if tt.HasText("hello team") || tt.HasText("Invited") {
+	if tt.HasText("keyboard send") || tt.HasText("Invited") {
 		t.Fatal("room survived logout")
 	}
 }

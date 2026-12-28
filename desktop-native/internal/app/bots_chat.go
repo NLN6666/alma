@@ -233,13 +233,23 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	a.botsEnsureMaps()
-	T := i18n.T
 	// Every member thinking now lights up: they think at once.
 	thinking := map[string]bool{}
 	for _, id := range a.botRoomThinking(room) {
 		thinking[id] = true
 	}
+	a.roomBanner(c, p, room, thinking, nil)
+}
 
+// Project rooms supply their own controls. Local management must never
+// receive a project seat or a remote room identifier.
+type sharedRoomControls struct {
+	mention func(api.BotRoomMember)
+	tools   func()
+}
+
+func (a *App) roomBanner(c *ui.Context, p *theme.Palette, room *api.BotRoom, thinking map[string]bool, shared *sharedRoomControls) {
+	T := i18n.T
 	ui.Column(c.Key("room-banner-"+room.ThreadID)).Shrink(0).Margin(0, 13, 6.5, 13).Padding(8.5, 11).Gap(6.5).
 		Radius(8.125).Background(p.Card).Border(1, p.Border).Children(func() {
 		// Row 1: Room controls + member chips
@@ -255,7 +265,16 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						bg = p.Foreground.Alpha(.08)
 						border = col.Alpha(.75)
 					}
-					chip := ui.Row(c.Key("rm-mem-"+m.BotID)).Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
+					var chip ui.Element
+					if shared != nil {
+						chip = ui.ButtonBase(c.Key("rm-mem-" + m.BotID)).Label(m.Name).Tooltip("点名 " + m.Name)
+						if chip.Clicked() {
+							shared.mention(m)
+						}
+					} else {
+						chip = ui.Row(c.Key("rm-mem-" + m.BotID))
+					}
+					chip.Padding(2.5, 8).Gap(5).AlignItems(ui.Center).
 						Radius(999).Background(bg).Border(1, border)
 					chip.Children(func() {
 						// A speaking bot's state is a pulsing dot on its avatar;
@@ -273,6 +292,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
 					})
 				}
+				if shared != nil {
+					return
+				}
 				// Add member toggle button
 				addLabel := T("bots.room.addMember", "+ Member")
 				if a.bots.roomMemberAddOpen == room.ThreadID {
@@ -287,6 +309,10 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 				}
 			})
 
+			if shared != nil {
+				shared.tools()
+				return
+			}
 			// Budget / Pause controls. A room is a group chat: who speaks
 			// next is up to the bots, so there is no mode or turn count.
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
@@ -328,6 +354,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 			})
 		})
 
+		if shared != nil {
+			return
+		}
 		if room.Paused && room.PauseReason != nil && *room.PauseReason != "" {
 			reason := *room.PauseReason
 			if reason == "Paused by user" {

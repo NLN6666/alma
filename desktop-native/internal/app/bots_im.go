@@ -272,10 +272,6 @@ func botIMMsgTime(m *api.Message) time.Time {
 // minutes grouped, and a time separator after a pause of more than 5 minutes
 // or a change of day. In a DM the new day opens a group and shows its date.
 func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
-	const (
-		groupGap = 2 * time.Minute
-		sepGap   = 5 * time.Minute
-	)
 	rows := make([]botIMRow, 0, len(msgs))
 	dm := a.botRoomFor(ts.id) == nil
 	generating := a.generating[ts.id]
@@ -287,6 +283,15 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 		}
 		rows = append(rows, botIMRow{msg: m, s: a.botIMSenderOf(ts, m), t: botIMMsgTime(m), dm: dm, live: generating && i == tail})
 	}
+	groupBotRows(rows)
+	return rows
+}
+
+func groupBotRows(rows []botIMRow) {
+	const (
+		groupGap = 2 * time.Minute
+		sepGap   = 5 * time.Minute
+	)
 	sameGroup := func(a, b *botIMRow) bool {
 		if a.s.key != b.s.key {
 			return false
@@ -303,7 +308,7 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 		if i > 0 && !rows[i-1].t.IsZero() && !r.t.IsZero() {
 			prev := &rows[i-1]
 			newDay := !cvTeamSameDay(prev.t, r.t)
-			if dm && newDay {
+			if r.dm && newDay {
 				prev.tail, r.head = true, true
 				r.sep = czDayHM(r.t, true)
 			} else if newDay || r.t.Sub(prev.t) > sepGap {
@@ -319,7 +324,6 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 			r.gap = botIMInsideGap
 		}
 	}
-	return rows
 }
 
 // botIMChat is the pane's content for a bot room or a bot DM: the stream,
@@ -442,22 +446,40 @@ func (a *App) botIMListState(threadID string) *ui.ListState {
 	a.botsEnsureMaps()
 	ls := a.bots.imLists[threadID]
 	if ls == nil {
-		ls = &ui.ListState{
-			FollowEnd:       true,
-			FollowAnimation: &ui.Smooth,
-			FollowFrameRate: sfStreamFPS,
-			Estimate:        64,
-		}
+		ls = newBotIMList()
 		a.bots.imLists[threadID] = ls
 	}
 	return ls
+}
+
+func newBotIMList() *ui.ListState {
+	return &ui.ListState{FollowEnd: true, FollowAnimation: &ui.Smooth, FollowFrameRate: sfStreamFPS, Estimate: 64}
 }
 
 // botIMRow draws one message: its time separator, then the bubble — with the
 // sender's avatar and name on a group's head — on the left for a bot, on the
 // right for the user.
 func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, avail float32) {
-	ui.Column(c.Key("im-row-" + r.msg.ID)).Shrink(0).Children(func() {
+	a.botIMRowFrame(c, p, r, r.msg.ID, botIMBodyPct(r), func(hovered bool) {
+		a.botIMActions(c, p, ts, r, hovered)
+	}, func() {
+		if botIMHasBubble(r.msg) {
+			a.botIMBubble(c, p, ts, r, avail)
+		}
+		if !r.s.self && len(botIMHerdrChats(r.msg)) > 0 {
+			ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
+				Children(func() { a.n3aHerdrCards(c, p, r.msg) })
+		}
+		if !r.s.self {
+			a.d6RoutineChip(c, p, r.msg, r.live)
+		}
+		a.n3aReactionChips(c, p, r.msg, r.s.self)
+	})
+}
+
+// Only local thread rows own message actions and executable content.
+func (a *App) botIMRowFrame(c *ui.Context, p *theme.Palette, r *botIMRow, id string, width float32, actions func(bool), body func()) {
+	ui.Column(c.Key("im-row-" + id)).Shrink(0).Children(func() {
 		if r.sep != "" {
 			ui.Row(c.Key("im-sep")).Padding(6.5, 0, 6.5, 0).Justify(ui.Center).Children(func() {
 				ui.Text(c, r.sep).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
@@ -469,8 +491,8 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 		}
 		hovered := row.Hovered()
 		row.Children(func() {
-			if r.s.self {
-				a.botIMActions(c, p, ts, r, hovered) // bots_im_actions.go: on the bubble's outer side
+			if r.s.self && actions != nil {
+				actions(hovered)
 			}
 			if !r.s.self && !r.dm {
 				// A sender's bubbles share one left edge: the avatar stands in
@@ -483,9 +505,8 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 					})
 				}
 			}
-			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
-			herdrChats := !r.s.self && len(botIMHerdrChats(r.msg)) > 0
-			if herdrChats {
+			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(width)
+			if r.msg != nil && !r.s.self && len(botIMHerdrChats(r.msg)) > 0 {
 				col.AlignItems(ui.Start) // the cards' width doesn't stretch a short bubble
 			}
 			col.Children(func() {
@@ -493,25 +514,10 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 					ui.Text(c, r.s.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 						MaxLines(1).Ellipsis("…").Margin(0, 0, 3, 0).Unselectable()
 				}
-				if botIMHasBubble(r.msg) {
-					a.botIMBubble(c, p, ts, r, avail)
-				}
-				// The herdr chats the reply handed work to or points at: their
-				// cards under its bubble, as Alma's chat list puts them under the
-				// reply (n3a_herdrcards.go). The stream hides the tool rows that
-				// print them, so without this the main conversation (Alma's DM)
-				// named a chat no one could open (yetone, 12-22: hc:t1fx).
-				if herdrChats {
-					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
-						Children(func() { a.n3aHerdrCards(c, p, r.msg) })
-				}
-				if !r.s.self {
-					a.d6RoutineChip(c, p, r.msg, r.live)
-				}
-				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
+				body()
 			})
-			if !r.s.self {
-				a.botIMActions(c, p, ts, r, hovered)
+			if !r.s.self && actions != nil {
+				actions(hovered)
 			}
 		})
 	})
@@ -528,7 +534,7 @@ func botIMSeed(s botIMSender) string {
 // botIMBubble is a message's bubble: its text and its images or files, in
 // the card with its hairline for a bot and in Alma's chat's own user card
 // for the user.
-func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, avail float32) {
+func botIMBubbleFrame(c *ui.Context, p *theme.Palette, r *botIMRow) (ui.Element, ui.Color) {
 	bg, fg := p.Card, p.Foreground
 	if r.s.self {
 		// The user's turn as Alma's chat draws it (mz_user.go), not the
@@ -560,6 +566,11 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		bubble.Border(1, p.Border.Alpha(.5))
 	}
 	bubble.Selectable()
+	return bubble, fg
+}
+
+func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, avail float32) {
+	bubble, fg := botIMBubbleFrame(c, p, r)
 	a.botIMMenu(c, bubble, ts, r.msg)         // bots_im_actions.go
 	a.n3aFlashRow(c, p, ts, bubble, r.msg.ID) // a quote's jump lands here
 	// An image's widest, inside the bubble's padding and the avatar's column.
@@ -691,9 +702,10 @@ func botIMBodyPct(r *botIMRow) float32 {
 }
 
 type botIMMd struct {
-	base *markdown.Theme
-	fg   ui.Color
-	o    markdown.Options
+	base   *markdown.Theme
+	fg     ui.Color
+	o      markdown.Options
+	shared markdown.Options
 }
 
 var botIMMds = map[*App]*botIMMd{}
@@ -701,6 +713,10 @@ var botIMMds = map[*App]*botIMMd{}
 // botIMMarkdownText is a bot's Markdown text in its bubble: Alma's prose,
 // at the bubble's 14px and 1.5, tables scrolling inside the bubble.
 func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
+	a.roomMarkdown(c, p, text, false)
+}
+
+func (a *App) roomMarkdown(c *ui.Context, p *theme.Palette, text string, shared bool) {
 	s := a.msgMarkdown(p)
 	m := botIMMds[a]
 	if m == nil {
@@ -723,9 +739,16 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
 		th.FontSize, th.LineHeight = botIMTextSize, botIMTextLH
 		th.Text = p.Foreground
 		m.o.Theme = &th
+		// Cross-host text shares typography, not local image loaders, links,
+		// HTML overlays or interactive code blocks.
+		m.shared = markdown.Options{Theme: &th, Extensions: s.prose.Extensions, WrapCode: s.prose.WrapCode}
+	}
+	opts := &m.o
+	if shared {
+		opts = &m.shared
 	}
 	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Children(func() {
-		markdown.View(c, strings.TrimSpace(text), &m.o)
+		markdown.View(c, strings.TrimSpace(text), opts)
 	})
 }
 
