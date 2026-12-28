@@ -682,6 +682,55 @@ func TestSecondScaffoldUsesVeterans(t *testing.T) {
 	wantErr(t, err, "fresh scaffold")
 }
 
+func TestCodexLaunchBrief(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1"))
+	if _, err := r.svc.UpdateUnit(obj("unit", at(s, "slots.0.unit.callsign"), "agent", "codex")); err != nil {
+		t.Fatal(err)
+	}
+	task := strings.Repeat("测试多行军令\n", 800) + "最后一条"
+	b := obj("squad", at(s, "id"), "task", task, "scoutOnly", true)
+	var prompts []string
+	r.svc.host.StartHerdr = func(_ context.Context, h HerdrStart) (string, error) {
+		prompts = append(prompts, h.Text)
+		if len(prompts) == 1 {
+			_, err := r.svc.Deploy(ctx, b)
+			wantErr(t, err, "already deploying")
+			return "", errors.New("terminal closed")
+		}
+		return "hc:t7", nil
+	}
+	_, err := r.svc.Deploy(ctx, b)
+	wantErr(t, err, "terminal closed")
+	v, err := r.svc.Deploy(ctx, b)
+	d := must(t, v, err)
+	id := at(d, "op.id").(string)
+	if len(prompts) != 2 || strings.ContainsAny(prompts[1], "\r\n") || len(prompts[1]) > 256 || !strings.Contains(prompts[1], "alma legion watch --brief --op "+id) {
+		t.Fatal(prompts)
+	}
+	panel, err := json.Marshal([]any{r.svc.Active(), r.op(id)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(panel), "最后一条") {
+		t.Fatal("panel exposed full orders")
+	}
+	q := obj("op", id, "lead", "herdr:hc:t7")
+	_, err = r.svc.LaunchBrief(obj("op", id, "lead", "herdr:hc:t8"))
+	wantErr(t, err, "no active launch orders")
+	v, err = r.open("legion.json").LaunchBrief(q)
+	brief := at(must(t, v, err), "brief").(string)
+	if brief != at(d, "brief") || !strings.Contains(brief, task) || !strings.Contains(brief, "scouting only") {
+		t.Fatal("missing launch orders")
+	}
+	if _, err := r.svc.Debrief(ctx, obj("op", id, "end", "stop")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.svc.LaunchBrief(q)
+	wantErr(t, err, "no active launch orders")
+}
+
 func TestDeployAndWin(t *testing.T) {
 	r := newRig(t)
 	s := r.scaffold(obj("projectId", "p1", "template", "light"))

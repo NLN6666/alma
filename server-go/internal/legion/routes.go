@@ -69,6 +69,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/legion/lesson", ok, plain(s.Lesson))
 	// The battle: the user's, from the panel and the phone.
 	get("/api/legion/op", plain(s.OpOf))
+	get("/api/legion/brief", plain(s.LaunchBrief))
 	get("/api/legion/active", func(*http.Request, *jsonx.Object) (any, error) { return s.Active(), nil })
 	get("/api/legion/bases", func(r *http.Request, _ *jsonx.Object) (any, error) { return s.Bases(r.Context()), nil })
 	post("/api/legion/confirm", ok, plain(s.Confirm))

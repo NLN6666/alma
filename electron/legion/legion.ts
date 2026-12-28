@@ -149,6 +149,7 @@ interface Store {
     units: Unit[];
     squads: Squad[];
     ops: Op[];
+    launchBriefs?: Record<string, string>;
 }
 
 const OBJECTIVE_TIMEOUT_MS = 15 * 60_000;
@@ -196,6 +197,7 @@ const HISTORY_MAX = 40;
 
 export class LegionService {
     private store: Store = { version: 1, units: [], squads: [], ops: [] };
+    private launching = new Set<string>();
     private timer: NodeJS.Timeout | null = null;
     private ticking = false;
     private mappedOld = false;
@@ -225,6 +227,7 @@ export class LegionService {
                     units: Array.isArray(raw.units) ? raw.units : [],
                     squads: Array.isArray(raw.squads) ? raw.squads : [],
                     ops: Array.isArray(raw.ops) ? raw.ops : [],
+                    launchBriefs: raw.launchBriefs,
                 };
         } catch (err) {
             if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') console.warn('[legion] load:', err instanceof Error ? err.message : err);
@@ -650,6 +653,16 @@ export class LegionService {
         if (!task) throw new LegionError(400, 'task required');
         const running = this.activeOp(s.id);
         if (running) throw new LegionError(409, `${s.name} is already in operation ${running.id}; debrief or end it first`);
+        if (this.launching.has(s.id)) throw new LegionError(409, `${s.name} is already deploying`);
+        this.launching.add(s.id);
+        try {
+            return await this.launch(s, task, b);
+        } finally {
+            this.launching.delete(s.id);
+        }
+    }
+
+    private async launch(s: Squad, task: string, b: Record<string, unknown>) {
         const members = this.members(s);
         const cmd = members.find(m => m.unit.role === 'cmd')?.unit;
         const orders = { ...DEFAULT_ORDERS, ...s.orders };
@@ -688,7 +701,7 @@ export class LegionService {
         const op: Op = {
             id: newId('op'),
             squadId: s.id,
-            task: task.slice(0, 4000),
+            task,
             lead: '',
             state: 'active',
             startedAt: this.now(),
@@ -707,6 +720,7 @@ export class LegionService {
             estimate: estimate([{ title: '', tasks: fighting.filter(m => m.role !== 'sco').map(m => ({ callsign: m.callsign, what: '' })) }], fighting.map(m => this.unit(m.unitId)!).filter(Boolean)),
         };
         const brief = commanderBrief({ op, squad: s, members });
+        op.task = task.slice(0, 4000); // Bound only the panel preview.
         const title = `${s.name}: ${task.split('\n')[0].slice(0, 60)}`;
         let lead = str(b.lead);
         let threadId: string | undefined;
@@ -720,9 +734,15 @@ export class LegionService {
             this.host.startLead({ ref: lead, goal: task, title });
         } else {
             if (!this.host.startHerdr) throw new LegionError(503, 'herdr is not available on this computer');
-            const pane = await this.host.startHerdr({ text: brief, agent: cmd.agent, title, cwd: s.cwd, new_workspace: true, ...(cmd.model ? { args: ['--model', cmd.model] } : {}), ...(cmdEffort ? { reasoningEffort: cmdEffort } : {}) });
+            // A long ConPTY paste can split into several Codex drafts and absorb Enter.
+            let text = brief;
+            if (cmd.agent === 'codex') {
+                text = `<legion-op id="${op.id}">You command this squad. Run \`alma legion watch --brief --op ${op.id}\` and follow its orders. If unavailable, stop; do not redeploy.</legion-op>`;
+            }
+            const pane = await this.host.startHerdr({ text, agent: cmd.agent, title, cwd: s.cwd, new_workspace: true, ...(cmd.model ? { args: ['--model', cmd.model] } : {}), ...(cmdEffort ? { reasoningEffort: cmdEffort } : {}) });
             lead = `herdr:${pane}`;
             this.host.startLead({ ref: lead, goal: task, title });
+            if (cmd.agent === 'codex') (this.store.launchBriefs ??= {})[op.id] = brief;
         }
         op.lead = lead;
         this.store.ops.push(op);
@@ -786,6 +806,7 @@ export class LegionService {
             // --end is the commander or the user stopping it, told apart from a loss, given up on with --lost (Discord: jym).
             op.state = won ? 'won' : gaveUp ? 'lost' : 'ended';
             op.endedAt = now;
+            if (this.store.launchBriefs) delete this.store.launchBriefs[op.id];
             if (endWhy) op.summary = endWhy.slice(0, 2000);
             for (const m of op.members ?? []) {
                 const open = m.segments[m.segments.length - 1];
@@ -1403,6 +1424,13 @@ export class LegionService {
     }
 
     // ── The user, from the battle panel ──────────────────────────────
+
+    launchBrief(q: Record<string, unknown>): { brief: string } {
+        const op = this.findOp(q.op);
+        const brief = this.store.launchBriefs?.[op.id];
+        if (op.state !== 'active' || !brief || op.lead !== str(q.lead)) throw new LegionError(403, 'no active launch orders for this commander');
+        return { brief };
+    }
 
     /** An operation by id, by its commander, or by a member's conversation. */
     op(q: Record<string, unknown>): OpView {

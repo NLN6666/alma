@@ -121,6 +121,8 @@ type store struct {
 	Units   []*Unit  `json:"units"`
 	Squads  []*Squad `json:"squads"`
 	Ops     []*Op    `json:"ops"`
+
+	LaunchBriefs map[string]string `json:"launchBriefs,omitempty"`
 }
 
 type tellQueue struct{ msgs []string }
@@ -129,6 +131,8 @@ type tellQueue struct{ msgs []string }
 type Service struct {
 	opts Options
 	host Host
+
+	launching map[string]bool
 
 	mu       sync.Mutex
 	st       store
@@ -227,6 +231,12 @@ func (s *Service) load() {
 		s.broken = true
 	}
 	st := store{Version: 1, Units: []*Unit{}, Squads: []*Squad{}, Ops: []*Op{}}
+	if m := raw["launchBriefs"]; m != nil {
+		if err := json.Unmarshal(m, &st.LaunchBriefs); err != nil {
+			fail("launchBriefs", err)
+			return
+		}
+	}
 	if m := raw["units"]; isArray(m) {
 		if err := json.Unmarshal(m, &st.Units); err != nil {
 			fail("units", err)

@@ -7689,6 +7689,7 @@ The commander, during an operation (this conversation's; --op ID for another):
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
   lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
   watch                              the operation as it stands (shows each member's resolved @base)
+  watch --brief --op ID              read the active Codex commander's launch orders
   pause | resume                     hold the squad, or let it go on
   ops [--squad S]                    operations, newest first
   recruit [--role cmd|eng|rev|sco] [--agent alma|claude|codex|pi|omp|agy] [--model M] [--base local|ID|LABEL] [--callsign C] [--squad S] [--area DIR]
@@ -7729,7 +7730,7 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             if (o.error) {
                 const msg = typeof o.error === 'string' ? o.error : o.error.message;
-                if (soft) throw new Error(msg);
+                if (soft) throw Object.assign(new Error(msg), { status: resp.status });
                 console.error(`Error: ${msg}`);
                 process.exit(resp.status === 409 ? 3 : 1);
             }
@@ -8137,6 +8138,34 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (sub === 'watch') {
             const op = opFlag();
+            if (has('--brief')) {
+                if (!op || !pane) {
+                    console.error('Usage: alma legion watch --brief --op <id> in the commander’s Herdr pane');
+                    process.exit(1);
+                }
+                // The terminal can start reading before deploy has registered its lead.
+                // Wait only for this id; never replay the deploy or fall back to another op.
+                const deadline = Date.now() + 30_000;
+                for (;;) {
+                    let v;
+                    try {
+                        v = await call('GET', `/api/legion/brief?${q({ op, lead: `herdr:${pane}` })}`, undefined, true);
+                    } catch (err) {
+                        if (err.status !== 404 || err.message !== `no operation ${op}` || Date.now() >= deadline) {
+                            console.error(`Error: ${err.message}`);
+                            process.exit(1);
+                        }
+                        await new Promise(resolve => setTimeout(resolve, 250));
+                        continue;
+                    }
+                    if (!v.brief) {
+                        console.error('Error: No active launch orders for this commander.');
+                        process.exit(1);
+                    }
+                    console.log(v.brief);
+                    return;
+                }
+            }
             const v = await call('GET', `/api/legion/op?${q(op ? { op } : { ref: self })}`);
             console.log(json ? JSON.stringify(v, null, 2) : watchOut(v));
             return;

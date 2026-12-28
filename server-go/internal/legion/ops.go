@@ -68,6 +68,15 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	if running := s.activeOp(x.ID); running != nil {
 		return nil, lerr(409, x.Name+" is already in operation "+running.ID+"; debrief or end it first")
 	}
+	// Scanning and opening a terminal both release the service lock.
+	if s.launching[x.ID] {
+		return nil, lerr(409, x.Name+" is already deploying")
+	}
+	if s.launching == nil {
+		s.launching = make(map[string]bool)
+	}
+	s.launching[x.ID] = true
+	defer delete(s.launching, x.ID)
 	members := s.members(x)
 	var cmd *Unit
 	hasScout := false
@@ -164,13 +173,14 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	}
 	est := estimate([]*Round{{Tasks: tasks}}, units, nil)
 	op := &Op{
-		ID: newID("op"), SquadID: x.ID, Task: cut(task, 4000), State: "active", StartedAt: s.now(),
+		ID: newID("op"), SquadID: x.ID, Task: task, State: "active", StartedAt: s.now(),
 		Debriefs: []Debrief{}, Reworks: Obj{jsonx.NewObject()}, Phase: phase,
 		ScoutOnly: b.Val("scoutOnly") == true && hasScout,
 		Board:     board, Members: fighting, Rounds: []*Round{}, Conflicts: []*Conflict{}, Asks: []*Ask{}, Feed: []FeedItem{},
 		Estimate: &est,
 	}
 	brief := commanderBrief(op, x, members)
+	op.Task = cut(task, 4000) // Only the panel preview is bounded, not the orders.
 	title := x.Name + ": " + cut(firstLine(task), 60)
 	lead := str(b.Val("lead"))
 	threadID := ""
@@ -206,6 +216,12 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			return nil, lerr(503, "herdr is not available on this computer")
 		}
 		hs := HerdrStart{Text: brief, Agent: cmd.Agent, Title: title, Cwd: x.Cwd, NewWorkspace: true, Effort: cmd.Effort}
+		// Codex can split a long ConPTY paste into several drafts and absorb
+		// Enter. Only the generated operation id travels through the terminal.
+		if cmd.Agent == "codex" {
+			hs.Text = `<legion-op id="` + op.ID + `">You command this squad. Run ` +
+				"`alma legion watch --brief --op " + op.ID + "` and follow its orders. If unavailable, stop; do not redeploy.</legion-op>"
+		}
 		if cmd.Model != "" {
 			hs.Args = []string{"--model", cmd.Model}
 		}
@@ -219,6 +235,12 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 				}
 			}
 		})
+		if err == nil && hs.Agent == "codex" {
+			if s.st.LaunchBriefs == nil {
+				s.st.LaunchBriefs = make(map[string]string)
+			}
+			s.st.LaunchBriefs[op.ID] = brief
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -372,6 +394,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			op.State = "ended"
 		}
 		op.EndedAt = &now
+		delete(s.st.LaunchBriefs, op.ID)
 		if ended {
 			op.Summary = cut(endWhy, 2000)
 		}
@@ -1597,6 +1620,21 @@ func (s *Service) rework(op *Op, m *Member, why string) {
 }
 
 // ── The user, from the battle panel ──────────────────────────────────
+
+// LaunchBrief keeps the full orders out of the panel's operation snapshots.
+func (s *Service) LaunchBrief(q *jsonx.Object) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	op, err := s.findOp(q.Val("op"), "")
+	if err != nil {
+		return nil, err
+	}
+	brief := s.st.LaunchBriefs[op.ID]
+	if op.State != "active" || brief == "" || op.Lead != str(q.Val("lead")) {
+		return nil, lerr(403, "no active launch orders for this commander")
+	}
+	return map[string]string{"brief": brief}, nil
+}
 
 // OpOf is an operation by id, by its commander, or by a member's conversation.
 func (s *Service) OpOf(q *jsonx.Object) (any, error) {
