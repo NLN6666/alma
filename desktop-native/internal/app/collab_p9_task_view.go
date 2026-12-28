@@ -104,6 +104,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				return
 			}
 			detail := ts.detail
+			refs := cpRefScope{detail.Mentionable, proj.Nodes, detail.GiteaReferences}
 			caps := detail.Capabilities
 			isArchived := proj.ArchivedAt != nil || detail.Task.ArchivedAt != nil
 			actionsDisabled := ts.busy || isArchived || (ts.pending != nil && ts.pending.unknown)
@@ -112,13 +113,10 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			taskVerStr := strconv.FormatInt(int64(detail.Task.Version), 10)
 			ui.Column(c.Key("td-desc")).Gap(4).Children(func() {
 				if detail.Task.Description != "" {
-					ui.Text(c, detail.Task.Description).FontSize(14).TextColor(cp.ink).Wrap()
+					refs.note(c, cp, detail.Task.Description, 14, cur)
 					a.collabGiteaReferencesSection(c, p, "td-desc-refs", proj.ProjectID, node.ID, taskVerStr, detail.Task.Description, detail.GiteaReferences, button)
 				} else {
 					ui.Text(c, "暂无任务说明。").FontSize(12.5).TextColor(cp.muted)
-				}
-				if len(detail.DescriptionMentions) > 0 {
-					ui.Text(c, "提及成员："+strings.Join(detail.DescriptionMentions, "、")).FontSize(12).TextColor(cp.muted)
 				}
 				for _, att := range detail.DescriptionAttachments {
 					aRow := att
@@ -283,12 +281,8 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						for _, m := range proj.AssignableMembers {
 							mem := m
 							sel := ts.assignDraft[mem.UserID]
-							mark := "☐ "
-							if sel {
-								mark = "☑ "
-							}
-							ui.Row(c.Key("td-as-" + mem.UserID)).Gap(6).AlignItems(ui.Center).Children(func() {
-								if button("td-as-chk-"+mem.UserID, mark+mem.UserName, btnGhost, actionsDisabled) {
+							ui.Row(c.Key("td-as-" + mem.UserID)).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+								if cpMemberChoice(c.Key("td-as-chk-"+mem.UserID), cp, mem, sel, actionsDisabled) {
 									ts.assignDraft[mem.UserID] = !sel
 									if sel && ts.assignPrimary == mem.UserID {
 										ts.assignPrimary = ""
@@ -383,11 +377,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 							for _, m := range proj.AssignableMembers {
 								mem := m
 								sel := ts.accessViewers[mem.UserID]
-								mark := "☐ "
-								if sel {
-									mark = "☑ "
-								}
-								if button("td-acc-v-"+mem.UserID, mark+mem.UserName, btnGhost, actionsDisabled) {
+								if cpMemberChoice(c.Key("td-acc-v-"+mem.UserID), cp, mem, sel, actionsDisabled) {
 									ts.accessViewers[mem.UserID] = !sel
 								}
 							}
@@ -429,8 +419,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						ui.Text(c, "上游前置").FontSize(11.5).TextColor(cp.muted)
 						for _, e := range upEdges {
 							fromID := e.FromNodeID
-							lbl := fmt.Sprintf("← %s（%s）", taskNodeTitle(proj, fromID), collab.ThresholdText(e.Threshold))
-							if button("td-up-"+fromID, lbl, btnGhost, false) {
+							if cpDependency(c, cp, "td-up-"+fromID, "←", taskNodeTitle(proj, fromID), collab.ThresholdText(e.Threshold)) {
 								cur.TaskID = fromID
 								return
 							}
@@ -440,8 +429,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						ui.Text(c, "下游依赖").FontSize(11.5).TextColor(cp.muted)
 						for _, e := range downEdges {
 							toID := e.ToNodeID
-							lbl := fmt.Sprintf("→ %s（%s）", taskNodeTitle(proj, toID), collab.ThresholdText(e.Threshold))
-							if button("td-dn-"+toID, lbl, btnGhost, false) {
+							if cpDependency(c, cp, "td-dn-"+toID, "→", taskNodeTitle(proj, toID), collab.ThresholdText(e.Threshold)) {
 								cur.TaskID = toID
 								return
 							}
@@ -534,14 +522,19 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					if boundName != "" {
 						label = boundName + " · " + boundURL
 					}
-					ui.Text(c, "已绑定 Gitea 仓库："+label).FontSize(12).TextColor(cp.ink).Wrap()
+					ui.Text(c, "已绑定 Gitea 仓库").FontSize(12).TextColor(cp.muted)
+					ui.Text(c, label).FontSize(12).TextColor(cp.ink).Wrap().FillWidth()
 				} else {
 					ui.Text(c, "未绑定 Gitea 仓库。").FontSize(12).TextColor(cp.muted)
 				}
 				if wt := a.collabLocalWorktreeSummary(proj.ProjectID); wt != "" {
 					ui.Text(c, "本机工作树："+wt).FontSize(12).TextColor(cp.muted).Wrap()
 				}
-				ui.Row(c).Gap(6).Wrap().Children(func() {
+				ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+					// Equal bases keep both columns aligned even with different labels.
+					button := func(key, label string, v btnVariant, disabled bool) bool {
+						return mgBtn(c.Key(key), p, btnOpt{V: v, Label: label, Disabled: disabled, Sm: true}).Basis(142).Grow(1).MinWidth(0).Height(32).Clicked()
+					}
 					if !webBuild && a.collab.gitea != "" && boundURL != "" && button("td-browse-repo", "浏览仓库", btnOutline, false) {
 						a.collabOpenNativeCode(proj.ProjectID, node.ID, taskVerStr, "")
 					}
@@ -618,9 +611,19 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				cpDivider(c, cp)
 				ui.Column(c.Key("td-signers")).FillWidth().Padding(8, 0).Gap(8).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf("OA 会签（%d 人）", len(detail.Task.Signoffs))).FontWeight(600).FontSize(12).TextColor(p.Foreground).Grow(1)
+						signed := 0
+						for _, s := range detail.Task.Signoffs {
+							if cpField(s.SignedAt) != "" {
+								signed++
+							}
+						}
+						ui.Text(c, fmt.Sprintf("OA 会签（%d/%d）", signed, len(detail.Task.Signoffs))).FontWeight(600).FontSize(13).TextColor(p.Foreground).Grow(1)
 						if caps.CanSetSigners && button("td-signers-tog", map[bool]string{true: "收起", false: "设置会签人"}[ts.showSigners], btnGhost, false) {
-							ts.showSigners = !ts.showSigners
+							if ts.showSigners {
+								ts.showSigners = false
+							} else {
+								ts.openSigners(detail)
+							}
 						}
 					})
 					for _, s := range detail.Task.Signoffs {
@@ -635,33 +638,25 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						if slices.Contains(detail.IneligibleSigners, s.UserID) {
 							st += "（已失去会签资格）"
 						}
-						ui.Text(c, nm+" · "+st).FontSize(12).TextColor(p.MutedForeground)
-					}
-					if ts.showSigners && caps.CanSetSigners {
-						for _, m := range detail.SignerCandidates {
-							mem := m
-							sel := ts.signersDraft[mem.UserID]
-							mark := "☐ "
-							if sel {
-								mark = "☑ "
-							}
-							if button("td-sg-"+mem.UserID, mark+mem.UserName, btnGhost, actionsDisabled) {
-								ts.signersDraft[mem.UserID] = !sel
-							}
-						}
-						if button("td-sg-save", "保存会签人", btnPrimary, actionsDisabled) {
-							var ids []string
-							for id, ok := range ts.signersDraft {
-								if ok {
-									ids = append(ids, id)
+						ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							name := ui.Text(c, nm).FontSize(13).TextColor(cp.ink).MinWidth(0).Grow(1).Wrap()
+							for _, m := range detail.Mentionable {
+								if m.UserID == s.UserID {
+									cpInfo(c, cp, name, cpMemberInfo(m))
+									break
 								}
 							}
+							ui.Text(c, st).FontSize(12).TextColor(cp.muted).MaxWidth(180).Wrap()
+						})
+					}
+					if ts.showSigners && caps.CanSetSigners {
+						ts.signerPicker(c, cp, detail, actionsDisabled, func(ids []string) {
 							a.collabExecTaskCmd("task.signers.set", "设置会签人", fmt.Sprintf("共 %d 名会签人", len(ids)), "", map[string]any{
 								"projectId": proj.ProjectID,
 								"nodeId":    node.ID,
 								"userIds":   ids,
-							}, nil)
-						}
+							}, func() { ts.showSigners = false })
+						})
 					}
 				})
 			}
@@ -671,7 +666,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				ui.Column(c.Key("td-ms")).Padding(10).Gap(6).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 					ui.Text(c, "里程碑确认").FontWeight(600).FontSize(12).TextColor(p.Foreground)
 					if caps.CanConfirm {
-						g3Textarea(c.Key("td-ms-note"), p, &ts.milestoneNote, "确认说明（可选）", 3).FillWidth()
+						refs.editor(c, cp, "td-ms-note", &ts.milestoneNote, "确认说明（可选）", 3)
 						if caps.CanAttachCommentFiles {
 							a.collabUploadQueueView(c, p, "milestone", proj.ProjectID, node.ID, nil, actionsDisabled, button)
 						}
@@ -704,7 +699,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						}
 						ui.Text(c, who+" · "+mc.At).FontSize(12).TextColor(p.MutedForeground)
 						if mc.Note != nil && *mc.Note != "" {
-							ui.Text(c, *mc.Note).FontSize(12).TextColor(p.Foreground).Wrap()
+							refs.note(c, cp, *mc.Note, 13, cur)
 						}
 						for _, att := range mc.Attachments {
 							aRow := att
@@ -721,7 +716,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				ui.Column(c.Key("td-cursub")).Padding(10).Gap(5).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 					ui.Text(c, agentMarked("当前提交", detail.CurrentSubmissionViaAgent)).FontWeight(600).FontSize(12).TextColor(p.Foreground)
 					if detail.CurrentNote != nil && *detail.CurrentNote != "" {
-						ui.Text(c, *detail.CurrentNote).FontSize(12).TextColor(p.Foreground).Wrap()
+						refs.note(c, cp, *detail.CurrentNote, 13, cur)
 						a.collabGiteaReferencesSection(c, p, "td-curnote-refs", proj.ProjectID, node.ID, taskVerStr, *detail.CurrentNote, detail.GiteaReferences, button)
 					}
 					if detail.CurrentLink != nil && *detail.CurrentLink != "" {
@@ -768,7 +763,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					if detail.Task.Deliverable == "Link" {
 						artGInput(c.Key("td-sub-link"), p, &ts.subLink, "HTTPS 交付链接（必填）", 30).FillWidth()
 					}
-					g3Textarea(c.Key("td-sub-note"), p, &ts.subNote, "交付说明（可 @成员，也可粘贴 PR 链接）", 4).FillWidth()
+					refs.editor(c, cp, "td-sub-note", &ts.subNote, "交付说明（可 @成员，也可粘贴 PR 链接）", 4)
 					if caps.CanAttachFiles {
 						verCopy := detail.Task.Version
 						a.collabUploadQueueView(c, p, "submission", proj.ProjectID, node.ID, &verCopy, actionsDisabled, button)
@@ -873,7 +868,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					if isReval {
 						placeholder = "重验说明（必填）"
 					}
-					g3Textarea(c.Key("td-rev-reason"), p, &ts.reviewReason, placeholder, 3).FillWidth()
+					refs.editor(c, cp, "td-rev-reason", &ts.reviewReason, placeholder, 3)
 					if !isReval && caps.CanAttachCommentFiles {
 						a.collabUploadQueueView(c, p, "review", proj.ProjectID, node.ID, nil, actionsDisabled, button)
 					}
@@ -974,7 +969,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					who = agentMarked(who, cm.ViaAgent)
 					ui.Column(c.Key("td-cm-" + cm.ID)).Padding(8).Gap(3).Radius(swCardRadius).Background(p.Muted).Children(func() {
 						ui.Text(c, who+" · "+cm.At).FontSize(11).TextColor(p.MutedForeground)
-						ui.Text(c, cm.Body).FontSize(12).TextColor(p.Foreground).Wrap()
+						refs.note(c, cp, cm.Body, 13, cur)
 						a.collabGiteaReferencesSection(c, p, "td-cm-refs-"+cm.ID, proj.ProjectID, node.ID, taskVerStr, cm.Body, detail.GiteaReferences, button)
 						for _, att := range cm.Attachments {
 							aRow := att
@@ -985,7 +980,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					})
 				}
 				if caps.CanComment {
-					g3Textarea(c.Key("td-cm-in"), p, &ts.commentBody, "写评论（支持 @成员名 提醒）", 3).FillWidth()
+					refs.editor(c, cp, "td-cm-in", &ts.commentBody, "写评论（支持 @成员名 提醒）", 3)
 					if caps.CanAttachCommentFiles {
 						a.collabUploadQueueView(c, p, "comment", proj.ProjectID, node.ID, nil, actionsDisabled, button)
 					}
@@ -1031,7 +1026,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 							}
 							ui.Text(c, hdr).FontWeight(600).FontSize(12).TextColor(p.Foreground)
 							if h.Note != nil && *h.Note != "" {
-								ui.Text(c, *h.Note).FontSize(12).TextColor(p.Foreground).Wrap()
+								refs.note(c, cp, *h.Note, 13, cur)
 							}
 							for idx, pr := range h.PullRequests {
 								a.collabSubmittedPullRow(c, p, fmt.Sprintf("td-hpr-%s-%d", h.ID, idx), proj.ProjectID, node.ID, taskVerStr, pr, button)
@@ -1044,7 +1039,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 							}
 							if h.Review != nil {
 								if h.Review.Reason != nil && *h.Review.Reason != "" {
-									ui.Text(c, "审核意见："+*h.Review.Reason).FontSize(12).TextColor(p.MutedForeground).Wrap()
+									refs.note(c, cp, "审核意见："+*h.Review.Reason, 13, cur)
 								}
 								for _, att := range h.Review.Attachments {
 									aRow := att
@@ -1238,7 +1233,18 @@ func (a *App) collabSubmittedPullRow(c *ui.Context, p *theme.Palette, key, proje
 		status = "已绑定验证"
 	}
 	ui.Column(c.Key(key)).Padding(6, 8).Gap(3).Radius(swCardRadius).Background(p.Muted).Children(func() {
-		ui.Text(c, fmt.Sprintf("PR #%d · %s/%s · %s", pr.PrNumber, pr.Provider, pr.Repo, status)).FontSize(12).TextColor(p.Foreground).Wrap()
+		label := fmt.Sprintf("PR #%d · %s/%s · %s", pr.PrNumber, pr.Provider, pr.Repo, status)
+		anchor := ui.Text(c, label).FontSize(12).TextColor(p.Foreground).Wrap()
+		info := label + "\n" + pr.Url
+		if d := a.collab.native.ws.task.detail; d != nil {
+			for _, ref := range d.GiteaReferences {
+				if pr.Url != "" && ref.URL == pr.Url {
+					info += "\n" + cpRefSummary(ref)
+					break
+				}
+			}
+		}
+		cpInfo(c, a.collabTheme(p), anchor, info)
 		if !webBuild && pr.Verified && strings.EqualFold(pr.Provider, "gitea") && a.collab.gitea != "" && strings.HasPrefix(pr.Url, a.collab.gitea) {
 			u := pr.Url
 			if button(key+"-gt", fmt.Sprintf("在 Alma 查看 PR #%d", pr.PrNumber), btnOutline, false) {

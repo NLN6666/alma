@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -519,54 +518,51 @@ func isMentionBoundaryByte(b byte) bool {
 		b == '/' || b == '"' || b == '\''
 }
 
+// MentionAt uses byte offsets, so renderers and command payloads resolve
+// the same complete account even when one username prefixes another.
+func MentionAt(text string, pos int, members []ProjectMemberView) (ProjectMemberView, int) {
+	if pos < 0 || pos >= len(text) || text[pos] != '@' || pos > 0 && text[pos-1] < 0x80 && !isMentionBoundaryByte(text[pos-1]) {
+		return ProjectMemberView{}, pos
+	}
+	tail := text[pos+1:]
+	if strings.HasPrefix(tail, "FILES:") || strings.HasPrefix(tail, "FOLDER:") {
+		return ProjectMemberView{}, pos
+	}
+	var match ProjectMemberView
+	end := pos
+	for _, m := range members {
+		if len(m.UserName) <= len(match.UserName) || !strings.HasPrefix(tail, m.UserName) {
+			continue
+		}
+		next := pos + 1 + len(m.UserName)
+		if next == len(text) || text[next] >= 0x80 || isMentionBoundaryByte(text[next]) {
+			match, end = m, next
+		}
+	}
+	return match, end
+}
+
 // ExtractMentions finds userIds of mentionable members referenced via @userName in text.
 // Preserves order of appearance, deduplicates, and caps at MaxTaskMentions (20).
 func ExtractMentions(text string, mentionable []ProjectMemberView) []string {
 	if text == "" || len(mentionable) == 0 {
 		return nil
 	}
-	// Match longer usernames first so @alice2 isn't shadowed by @alice.
-	sorted := make([]ProjectMemberView, len(mentionable))
-	copy(sorted, mentionable)
-	sort.Slice(sorted, func(i, j int) bool {
-		return len(sorted[i].UserName) > len(sorted[j].UserName)
-	})
-	type hit struct {
-		pos    int
-		userID string
-	}
-	var hits []hit
+	var out []string
 	seen := map[string]bool{}
-	for _, m := range sorted {
-		if m.UserName == "" || seen[m.UserID] {
+	for pos, ch := range text {
+		if ch != '@' {
 			continue
 		}
-		needle := "@" + m.UserName
-		offset := 0
-		for {
-			idx := strings.Index(text[offset:], needle)
-			if idx < 0 {
-				break
-			}
-			pos := offset + idx
-			end := pos + len(needle)
-			okStart := pos == 0 || isMentionBoundaryByte(text[pos-1]) || text[pos-1] >= 0x80
-			okEnd := end == len(text) || isMentionBoundaryByte(text[end]) || text[end] >= 0x80
-			if okStart && okEnd {
-				hits = append(hits, hit{pos: pos, userID: m.UserID})
-				seen[m.UserID] = true
-				break
-			}
-			offset = pos + 1
+		m, end := MentionAt(text, pos, mentionable)
+		if end == pos || seen[m.UserID] {
+			continue
 		}
-	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].pos < hits[j].pos })
-	if len(hits) > MaxTaskMentions {
-		hits = hits[:MaxTaskMentions]
-	}
-	out := make([]string, len(hits))
-	for i, h := range hits {
-		out[i] = h.userID
+		seen[m.UserID] = true
+		out = append(out, m.UserID)
+		if len(out) == MaxTaskMentions {
+			break
+		}
 	}
 	return out
 }

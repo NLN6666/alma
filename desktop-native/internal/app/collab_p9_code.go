@@ -383,7 +383,16 @@ func (a *App) collabGiteaReferencesSection(c *ui.Context, p *theme.Palette, keyP
 	if text == "" || len(refs) == 0 {
 		return
 	}
-	matched := collab.MatchGiteaReferences(text, refs, nil, nil)
+	var taskTitles map[string]bool
+	if proj := a.collab.native.ws.syncState.Projection; proj != nil && proj.ProjectID == projectID && strings.Contains(text, "#") {
+		taskTitles = make(map[string]bool)
+		for _, n := range proj.Nodes {
+			if n.Title != "" && n.Title[0] >= '1' && n.Title[0] <= '9' {
+				taskTitles[n.Title] = true
+			}
+		}
+	}
+	matched := collab.MatchGiteaReferences(text, refs, taskTitles, nil)
 	if len(matched) == 0 {
 		return
 	}
@@ -396,7 +405,8 @@ func (a *App) collabGiteaReferencesSection(c *ui.Context, p *theme.Palette, keyP
 				title = *ref.Title
 			}
 			ui.Column(c.Key(fmt.Sprintf("%s-%d", keyPrefix, i))).Padding(6, 8).Gap(3).Radius(swCardRadius).Background(p.Muted).Children(func() {
-				ui.Text(c, title).FontSize(12).TextColor(p.Foreground).Wrap()
+				anchor := ui.Text(c, title).FontSize(12).TextColor(p.Foreground).Wrap()
+				cpInfo(c, a.collabTheme(p), anchor, cpRefSummary(ref))
 				ui.Text(c, summary).FontSize(11).TextColor(p.MutedForeground).Wrap()
 				if !webBuild && targetURL != "" && a.collab.gitea != "" && strings.HasPrefix(targetURL, a.collab.gitea) {
 					u := targetURL

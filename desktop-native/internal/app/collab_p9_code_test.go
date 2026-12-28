@@ -324,14 +324,23 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if !waitFor(func() bool { return a.collab.native.ws.task.detail != nil }) {
 		t.Fatalf("task detail did not load: err=%s", a.collab.native.ws.task.errText)
 	}
-	// Ensure the task drawer has enough vertical height below the repo/PR cards so scrollY=240 is strictly within MaxY.
+	// Keep the drawer scrollable. The main pane has its own viewport and
+	// clamps to its actual height, which depends on font metrics and layout.
 	for i := 0; i < 40; i++ {
 		a.collab.native.ws.task.detail.Comments = append(a.collab.native.ws.task.detail.Comments, collab.TaskCommentView{
 			ID: fmt.Sprintf("pad-%d", i), Body: "滚动位置验证占位评论", At: "2026-12-27T01:00:00Z",
 		})
 	}
-	a.collab.native.ws.mainScroll.Y = 240
 	tt.Frame()
+	scrollY := min(float32(240), a.collab.native.ws.mainScroll.MaxY/2)
+	if scrollY <= 0 {
+		t.Fatal("expected a scrollable project pane")
+	}
+	a.collab.native.ws.mainScroll.Y = scrollY
+	tt.Frame()
+	if got := a.collab.native.ws.mainScroll.Y; got != scrollY {
+		t.Fatalf("did not reach requested offset: %v vs %v", got, scrollY)
+	}
 	if !tt.HasText("已绑定验证") || !tt.HasText("人工标签") {
 		t.Fatalf("expected verified Gitea and manual GitHub badges, got %v", tt.Texts())
 	}
@@ -340,28 +349,36 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if err := tt.Click("浏览仓库"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "11" }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "11"
+	}) {
 		t.Fatal("gitea identity check failed")
 	}
 	tt.Frame()
 	if err := tt.Click("使用此账号查看"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "branches" && len(a.collab.links.flow.code.page.Rows) == 1 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "branches" && len(a.collab.links.flow.code.page.Rows) == 1
+	}) {
 		t.Fatal("branches not loaded")
 	}
 	tt.Frame()
 	if err := tt.Click("main"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "tree" && len(a.collab.links.flow.code.page.Rows) == 1 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "tree" && len(a.collab.links.flow.code.page.Rows) == 1
+	}) {
 		t.Fatal("tree not loaded")
 	}
 	tt.Frame()
 	if err := tt.Click("big.js"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "blob" && len(a.collab.links.flow.code.lines) == 2 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "blob" && len(a.collab.links.flow.code.lines) == 2
+	}) {
 		t.Fatal("blob not loaded")
 	}
 	tt.Frame()
@@ -379,28 +396,36 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if err := tt.Click("提交历史"); err != nil {
 		t.Fatalf("click 提交历史 failed (tip=%q page=%+v busy=%v): %v", a.collab.links.flow.code.here.tip, a.collab.links.flow.code.page, a.collab.links.flow.busy, err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "commits" && len(a.collab.links.flow.code.page.Rows) == 1 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "commits" && len(a.collab.links.flow.code.page.Rows) == 1
+	}) {
 		t.Fatal("commits not loaded")
 	}
 	tt.Frame()
 	if err := tt.Click("feat: init"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "commit" && a.collab.links.flow.code.page.Text == "feat: init" }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "commit" && a.collab.links.flow.code.page.Text == "feat: init"
+	}) {
 		t.Fatal("commit detail not loaded")
 	}
 	tt.Frame()
 	if err := tt.Click("Issue"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "issues" && len(a.collab.links.flow.code.page.Rows) == 1 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "issues" && len(a.collab.links.flow.code.page.Rows) == 1
+	}) {
 		t.Fatal("issues not loaded")
 	}
 	tt.Frame()
 	if err := tt.Click("#9 Issue Nine"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "issue" && strings.Contains(a.collab.links.flow.code.page.Text, "Issue Nine") }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "issue" && strings.Contains(a.collab.links.flow.code.page.Text, "Issue Nine")
+	}) {
 		t.Fatal("issue detail not loaded")
 	}
 	tt.Frame()
@@ -411,22 +436,26 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if cur := a.collab.native.ws.current(); cur == nil || cur.TaskID != srv.nodeID || cur.Tab != "tasks" || cur.Filter != "active" {
 		t.Fatalf("did not restore exact task route: %+v", cur)
 	}
-	if a.collab.native.ws.mainScroll.Y != 240 {
-		t.Fatalf("expected scrollY=240 restored, got %v", a.collab.native.ws.mainScroll.Y)
+	if a.collab.native.ws.mainScroll.Y != scrollY {
+		t.Fatalf("expected scrollY=%v restored, got %v", scrollY, a.collab.native.ws.mainScroll.Y)
 	}
 
 	// 2. Open bound Gitea PR #4 directly from task card -> diff -> return with line citation
 	if err := tt.Click("在 Alma 查看 PR #4"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "11" }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "11"
+	}) {
 		t.Fatal("gitea PR #4 identity failed")
 	}
 	tt.Frame()
 	if err := tt.Click("使用此账号查看"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "pull" && a.collab.links.flow.code.page.Head == gtHead }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "pull" && a.collab.links.flow.code.page.Head == gtHead
+	}) {
 		t.Fatal("gitea PR #4 not loaded")
 	}
 	tt.Frame()
@@ -436,7 +465,9 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if err := tt.Click("查看差异"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "diff" && len(a.collab.links.flow.code.lines) == 5 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "diff" && len(a.collab.links.flow.code.lines) == 5
+	}) {
 		t.Fatal("gitea diff not loaded")
 	}
 	tt.Frame()
@@ -461,7 +492,9 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if err := tt.Click("在 GitHub 只读查看 PR #4"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "99" }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "99"
+	}) {
 		t.Fatal("github identity failed")
 	}
 	tt.Frame()
@@ -492,7 +525,9 @@ func TestCollabP906DualProviderSameNumberSameNameDiffLineAndReturn(t *testing.T)
 	if err := tt.Click("查看差异"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow.code.here.kind == "diff" && len(a.collab.links.flow.code.lines) == 4 }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow.code.here.kind == "diff" && len(a.collab.links.flow.code.lines) == 4
+	}) {
 		t.Fatal("github diff not loaded")
 	}
 	tt.Frame()
@@ -630,7 +665,9 @@ func TestCollabP906AccountSwitchRebindRevokeAndWorktreeLink(t *testing.T) {
 	if err := tt.Click("选择工作区 · " + childWSID); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.tree.Workspace == childWSID && !a.collab.links.flow.busy }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.tree.Workspace == childWSID && !a.collab.links.flow.busy
+	}) {
 		t.Fatal("child worktree inspect failed")
 	}
 	tt.Frame()
@@ -645,7 +682,9 @@ func TestCollabP906AccountSwitchRebindRevokeAndWorktreeLink(t *testing.T) {
 	if err := tt.Click("确认操作"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && strings.Contains(a.collab.links.flow.notice, "已更新") }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && strings.Contains(a.collab.links.flow.notice, "已更新")
+	}) {
 		t.Fatal("worktree bind failed")
 	}
 	tt.Frame()
@@ -675,14 +714,18 @@ func TestCollabP906AccountSwitchRebindRevokeAndWorktreeLink(t *testing.T) {
 	a.collab.shown = true
 	a.collab.links.flow = fRet
 	a.loadLink(fRet, childWSID, "return")
-	if !waitFor(func() bool { return a.collab.links.flow == nil && a.collab.native.ws.current() != nil && a.collab.native.ws.current().TaskID == srv.nodeID }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow == nil && a.collab.native.ws.current() != nil && a.collab.native.ws.current().TaskID == srv.nodeID
+	}) {
 		t.Fatalf("native chat->task return failed: flow=%v cur=%+v", a.collab.links.flow, a.collab.native.ws.current())
 	}
 
 	// 2. Repo ID mismatch & CLI account mismatch & advancing head SHA rejected.
 	a.collabOpenNativeCode(srv.projID, srv.nodeID, "2", "https://git.test/team/demo/pulls/4")
 	mode.Store(1)
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Error == "repository" }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Error == "repository"
+	}) {
 		t.Fatal("expected repository mismatch error")
 	}
 	mode.Store(2)
@@ -712,18 +755,24 @@ func TestCollabP906AccountSwitchRebindRevokeAndWorktreeLink(t *testing.T) {
 	}
 
 	a.collabOpenNativeCode(srv.projID, srv.nodeID, "2", "https://git.test/team/demo/pulls/4")
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "11" && !a.collab.links.flow.busy }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Account == "11" && !a.collab.links.flow.busy
+	}) {
 		t.Fatal("expected identity rechecked")
 	}
 	a.codeGo(a.collab.links.flow, codeLocation{kind: "pull", number: "4"}, false)
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Head == headA }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.code != nil && a.collab.links.flow.code.page.Head == headA
+	}) {
 		t.Fatal("expected pull reopened")
 	}
 	srv.mu.Lock()
 	srv.revoked = true
 	srv.mu.Unlock()
 	srv.eventsCh <- "view.revoked"
-	if !waitFor(func() bool { return a.collab.links.flow == nil && a.collab.native.ws.syncState.Phase == collab.SyncRevoked }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow == nil && a.collab.native.ws.syncState.Phase == collab.SyncRevoked
+	}) {
 		t.Fatal("expected view.revoked to immediately drop code flow and clear projection")
 	}
 	if collabWebViewsCreated.Load() != 0 || srv.htmlHits.Load() != 0 {
@@ -869,7 +918,9 @@ func TestCollabP906RealKestrelAssociationRebindRevokeAndWorktree(t *testing.T) {
 	if err := tt.Click("选择工作区 · " + childWSID); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && a.collab.links.flow.tree.Workspace == childWSID && !a.collab.links.flow.busy }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && a.collab.links.flow.tree.Workspace == childWSID && !a.collab.links.flow.busy
+	}) {
 		t.Fatal("real child worktree inspect failed")
 	}
 	tt.Frame()
@@ -880,7 +931,9 @@ func TestCollabP906RealKestrelAssociationRebindRevokeAndWorktree(t *testing.T) {
 	if err := tt.Click("确认操作"); err != nil {
 		t.Fatal(err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow != nil && strings.Contains(a.collab.links.flow.notice, "已更新") }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow != nil && strings.Contains(a.collab.links.flow.notice, "已更新")
+	}) {
 		t.Fatal("real worktree bind failed")
 	}
 
@@ -900,7 +953,9 @@ func TestCollabP906RealKestrelAssociationRebindRevokeAndWorktree(t *testing.T) {
 	}, "", nil); err != nil {
 		t.Fatalf("project.member.remove: %v", err)
 	}
-	if !waitFor(func() bool { return a.collab.links.flow == nil && a.collab.native.ws.syncState.Phase == collab.SyncRevoked }) {
+	if !waitFor(func() bool {
+		return a.collab.links.flow == nil && a.collab.native.ws.syncState.Phase == collab.SyncRevoked
+	}) {
 		t.Fatalf("expected member removal to revoke sync & drop flow: flow=%v phase=%s", a.collab.links.flow, a.collab.native.ws.syncState.Phase)
 	}
 	if _, err := a.collab.native.session.Client.Association(ctx, projID, nodeID); err == nil {

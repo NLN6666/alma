@@ -26,7 +26,11 @@ func (a *App) collabNativePane(c *ui.Context, base *theme.Palette) {
 		s.dark = cp.dark
 	}
 	button := func(key, label string, variant btnVariant, disabled bool) bool {
-		return mgBtn(c.Key(key), p, btnOpt{V: variant, Label: label, Sm: true, Disabled: disabled}).Clicked()
+		b := mgBtn(c.Key(key), p, btnOpt{V: variant, Label: label, Sm: true, Disabled: disabled})
+		if variant == btnGhost {
+			b.Justify(ui.Start)
+		}
+		return b.Clicked()
 	}
 
 	ui.Column(c.Key("collab-native-root")).Grow(1).FillWidth().FillHeight().MinWidth(0).MinHeight(0).Background(cp.shell).Clip().Children(func() {

@@ -1,0 +1,196 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+func TestCollabLayoutPeople(t *testing.T) {
+	a, _ := liveApp()
+	cp := a.collabTheme(theme.Dark())
+	var ts collabTaskDrawerState
+	d := collab.ProjectTaskDetail{IneligibleSigners: []string{"former"}}
+	d.Task.Signoffs = []collab.TaskSignoff{{UserID: "former"}, {UserID: "00"}}
+	for j := range 11 {
+		id := fmt.Sprintf("%02d", j)
+		d.SignerCandidates = append(d.SignerCandidates, collab.ProjectMemberView{UserID: id, UserName: "user" + id})
+	}
+	ts.openSigners(&d)
+	var saved []string
+	tt := ui.NewTester(func(c *ui.Context) { ts.signerPicker(c, cp, &d, false, func(ids []string) { saved = ids }) }, 346, 800)
+	tt.Frame()
+	tt.Frame()
+	for j := 1; j < 11; j++ {
+		if err := tt.Click(fmt.Sprintf("user%02d", j)); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	if len(ts.signersDraft) != 10 || ts.signersDraft["10"] || ts.signersDraft["former"] {
+		t.Fatal(ts.signersDraft)
+	}
+	if err := tt.Click("搜索会签人"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("０７")
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("user07") || tt.HasText("user06") {
+		t.Fatal(tt.Texts())
+	}
+	if err := tt.Click("保存会签人"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(saved) != 10 || !slices.Contains(saved, "00") {
+		t.Fatal(saved)
+	}
+	ts.openSigners(&d)
+	if ts.signerFilter != "" || len(ts.signersDraft) != 1 {
+		t.Fatal("stale choices")
+	}
+}
+
+func TestCollabLayoutReferences(t *testing.T) {
+	a, _ := liveApp()
+	cp := a.collabTheme(theme.Light())
+	name, cls := "李晓", "二班"
+	title, kind := "修正校验", "pull"
+	scope := cpRefScope{members: []collab.ProjectMemberView{{UserID: "a", UserName: "alice", RosterName: &name, RosterClass: &cls}}, refs: []collab.GiteaReferenceView{{Kind: "number", Target: "42", URL: "https://git.example.test/team/repo/pulls/42", Title: &title, Type: &kind}}, nodes: []collab.ProjectTaskView{{ID: "t", Title: "12", State: "Done"}}}
+	tokens := scope.tokens("a@alice.example @alice2 #12 #42 https://other.test/team/repo/pulls/42 @FILES:docs/intro.md")
+	for _, tc := range []struct {
+		text string
+		want int
+	}{{"请@alice，复核", 1}, {"@alice-dev", 0}, {"email@alice.com", 0}} {
+		if got, ids := scope.tokens(tc.text), collab.ExtractMentions(tc.text, scope.members); len(got) != tc.want || len(ids) != tc.want {
+			t.Fatal(tc.text, got, ids)
+		}
+	}
+	if len(tokens) != 4 || tokens[0].task != "t" || !strings.Contains(tokens[1].info, title) || strings.Contains(tokens[2].info, title) || !strings.Contains(tokens[3].info, "仓库文件") {
+		t.Fatal(tokens)
+	}
+	draft := ""
+	cur := collabNavEntry{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Padding(32).Gap(20).Children(func() {
+			scope.note(c, cp, "查看 @alice 和 #42", 14, &cur)
+			scope.editor(c, cp, "draft", &draft, "写评论", 4)
+		})
+	}, 420, 450)
+	tt.Frame()
+	tt.Frame()
+	click := func(s string) {
+		t.Helper()
+		if err := tt.Click(s); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	hover := func(x, y float32, want string) {
+		t.Helper()
+		tt.Move(x, y)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if !strings.Contains(strings.Join(tt.Texts(), "|"), want) {
+			t.Fatal(want, tt.Texts())
+		}
+	}
+	box, ok := tt.Find("写评论")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	click("写评论")
+	tt.Type("@李")
+	tt.Frame()
+	tt.Frame()
+	click("插入 @alice")
+	if draft != "@alice " {
+		t.Fatal(draft)
+	}
+	tt.Type("#42")
+	tt.Frame()
+	tt.Frame()
+	if draft != "@alice #42" {
+		t.Fatal(draft)
+	}
+	hover(box.X+22, box.Y+14, "二班")
+	hover(box.X+62, box.Y+14, title)
+	tt.Move(box.X+220, box.Y+14)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "|"), title) {
+		t.Fatal("trailing whitespace triggered PR")
+	}
+}
+
+func TestCollabLayoutLearning(t *testing.T) {
+	i, v := learningFixture(t)
+	a, _ := liveApp()
+	f := &linkFlow{target: i, learning: &learningRoom{view: v, index: learningBuild(i, v, "")}}
+	for _, w := range []int{430, 1200} {
+		tt := ui.NewTester(func(c *ui.Context) { a.learningView(c, theme.Dark(), f) }, w, 2200)
+		tt.Frame()
+		tt.Frame()
+		left, ok := tt.Find("记录判断")
+		right, found := tt.Find("任务证据")
+		if !ok || !found || w < 500 && right.Y < left.Y+300 || w > 1000 && right.X < left.X+360 {
+			t.Fatal(left, right, tt.Texts())
+		}
+		for _, label := range []string{"保存为项目私有记录", "重新查权并检索", "发布到任务证据区"} {
+			r, ok := tt.Find(label)
+			if !ok || r.X < 0 || r.X+r.W > float32(w) {
+				t.Fatal(label, r)
+			}
+		}
+	}
+}
+
+func TestCollabLayoutKnowledge(t *testing.T) {
+	a, _ := liveApp()
+	p := theme.Light()
+	proj := collab.ProjectProjection{Nodes: []collab.ProjectTaskView{{ID: "t", Title: "样本核对", State: "Done"}}}
+	cur := collabNavEntry{}
+	ws := &a.collab.native.ws
+	ws.know = &collab.ProjectKnowledge{Items: []collab.KnowledgeFile{
+		{NodeID: "t", File: collab.AttachmentView{FileID: "a", Name: "报告.pdf", Size: 1024}},
+		{NodeID: "t", File: collab.AttachmentView{FileID: "b", Name: "项目样本数据复核记录-验收及边界情况说明-最终修订版.xlsx", Size: 120045}},
+		{NodeID: "t", File: collab.AttachmentView{FileID: "c", Name: "报告.pdf", Size: 48}, UploadedAt: "2026-12-20"},
+	}}
+	for _, width := range []int{368, 980} {
+		ws.knowledgeHistory = ""
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).FillWidth().Children(func() { a.collabProjectKnowledge(c, p, &proj, &cur, nil) })
+		}, width, 900)
+		tt.Frame()
+		tt.Frame()
+		file, ok := tt.Find("报告.pdf")
+		title, found := tt.Find("样本核对")
+		if !ok || !found || file.X != title.X {
+			t.Fatal(file, title, tt.Texts())
+		}
+		if err := tt.Click("文件历史（1）"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		buttons := tt.FindAll("下载")
+		if len(buttons) != 3 || !tt.HasText("历史版本 · 2026-12-20") {
+			t.Fatal(tt.Texts())
+		}
+		for _, b := range buttons {
+			if b.X != buttons[0].X || b.X+b.W > float32(width) {
+				t.Fatal(buttons)
+			}
+		}
+	}
+}

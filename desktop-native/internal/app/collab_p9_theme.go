@@ -550,7 +550,7 @@ func cpProjectTreeItem(c *ui.Context, cp cpTheme, key, name string, selected, ar
 
 // cpActionRowButton renders a clean borderless interactive row inside overview cards.
 func cpActionRowButton(c *ui.Context, cp cpTheme, key, label string, body func()) bool {
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Padding(9, 10).Gap(10).Radius(8).
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Padding(9, 0).Gap(10).Radius(8).
 		AlignItems(ui.Center).Justify(ui.Start).Label(label)
 	if b.Hovered() {
 		b.Background(cp.surfaceWell)

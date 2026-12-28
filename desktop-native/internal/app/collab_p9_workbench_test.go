@@ -92,6 +92,7 @@ type p902MockServer struct {
 	userID       string
 	descText     string
 	annItems     []collab.ProjectAnnouncementView
+	commands     chan projectMentionCommand
 	notifs       []collab.NotificationItem
 }
 
@@ -225,6 +226,12 @@ func (m *p902MockServer) serve(w http.ResponseWriter, r *http.Request) {
 			Payload json.RawMessage
 		}
 		_ = json.NewDecoder(r.Body).Decode(&env)
+		if m.commands != nil {
+			var cmd projectMentionCommand
+			cmd.op = env.Type
+			_ = json.Unmarshal(env.Payload, &cmd)
+			m.commands <- cmd
+		}
 		if env.Type == "project.announcement.publish" {
 			var p struct{ Title, Body string }
 			_ = json.Unmarshal(env.Payload, &p)
@@ -235,6 +242,58 @@ func (m *p902MockServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{}})
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+type projectMentionCommand struct {
+	op           string
+	Mentions     []string
+	OverwriteSha string
+}
+
+func TestCollabProjectMentionCommands(t *testing.T) {
+	srv := newP902MockServer(t)
+	srv.commands = make(chan projectMentionCommand, 5)
+	st, err := collab.LoginPassword(t.Context(), srv.server.URL, "", "alice", "pw", collab.ClientOptions{Transport: srv.server.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Client.Close()
+	a, _ := liveApp()
+	posted := make(chan func(), 3)
+	a.post = func(fn func()) { posted <- fn }
+	a.collab.native.session = st
+	ws := &a.collab.native.ws
+	ws.desc = &collab.ProjectDescriptionView{Mentionable: []collab.ProjectMemberView{{UserID: "first", UserName: "alice"}}, Readme: &collab.ProjectReadmeTarget{BindingID: "repo"}}
+	ws.projAnn = &collab.ProjectAnnouncementList{Mentionable: []collab.ProjectMemberView{{UserID: "second", UserName: "bob"}}}
+	ws.descDraft = "请@alice，@bob @alice"
+	ws.projAnnTitle, ws.projAnnBody = "复核", ws.descDraft
+	check := func(op, id, sha string) {
+		t.Helper()
+		select {
+		case cmd := <-srv.commands:
+			if cmd.op != op || strings.Join(cmd.Mentions, ",") != id || cmd.OverwriteSha != sha {
+				t.Fatal(cmd)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing command", op)
+		}
+		select {
+		case <-posted:
+		case <-time.After(3 * time.Second):
+			t.Fatal("command did not finish")
+		}
+	}
+	a.collabSaveDescription(srv.projID, nil)
+	check("project.description.set", "first", "")
+	a.collabPublishProjectAnnouncement(srv.projID)
+	check("project.announcement.publish", "second", "")
+	ws.descBusy = false
+	ws.descCommitReadme = true
+	a.collabSaveDescription(srv.projID, &collab.ReadmeConflict{BindingID: "repo", Sha: "prior"})
+	check("project.description.readme.commit", "", "prior")
+	if len(srv.commands) != 0 {
+		t.Fatal("duplicate notification command")
 	}
 }
 
@@ -371,11 +430,14 @@ func TestCollabP902SingleSubscriptionAcrossRepeatedSwitches(t *testing.T) {
 		t.Fatal("knowledge not loaded")
 	}
 	tt.Frame()
+	if len(tt.FindAll("spec.md")) != 1 || !tt.HasText("20 B") || tt.HasText("10 B") {
+		t.Fatal("collapsed knowledge must show only the latest file", tt.Texts())
+	}
 	if err := tt.Click("文件历史（1）"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "spec.md（历史 · 10 B") {
+	if len(tt.FindAll("spec.md")) != 2 || !tt.HasText("10 B") || !tt.HasText("历史版本 · 2026-12-26T11:00:00Z") {
 		t.Fatalf("older version is not available: %v", tt.Texts())
 	}
 

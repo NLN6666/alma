@@ -177,8 +177,9 @@ func (a *App) collabSettingsMembers(c *ui.Context, p *theme.Palette, proj *colla
 				if mem.IsTeacher {
 					roleTxt = "教师"
 				}
-				ui.Row(c.Key("st-rm-" + mem.UserID)).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, mem.UserName+" · "+roleTxt).TextColor(p.Foreground).Grow(1)
+				ui.Row(c.Key("st-rm-" + mem.UserID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, mem.UserName).TextColor(p.Foreground).MinWidth(0).Grow(1).Wrap()
+					ui.Text(c, roleTxt).Width(40).Shrink(0).FontSize(12).TextColor(p.MutedForeground)
 					if caps.CanRemoveMembers && proj.ArchivedAt == nil {
 						if button("st-rm-btn-"+mem.UserID, "移除", btnOutline, ad.settingsBusy) {
 							a.collabExecSettingsCmd("project.member.remove", "移除成员 "+mem.UserName, "", map[string]any{
@@ -205,8 +206,8 @@ func (a *App) collabSettingsMembers(c *ui.Context, p *theme.Palette, proj *colla
 					}
 					for _, u := range ad.memberResults {
 						usr := u
-						ui.Row(c.Key("st-add-" + usr.UserID)).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, usr.UserName).TextColor(p.Foreground).Grow(1)
+						ui.Row(c.Key("st-add-" + usr.UserID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, usr.UserName).TextColor(p.Foreground).MinWidth(0).Grow(1).Wrap()
 							if button("st-add-btn-"+usr.UserID, "添加", btnPrimary, ad.settingsBusy || ad.confirmPassword == "") {
 								a.collabExecSettingsCmd("project.member.add", "添加成员 "+usr.UserName, ad.confirmPassword, map[string]string{
 									"projectId": proj.ProjectID,

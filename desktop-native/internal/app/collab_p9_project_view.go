@@ -237,14 +237,22 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 
 func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection, button func(string, string, btnVariant, bool) bool) {
 	ws := &a.collab.native.ws
+	cp := a.collabTheme(p)
+	desc, annRefs := cpRefScope{nodes: proj.Nodes}, cpRefScope{nodes: proj.Nodes}
+	if ws.desc != nil {
+		desc.members, desc.refs = ws.desc.Mentionable, ws.desc.GiteaReferences
+	}
+	if ws.projAnn != nil {
+		annRefs.members, annRefs.refs = ws.projAnn.Mentionable, ws.projAnn.GiteaReferences
+	}
 	now := time.Now()
 	active := activeNodes(proj.Nodes)
 
 	// 4. Project description.
 	canEditDesc := proj.Capabilities.CanEditDescription != nil && *proj.Capabilities.CanEditDescription
 	ui.Column(c.Key("ov-desc")).Padding(22, 26).Gap(14).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(4).Children(func() {
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 				ui.Text(c, "项目说明").FontSize(18).FontWeight(650).TextColor(p.Foreground)
 				ui.Text(c, "项目成员都能看到这份说明；@ 提到的成员会收到一条通知。").FontSize(13).TextColor(p.MutedForeground).Wrap()
 			})
@@ -266,7 +274,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 		case ws.desc == nil:
 			ui.Text(c, "正在读取项目说明…").TextColor(p.MutedForeground)
 		case ws.descEditing:
-			g3Textarea(c.Key("desc-ta"), p, &ws.descDraft, "介绍项目的目标、分工和约定", 6).FillWidth()
+			desc.editor(c, cp, "desc-ta", &ws.descDraft, "介绍项目的目标、分工和约定", 6)
 			if ws.desc.Readme != nil {
 				lbl := "不同步 README.md"
 				if ws.descCommitReadme {
@@ -304,7 +312,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 			if ws.desc.Text == "" {
 				ui.Text(c, "还没有项目说明。").TextColor(p.MutedForeground)
 			} else {
-				ui.Text(c, ws.desc.Text).TextColor(p.Foreground).Wrap()
+				desc.note(c, cp, ws.desc.Text, 14, nil)
 				a.collabGiteaReferencesSection(c, p, "ov-desc-refs", proj.ProjectID, "", "", ws.desc.Text, ws.desc.GiteaReferences, button)
 			}
 			for _, att := range ws.desc.Attachments {
@@ -319,7 +327,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 	// 5. Project announcements.
 	canPubAnn := proj.Capabilities.CanPublishAnnouncements != nil && *proj.Capabilities.CanPublishAnnouncements
 	ui.Column(c.Key("ov-ann")).Padding(22, 26).Gap(14).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, "项目公告").FontWeight(600).TextColor(p.Foreground).Grow(1)
 			if canPubAnn && button("pann-new", "发布新公告", btnOutline, ws.projAnnBusy) {
 				ws.projAnnComposing = !ws.projAnnComposing
@@ -330,7 +338,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 		}
 		if ws.projAnnComposing && canPubAnn {
 			artGInput(c.Key("pann-title"), p, &ws.projAnnTitle, "公告标题", 32).FillWidth()
-			g3Textarea(c.Key("pann-body"), p, &ws.projAnnBody, "公告内容", 4).FillWidth()
+			annRefs.editor(c, cp, "pann-body", &ws.projAnnBody, "公告内容", 4)
 			if button("pann-send", "确认发布", btnPrimary, ws.projAnnBusy) {
 				a.collabPublishProjectAnnouncement(proj.ProjectID)
 			}
@@ -371,7 +379,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 					}
 				})
 				ui.Text(c, agentMarked(author, ann.ViaAgent)+" · "+ann.CreatedAt).TextColor(p.MutedForeground)
-				ui.Text(c, ann.Body).TextColor(p.Foreground).Wrap()
+				annRefs.note(c, cp, ann.Body, 14, nil)
 				if ws.projAnn != nil {
 					a.collabGiteaReferencesSection(c, p, "pa-refs-"+ann.ID, proj.ProjectID, "", "", ann.Body, ws.projAnn.GiteaReferences, button)
 				}
@@ -412,7 +420,6 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 	if len(active) > 0 {
 		pct = (done * 100) / len(active)
 	}
-	cp := a.collabTheme(p)
 	cpCard(c, cp, "ov-progress", cp.cardPad(), func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
 			ui.Text(c, fmt.Sprintf("任务进度：%d%%", pct)).FontSize(16).FontWeight(650).TextColor(cp.ink)
@@ -699,7 +706,24 @@ func (a *App) collabProjectTasks(c *ui.Context, p *theme.Palette, proj *collab.P
 
 func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection, cur *collabNavEntry, button func(string, string, btnVariant, bool) bool) {
 	ws := &a.collab.native.ws
-	ui.Column(c.Key("kn-card")).Padding(18, 22).Gap(14).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+	cp := a.collabTheme(p)
+	fileRow := func(item collab.KnowledgeFile, history bool) {
+		meta := item.Source
+		if history {
+			meta = "历史版本 · " + item.UploadedAt
+		}
+		ui.Row(c.Key("kn-file-"+item.File.FileID)).FillWidth().AlignItems(ui.Center).Gap(10).Padding(6, 0).Children(func() {
+			ui.Column(c).MinWidth(0).Grow(1).Gap(3).Children(func() {
+				ui.Text(c, item.File.Name).FontSize(13).FontWeight(550).Wrap().TextColor(cp.ink)
+				ui.Text(c, meta).FontSize(12).TextColor(cp.muted).Wrap()
+			})
+			ui.Text(c, cmpFileSize(int64(item.File.Size))).Width(74).Shrink(0).FontSize(12).TextColor(cp.muted).TextAlign(ui.End)
+			if mgBtn(c.Key("kn-download-"+item.File.FileID), p, btnOpt{V: btnOutline, Label: "下载", AriaLabel: "下载 " + item.File.Name, Sm: true}).Shrink(0).Clicked() {
+				a.collabDownloadAttachment(proj.ProjectID, item.File)
+			}
+		})
+	}
+	cpCard(c, cp, "kn-card", 18, func() {
 		ui.Text(c, "项目知识库").FontSize(18).FontWeight(650).TextColor(p.Foreground)
 		artGInput(c.Key("kn-search"), p, &cur.Search, "搜索节点或文件", 32).FillWidth()
 		if ws.knowErr != "" {
@@ -710,20 +734,22 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 			return
 		}
 		if ws.know.CanAttach && proj.ArchivedAt == nil && ws.syncState.Phase == collab.SyncLive {
-			ui.Row(c.Key("knowledge-target")).FillWidth().Gap(6).Wrap().Children(func() {
+			cpSubtleCard(c, cp, "knowledge-target", 12, func() {
 				ui.Text(c, "发布到节点").FontSize(13).TextColor(p.MutedForeground)
-				for _, node := range proj.Nodes {
-					if node.ArchivedAt != nil {
-						continue
+				ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+					for _, node := range proj.Nodes {
+						if node.ArchivedAt != nil {
+							continue
+						}
+						v := btnGhost
+						if cur.TaskID == node.ID {
+							v = btnOutline
+						}
+						if mgBtn(c.Key("kn-target-"+node.ID), p, btnOpt{V: v, Label: node.Title, Sm: true, Disabled: ws.task.busy || ws.task.pending != nil}).Width(182).MaxWidthPercent(100).Padding(0).Justify(ui.Start).Tooltip(node.Title).Clicked() {
+							cur.TaskID = node.ID
+						}
 					}
-					v := btnGhost
-					if cur.TaskID == node.ID {
-						v = btnOutline
-					}
-					if button("kn-target-"+node.ID, node.Title, v, ws.task.busy || ws.task.pending != nil) {
-						cur.TaskID = node.ID
-					}
-				}
+				})
 			})
 			ts := &ws.task
 			if cur.TaskID != "" && ts.detail != nil && ts.detail.Task.ID == cur.TaskID && ts.detail.Task.ArchivedAt == nil && ts.detail.Capabilities.CanAttachCommentFiles && ts.detail.Capabilities.CanComment {
@@ -746,16 +772,16 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 			if ws.knowGiteaOpen {
 				tgl = "收起 Gitea 仓库文件"
 			}
-			if button("kn-gt-tgl", tgl, btnGhost, false) {
+			if mgBtn(c.Key("kn-gt-tgl"), p, btnOpt{V: btnGhost, Label: tgl, Sm: true}).Justify(ui.Start).Padding(0).Clicked() {
 				ws.knowGiteaOpen = !ws.knowGiteaOpen
 				if ws.knowGiteaOpen && ws.knowGiteaData == nil {
 					a.collabLoadGiteaPaths(proj.ProjectID, ws.knowGiteaDir, ws.knowGiteaPrefix)
 				}
 			}
 			if ws.knowGiteaOpen {
-				ui.Column(c.Key("kn-gt-box")).Padding(10).Gap(6).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "目录：/"+ws.knowGiteaDir).TextColor(p.MutedForeground).Grow(1)
+				cpSubtleCard(c, cp, "kn-gt-box", 12, func() {
+					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "目录：/"+ws.knowGiteaDir).TextColor(p.MutedForeground).Grow(1).MinWidth(0).Wrap()
 						if ws.knowGiteaDir != "" && button("kn-gt-up", "上一级", btnOutline, false) {
 							trimmed := strings.TrimSuffix(ws.knowGiteaDir, "/")
 							if idx := strings.LastIndex(trimmed, "/"); idx >= 0 {
@@ -782,13 +808,13 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 						for _, e := range ws.knowGiteaData.Items {
 							entry := e
 							if entry.Directory {
-								if button("gtdir-"+entry.Path, entry.Path+"/", btnGhost, false) {
+								if mgBtn(c.Key("gtdir-"+entry.Path), p, btnOpt{V: btnGhost, Label: entry.Path + "/", Sm: true}).Justify(ui.Start).Padding(0).Tooltip(entry.Path).Clicked() {
 									ws.knowGiteaDir = entry.Path + "/"
 									ws.knowGiteaPrefix = ""
 									a.collabLoadGiteaPaths(proj.ProjectID, ws.knowGiteaDir, "")
 								}
 							} else {
-								ui.Text(c, entry.Path).TextColor(p.Foreground)
+								ui.Text(c, entry.Path).FontSize(textSm).TextColor(cp.ink).Wrap().FillWidth()
 							}
 						}
 					}
@@ -841,8 +867,11 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 		}
 		for _, g := range groups {
 			grp := g
-			ui.Column(c.Key("kng-"+grp.node.ID)).Padding(10).Gap(4).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-				if button("knn-"+grp.node.ID, grp.node.Title+" · "+collabTaskStateText(grp.node), btnGhost, false) {
+			cpSubtleCard(c, cp, "kng-"+grp.node.ID, 12, func() {
+				if cpActionRowButton(c, cp, "knn-"+grp.node.ID, grp.node.Title, func() {
+					ui.Text(c, grp.node.Title).FontSize(14).FontWeight(600).TextColor(cp.ink).MinWidth(0).Grow(1).Wrap()
+					cpTagPill(c, cp, grp.node.State, collabTaskStateText(grp.node))
+				}) {
 					next := *cur
 					next.Tab = cur.Tab
 					next.TaskID = grp.node.ID
@@ -850,13 +879,11 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 				}
 
 				for _, fname := range grp.order {
-					item := grp.latest[fname]
-					if button("knf-"+item.File.FileID, fmt.Sprintf("%s（%d B · %s）", item.File.Name, item.File.Size, item.Source), btnOutline, false) {
-						a.collabDownloadAttachment(proj.ProjectID, item.File)
-					}
+					cpDivider(c, cp)
+					fileRow(grp.latest[fname], false)
 				}
 				if len(grp.history) > 0 {
-					if button("kn-history-"+grp.node.ID, fmt.Sprintf("文件历史（%d）", len(grp.history)), btnGhost, false) {
+					if mgBtn(c.Key("kn-history-"+grp.node.ID), p, btnOpt{V: btnGhost, Label: fmt.Sprintf("文件历史（%d）", len(grp.history)), Sm: true}).Justify(ui.Start).Padding(0).Clicked() {
 						if ws.knowledgeHistory == grp.node.ID {
 							ws.knowledgeHistory = ""
 						} else {
@@ -867,10 +894,7 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 						return
 					}
 					for _, h := range grp.history {
-						item := h
-						if button("knh-"+item.File.FileID, fmt.Sprintf("%s（历史 · %d B · %s）", item.File.Name, item.File.Size, item.UploadedAt), btnGhost, false) {
-							a.collabDownloadAttachment(proj.ProjectID, item.File)
-						}
+						fileRow(h, true)
 					}
 				}
 			})
@@ -998,6 +1022,7 @@ func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeCo
 	gen, client := n.gen, n.session.Client
 	rev := ws.desc.Revision
 	text := strings.TrimSpace(ws.descDraft)
+	mentions := collab.ExtractMentions(text, ws.desc.Mentionable)
 	wantsReadme := ws.descCommitReadme && ws.desc.Readme != nil && text != ""
 	var readmeTarget *collab.ProjectReadmeTarget
 	if ws.desc.Readme != nil {
@@ -1015,6 +1040,7 @@ func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeCo
 				"projectId":        projectID,
 				"expectedRevision": rev,
 				"description":      text,
+				"mentions":         mentions,
 			}, "", &receipt)
 			if err != nil {
 				a.update(func() {
@@ -1087,6 +1113,10 @@ func (a *App) collabPublishProjectAnnouncement(projectID string) {
 	}
 	ws.projAnnBusy = true
 	gen, client := n.gen, n.session.Client
+	var mentions []string
+	if ws.projAnn != nil {
+		mentions = collab.ExtractMentions(body, ws.projAnn.Mentionable)
+	}
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
@@ -1094,6 +1124,7 @@ func (a *App) collabPublishProjectAnnouncement(projectID string) {
 			"projectId": projectID,
 			"title":     title,
 			"body":      body,
+			"mentions":  mentions,
 		}, "", nil)
 		a.update(func() {
 			if n.gen != gen {

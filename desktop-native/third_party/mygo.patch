@@ -1,3 +1,40 @@
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textarea_hover.go third_party/mygo/ui/textarea_hover.go
+--- /dev/null
++++ third_party/mygo/ui/textarea_hover.go
+@@ -0,0 +1,33 @@
++package ui
++
++// TextAreaRangeHovered reports whether the pointer is on the glyphs of
++// [start, end) in rune offsets. Use the painted paragraph, not the nearest
++// caret: the blank area after a short line must not activate its last link.
++func (e Element) TextAreaRangeHovered(start, end int) bool {
++	x, y, over := e.PointerPosition()
++	if !over || !e.Hovered() {
++		return false
++	}
++	ed := e.node().st.editor
++	if ed == nil || ed.area == nil || ed.password || ed.compose != "" || start < 0 || end > ed.buf.n || start >= end {
++		return false
++	}
++	a := ed.area
++	for p := ed.buf.para(start); p <= ed.buf.para(end-1); p++ {
++		l := ed.buf.paras[p].layout
++		if l == nil {
++			continue
++		}
++		top := ed.originY + float32(a.hs.top(p)-a.scroll)
++		if y < top || y >= top+l.Height {
++			continue
++		}
++		base := ed.buf.start(p)
++		for _, r := range l.Selection(max(start-base, 0), min(end, ed.buf.end(p))-base) {
++			if x >= ed.originX+r.X && x < ed.originX+r.X+r.W && y >= top+r.Y && y < top+r.Y+r.H {
++				return true
++			}
++		}
++	}
++	return false
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/app.go third_party/mygo/app.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/app.go	2026-11-02 03:31:10
 +++ third_party/mygo/app.go	2026-11-05 04:53:50

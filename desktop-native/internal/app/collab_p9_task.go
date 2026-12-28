@@ -112,8 +112,8 @@ type collabTaskDrawerState struct {
 	accessViewers map[string]bool
 	accessInitFor string
 
-	signersDraft   map[string]bool
-	signersInitFor string
+	signersDraft map[string]bool
+	signerFilter string
 
 	workMinutes string
 	workDate    string
@@ -192,7 +192,6 @@ func (ts *collabTaskDrawerState) reset() {
 		assignDraft:    map[string]bool{},
 		assignDeputies: map[string]bool{},
 		accessViewers:  map[string]bool{},
-		signersDraft:   map[string]bool{},
 		reviewApprove:  true,
 		showSchedule:   true,
 	}
@@ -238,7 +237,6 @@ func (ts *collabTaskDrawerState) resetForNode(nodeID string) {
 		assignDraft:    map[string]bool{},
 		assignDeputies: map[string]bool{},
 		accessViewers:  map[string]bool{},
-		signersDraft:   map[string]bool{},
 		reviewApprove:  true,
 		showSchedule:   true,
 	}
@@ -256,9 +254,6 @@ func (ts *collabTaskDrawerState) ensureMaps() {
 	}
 	if ts.accessViewers == nil {
 		ts.accessViewers = map[string]bool{}
-	}
-	if ts.signersDraft == nil {
-		ts.signersDraft = map[string]bool{}
 	}
 }
 
@@ -430,13 +425,6 @@ func (a *App) collabSyncTaskDerivedState(gen uint64, projID, nodeID string, deta
 		ts.accessViewers = map[string]bool{}
 		for _, uid := range detail.Task.ViewerIDs {
 			ts.accessViewers[uid] = true
-		}
-	}
-	if ts.signersInitFor != nodeID {
-		ts.signersInitFor = nodeID
-		ts.signersDraft = map[string]bool{}
-		for _, s := range detail.Task.Signoffs {
-			ts.signersDraft[s.UserID] = true
 		}
 	}
 	if ts.workDate == "" {
