@@ -538,7 +538,7 @@ func (a *App) collabSearchMembers(projectID, prefix string) {
 		defer cancel()
 		res, err := client.SearchProjectMembers(ctx, projectID, strings.TrimSpace(prefix))
 		a.update(func() {
-			if n.gen != gen || n.ws.syncProjID != projectID {
+			if n.gen != gen || n.ws.syncProjID != projectID || ad.memberSearch != prefix {
 				return
 			}
 			if err != nil {

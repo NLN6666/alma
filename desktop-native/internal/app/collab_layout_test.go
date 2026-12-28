@@ -78,6 +78,36 @@ func TestCollabPeopleSearch(t *testing.T) {
 	}
 }
 
+func TestCollabLayoutNewMemberSearch(t *testing.T) {
+	a, _ := liveApp()
+	p := theme.Dark()
+	proj := collab.ProjectProjection{Capabilities: collab.ProjectCapabilities{CanAddMembers: true}}
+	ad := &a.collab.native.ws.admin
+	ad.memberSearch = "25"
+	ad.memberResults = []collab.ProjectMemberView{{UserID: "1", UserName: "xx25xxxxx"}}
+	ad.memberSearched = true
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.collabSettingsMembers(c, p, &proj, func(key, label string, v btnVariant, disabled bool) bool {
+			return sButton(c.Key(key), p, v, label, disabled).Clicked()
+		})
+	}, 490, 400)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("xx25xxxxx") {
+		t.Fatal(tt.Texts())
+	}
+	overviewShot(t, tt, "member-admission")
+	if err := tt.Click("搜索新成员"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("8")
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("xx25xxxxx") || ad.memberSearched {
+		t.Fatal("stale add target after query changed", tt.Texts())
+	}
+}
+
 func TestCollabLayoutReferences(t *testing.T) {
 	a, _ := liveApp()
 	cp := a.collabTheme(theme.Light())

@@ -752,3 +752,4 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 11:42 · CANVAS-OVERVIEW：参照 CollabPanel 画布补齐远景概览，重排任务详情、责任分级、提交与活动记录。
 2026-12-28 11:46 · CANVAS-OVERVIEW：加入点击空白关闭详情后松键仍平移的修复与左键、中键回归验证。
 2026-12-28 11:54 · CANVAS-OVERVIEW：已完成画布概览、详情重排、松键停止平移及搜索选人。原生交互与双端构建通过，未重启运行实例。
+2026-12-28 12:03 · MEMBER-SEARCH：已同步新增成员搜索提示和过期结果清理，完成日常开发版重启；远端 CollabPanel 未部署。

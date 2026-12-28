@@ -199,8 +199,13 @@ func (a *App) collabSettingsMembers(c *ui.Context, p *theme.Palette, proj *colla
 			if caps.CanAddMembers && proj.ArchivedAt == nil {
 				ui.Text(c, "搜索并添加成员").FontWeight(600).FontSize(12).TextColor(p.Foreground)
 				ui.Row(c).Gap(6).Children(func() {
-					artGInput(c.Key("st-mem-q"), p, &ad.memberSearch, "输入用户名前缀…", 30).Grow(1)
-					if button("st-mem-find", "搜索", btnOutline, ad.settingsBusy) {
+					before := ad.memberSearch
+					g3Input(c.Key("st-mem-q"), p, &ad.memberSearch, "账号、姓名或拼音首字母（至少 2 字符）").Label("搜索新成员").Grow(1)
+					if before != ad.memberSearch {
+						ad.memberResults = nil
+						ad.memberSearched = false
+					}
+					if button("st-mem-find", "搜索", btnOutline, ad.settingsBusy || len([]rune(strings.TrimSpace(ad.memberSearch))) < 2) {
 						a.collabSearchMembers(proj.ProjectID, ad.memberSearch)
 					}
 				})
