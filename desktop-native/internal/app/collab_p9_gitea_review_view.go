@@ -20,60 +20,112 @@ func (a *App) giteaNativeSurfaceView(c *ui.Context, p *theme.Palette, f *linkFlo
 	if ns == nil {
 		return
 	}
-	ui.Column(c.Key("gt-surface-"+ns.mode)).Grow(1).FillWidth().MinHeight(0).Padding(16, 20).Gap(10).Background(cp.shell).Children(func() {
-		ui.Row(c.Key("gt-surface-bar")).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Wrap().
-			Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
-			if mgBtn(c.Key("gt-surface-back"), cp.pal, btnOpt{Label: "返回仓库浏览", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
-				b.closeNativeSurface()
-				return
-			}
-			label := map[string]string{
-				"pr_review": "原生 PR 深度评审",
-				"actions":   "原生 Actions 与分段日志",
-				"wiki":      "原生 Wiki",
-				"releases":  "原生 Release",
-				"settings":  "原生仓库高级设置",
-			}[ns.mode]
-			ui.Text(c, label).FontSize(15).FontWeight(650).TextColor(cp.ink)
-			if ns.busy {
-				cpTagPill(c, cp, "inreview", "处理中…")
-			}
-			ui.Box(c).Grow(1)
-			if btn("gt-surface-refresh", "刷新当前视图") {
-				switch ns.mode {
-				case "pr_review":
-					a.giteaLoadPRBundle(f, ns, true)
-				case "actions":
-					a.giteaLoadActionsOverview(f, ns, ns.actions.selectedRunID, ns.actions.selectedAttempt)
-				case "wiki":
-					a.giteaLoadWikiList(f, ns)
-				case "releases":
-					a.giteaLoadReleases(f, ns)
-				case "settings":
-					a.giteaLoadSettings(f, ns)
+	width := float32(1100)
+	if ns.mode == "releases" {
+		width = 900
+	}
+	if ns.mode == "pr_review" || ns.mode == "settings" {
+		width = 0
+	}
+	ui.Row(c.Key("gt-surface-" + ns.mode)).Grow(1).FillWidth().MinHeight(0).Justify(ui.Center).Background(cp.shell).Children(func() {
+		sheet := ui.Column(c).FillWidth().FillHeight().MinHeight(0).Padding(16, 20).Gap(12)
+		if width > 0 {
+			sheet.MaxWidth(width)
+		}
+		sheet.Children(func() {
+			ui.Row(c.Key("gt-surface-bar")).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).Wrap().
+				Radius(12).Background(cp.surface).Border(1, cp.line).Children(func() {
+				if mgBtn(c.Key("gt-surface-back"), cp.pal, btnOpt{Label: "返回仓库浏览", V: btnGhost, Icon: cpIcArrowLeft, Sm: true}).Clicked() {
+					b.closeNativeSurface()
+					return
 				}
+				label := map[string]string{
+					"pr_review": "原生 PR 深度评审",
+					"actions":   "Actions · 运行与日志",
+					"wiki":      "Wiki",
+					"releases":  "Release",
+					"settings":  "原生仓库高级设置",
+				}[ns.mode]
+				ui.Text(c, label).FontSize(15).FontWeight(650).TextColor(cp.ink)
+				if ns.busy {
+					cpTagPill(c, cp, "inreview", "处理中…")
+				}
+				ui.Box(c).Grow(1)
+				if btn("gt-surface-refresh", "刷新当前视图") {
+					switch ns.mode {
+					case "pr_review":
+						a.giteaLoadPRBundle(f, ns, true)
+					case "actions":
+						a.giteaLoadActionsOverview(f, ns, ns.actions.selectedRunID, ns.actions.selectedAttempt)
+					case "wiki":
+						a.giteaLoadWikiList(f, ns)
+					case "releases":
+						a.giteaLoadReleases(f, ns)
+					case "settings":
+						a.giteaLoadSettings(f, ns)
+					}
+				}
+			})
+			ui.Text(c, fmt.Sprintf("%s · %s (ID %s)", f.target.URL, b.user, b.account)).FontSize(12).TextColor(cp.muted).Wrap()
+			if ns.notice != "" {
+				ui.Text(c, ns.notice).FontSize(12).TextColor(p.Primary).Wrap()
+			}
+			if ns.errText != "" {
+				cpBanner(c, cp, "gt-error", "danger", "", ns.errText, nil)
+			}
+			switch ns.mode {
+			case "pr_review":
+				a.giteaPRReviewView(c, p, f, ns, btn, text)
+			case "actions":
+				a.giteaActionsView(c, p, f, ns, btn, text)
+			case "wiki":
+				a.giteaWikiView(c, p, f, ns, btn)
+			case "releases":
+				a.giteaReleasesView(c, p, f, ns, btn)
+			case "settings":
+				a.giteaSettingsView(c, p, f, ns, btn, text)
 			}
 		})
-		ui.Text(c, fmt.Sprintf("%s · %s (ID %s)", f.target.URL, b.user, b.account)).FontSize(12).TextColor(p.MutedForeground)
-		if ns.notice != "" {
-			ui.Text(c, ns.notice).FontSize(12).TextColor(p.Primary).Wrap()
-		}
-		if ns.errText != "" {
-			ui.Text(c, ns.errText).FontSize(12).TextColor(p.Destructive).Wrap()
-		}
-		switch ns.mode {
-		case "pr_review":
-			a.giteaPRReviewView(c, p, f, ns, btn, text)
-		case "actions":
-			a.giteaActionsView(c, p, f, ns, btn, text)
-		case "wiki":
-			a.giteaWikiView(c, p, f, ns, btn, text)
-		case "releases":
-			a.giteaReleasesView(c, p, f, ns, btn, text)
-		case "settings":
-			a.giteaSettingsView(c, p, f, ns, btn, text)
-		}
 	})
+}
+
+// Both panes keep independent scroll positions. On narrow windows let the
+// directory take the upper third so the editor/log still has a usable width.
+func giteaPanes(c *ui.Context, cp cpTheme, key string, nav, detail func()) {
+	host := ui.Column(c.Key(key)).Grow(1).MinHeight(0).FillWidth()
+	narrow := host.Bounds().W > 0 && host.Bounds().W < 720
+	host.Children(func() {
+		var layout ui.Element
+		if narrow {
+			layout = ui.Column(c)
+		} else {
+			layout = ui.Row(c).AlignItems(ui.Stretch)
+		}
+		layout.Grow(1).MinHeight(0).FillWidth().Gap(12).Children(func() {
+			for j, body := range []func(){nav, detail} {
+				pane := ui.Scroll(c.Key(key+strconv.Itoa(j))).MinWidth(0).MinHeight(0).Radius(10).Background(cp.surface).Border(1, cp.line)
+				if j == 1 {
+					pane.Grow(1)
+				} else if narrow {
+					pane.HeightPercent(34)
+				} else {
+					pane.Width(265)
+				}
+				pane.Children(func() { ui.Column(c).FillWidth().Gap(10).Padding(14).Children(body) })
+			}
+		})
+	})
+}
+
+func giteaListButton(c *ui.Context, cp cpTheme, label string, selected bool) bool {
+	row := ui.ButtonBase(c).FillWidth().Padding(8, 10).Radius(7).Label(label)
+	if selected {
+		row.Background(cp.brandSoft)
+	} else if row.Hovered() {
+		row.Background(cp.surfaceWell)
+	}
+	row.Children(func() { ui.Text(c, label).Grow(1).MinWidth(0).FontSize(13).TextColor(cp.ink).Wrap() })
+	return row.Clicked()
 }
 
 func (a *App) giteaPRReviewView(c *ui.Context, p *theme.Palette, f *linkFlow, ns *giteaNativeSurface, btn func(string, string) bool, text func(string)) {
@@ -328,7 +380,7 @@ func (a *App) giteaPRReviewsTab(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 					ui.Text(c, "本人创建的 PR：不允许批准或驳回，仅可评论。").FontSize(12).TextColor(p.MutedForeground)
 				}
 				for i, dc := range ns.draftComments {
-					ui.Row(c.Key("gt-dc-"+strconv.Itoa(i))).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("gt-dc-" + strconv.Itoa(i))).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%s (旧 %d / 新 %d)：%s", dc.Path, dc.OldLine, dc.NewLine, dc.Body)).FontSize(12).TextColor(p.Foreground).Grow(1)
 						if btn("gt-dc-rm-"+strconv.Itoa(i), "移除") {
 							ns.draftComments = append(ns.draftComments[:i], ns.draftComments[i+1:]...)
@@ -694,99 +746,110 @@ func (a *App) giteaActionsView(c *ui.Context, p *theme.Palette, f *linkFlow, ns 
 		}
 		return
 	}
-	ui.Row(c.Key("gt-act-dispatch")).FillWidth().Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-		artGInput(c.Key("gt-act-wf"), p, &ac.dispatchWF, "workflow ID", 28).Width(160)
-		artGInput(c.Key("gt-act-ref"), p, &ac.dispatchRef, "branch / tag ref", 28).Width(140)
-		if mgBtn(c.Key("gt-act-go"), p, btnOpt{Label: "手动触发工作流", V: btnOutline, Sm: true, Disabled: ns.busy || strings.TrimSpace(ac.dispatchWF) == "" || strings.TrimSpace(ac.dispatchRef) == ""}).Clicked() {
-			a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
-				Op:             "actions_run_control",
-				ActionsControl: "dispatch",
-				WorkflowID:     strings.TrimSpace(ac.dispatchWF),
-				Ref:            strings.TrimSpace(ac.dispatchRef),
-			}, func(api.GiteaMutateResponse) {
-				ns.notice = "已触发工作流 " + ac.dispatchWF
-				a.giteaLoadActionsOverview(f, ns, "", 0)
+	cp := a.collabTheme(p)
+	ui.Row(c.Key("gt-act-dispatch")).FillWidth().Padding(12).Radius(10).Background(cp.surface).Border(1, cp.line).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		giteaField(c.Key("gt-act-wf"), p, "工作流 ID", "输入工作流 ID", &ac.dispatchWF)
+		giteaField(c.Key("gt-act-ref"), p, "分支或标签", "例如 main", &ac.dispatchRef)
+		ui.Row(c).AlignSelf(ui.End).Children(func() {
+			if mgBtn(c.Key("gt-act-go"), p, btnOpt{Label: "手动触发工作流", V: btnOutline, Sm: true, Disabled: ns.busy || strings.TrimSpace(ac.dispatchWF) == "" || strings.TrimSpace(ac.dispatchRef) == ""}).Clicked() {
+				a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
+					Op:             "actions_run_control",
+					ActionsControl: "dispatch",
+					WorkflowID:     strings.TrimSpace(ac.dispatchWF),
+					Ref:            strings.TrimSpace(ac.dispatchRef),
+				}, func(api.GiteaMutateResponse) {
+					ns.notice = "已触发工作流 " + ac.dispatchWF
+					a.giteaLoadActionsOverview(f, ns, "", 0)
+				})
+			}
+		})
+	})
+	if len(ov.Runs) == 0 && len(ov.Jobs) == 0 {
+		if !ns.busy && ns.errText == "" {
+			cpCard(c, cp, "actions-empty", 16, func() {
+				cpEmptyState(c, cp, cpIcTerminal, "暂无运行记录", "工作流运行后，可在这里选择作业并查看日志。", nil)
 			})
 		}
-	})
-	ui.Row(c.Key("gt-act-layout")).Grow(1).FillWidth().MinHeight(0).Gap(10).Children(func() {
-		// Left pane: runs & jobs
-		ui.Scroll(c.Key("gt-act-list")).Width(280).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(6).Padding(4).Children(func() {
-				ui.Text(c, fmt.Sprintf("运行记录 (%d)", len(ov.Runs))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
-				for i, run := range ov.Runs {
-					r := run
-					lbl := fmt.Sprintf("#%d (att %d) %s · %s", r.RunNumber, r.RunAttempt, r.DisplayTitle, r.Conclusion)
-					v := btnGhost
-					if r.ID == ac.selectedRunID && r.RunAttempt == ac.selectedAttempt {
-						v = btnOutline
-					}
-					if mgBtn(c.Key("gt-run-"+strconv.Itoa(i)), p, btnOpt{Label: lbl, V: v, Sm: true}).Clicked() {
-						a.giteaLoadActionsOverview(f, ns, r.ID, r.RunAttempt)
-					}
-				}
-				if ac.selectedRunID != "" {
-					ui.Row(c.Key("gt-run-ctrls")).Gap(4).Wrap().Children(func() {
-						for _, ctrl := range []struct{ id, label string }{
-							{"cancel", "取消"},
-							{"rerun", "重跑"},
-							{"rerun_failed", "重跑失败作业"},
-						} {
-							if btn("gt-rctrl-"+ctrl.id, ctrl.label) {
-								a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
-									Op:             "actions_run_control",
-									ActionsControl: ctrl.id,
-									RunID:          ac.selectedRunID,
-								}, func(api.GiteaMutateResponse) {
-									ns.notice = "已发送运行控制指令：" + ctrl.label
-									a.giteaLoadActionsOverview(f, ns, ac.selectedRunID, 0)
-								})
-							}
-						}
-					})
-				}
-				ui.Text(c, fmt.Sprintf("作业 (%d)", len(ov.Jobs))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
-				for i, job := range ov.Jobs {
-					j := job
-					lbl := fmt.Sprintf("%s · %s/%s", j.Name, j.Status, j.Conclusion)
-					v := btnGhost
-					if j.ID == ac.selectedJobID {
-						v = btnOutline
-					}
-					if mgBtn(c.Key("gt-job-"+strconv.Itoa(i)), p, btnOpt{Label: lbl, V: v, Sm: true}).Clicked() {
-						a.giteaStartJobLogStream(f, ns, j.RunID, j.RunAttempt, j.ID)
+		return
+	}
+	giteaPanes(c, cp, "gt-act-layout", func() {
+		ui.Text(c, fmt.Sprintf("运行记录 (%d)", len(ov.Runs))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+		for i, run := range ov.Runs {
+			r := run
+			lbl := fmt.Sprintf("#%d · 第 %d 次 · %s", r.RunNumber, r.RunAttempt, r.DisplayTitle)
+			if r.Conclusion != "" {
+				lbl += " · " + r.Conclusion
+			}
+			if giteaListButton(c.Key("gt-run-"+strconv.Itoa(i)), cp, lbl, r.ID == ac.selectedRunID && r.RunAttempt == ac.selectedAttempt) {
+				a.giteaLoadActionsOverview(f, ns, r.ID, r.RunAttempt)
+			}
+		}
+		if ac.selectedRunID != "" {
+			ui.Row(c.Key("gt-run-ctrls")).Gap(4).Wrap().Children(func() {
+				for _, ctrl := range []struct{ id, label string }{
+					{"cancel", "取消"},
+					{"rerun", "重跑"},
+					{"rerun_failed", "重跑失败作业"},
+				} {
+					if btn("gt-rctrl-"+ctrl.id, ctrl.label) {
+						a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
+							Op:             "actions_run_control",
+							ActionsControl: ctrl.id,
+							RunID:          ac.selectedRunID,
+						}, func(api.GiteaMutateResponse) {
+							ns.notice = "已发送运行控制指令：" + ctrl.label
+							a.giteaLoadActionsOverview(f, ns, ac.selectedRunID, 0)
+						})
 					}
 				}
 			})
+		}
+		cpDivider(c, cp)
+		ui.Text(c, fmt.Sprintf("作业 (%d)", len(ov.Jobs))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+		for i, job := range ov.Jobs {
+			j := job
+			state := j.Conclusion
+			if state == "" {
+				state = j.Status
+			}
+			if giteaListButton(c.Key("gt-job-"+strconv.Itoa(i)), cp, j.Name+" · "+state, j.ID == ac.selectedJobID) {
+				a.giteaStartJobLogStream(f, ns, j.RunID, j.RunAttempt, j.ID)
+			}
+		}
+	}, func() {
+		if len(ov.Jobs) == 0 || ac.selectedJobID == "" {
+			cpEmptyState(c, cp, cpIcTerminal, "暂无作业日志", "选择有作业的运行记录后查看日志。", nil)
+			return
+		}
+		streamStatus := "读取已停止"
+		if ac.logStreaming {
+			streamStatus = "分段流加载中…"
+		} else if ac.logEOF {
+			streamStatus = "已完成"
+		}
+		ui.Text(c, fmt.Sprintf("作业日志 · 运行 #%s · 第 %d 次 · 作业 #%s",
+			ac.selectedRunID, ac.selectedAttempt, ac.selectedJobID)).FontSize(14).FontWeight(600).TextColor(cp.ink).Wrap()
+		ui.Text(c, fmt.Sprintf("%s · %d/%d B", streamStatus, ac.logOffsetBytes, ac.logTotalBytes)).FontSize(12).TextColor(cp.muted)
+		total := len(ac.logLines)
+		ui.Row(c.Key("gt-log-pager")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			if total > 0 {
+				ui.Text(c, fmt.Sprintf("显示 %d–%d / %d 行", ac.logLineOffset+1, min(ac.logLineOffset+nativeLogPageLines, total), total)).FontSize(12).TextColor(p.MutedForeground)
+			} else if !ac.logStreaming {
+				ui.Text(c, "此作业暂无日志。").FontSize(13).TextColor(cp.muted)
+			}
+			if ac.logLineOffset > 0 && btn("gt-log-prev", "上一屏 100 行") {
+				ac.logLineOffset = max(0, ac.logLineOffset-nativeLogPageLines)
+			}
+			if ac.logLineOffset+nativeLogPageLines < total && btn("gt-log-next", "下一屏 100 行") {
+				ac.logLineOffset += nativeLogPageLines
+			}
+			if ac.logStreaming && btn("gt-log-stop", "停止读取") {
+				ac.stopStream()
+			}
 		})
-
-		// Right pane: segmented log slice viewer
-		ui.Scroll(c.Key("gt-act-log")).Grow(1).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Padding(6).Children(func() {
-				streamStatus := "已完成"
-				if ac.logStreaming {
-					streamStatus = "分段流加载中…"
-				}
-				ui.Text(c, fmt.Sprintf("作业日志 · Run %s Attempt %d Job %s · %d/%d B · %d 行 · %s",
-					ac.selectedRunID, ac.selectedAttempt, ac.selectedJobID, ac.logOffsetBytes, ac.logTotalBytes, len(ac.logLines), streamStatus)).FontSize(12).TextColor(p.MutedForeground)
-				total := len(ac.logLines)
-				ui.Row(c.Key("gt-log-pager")).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("显示 %d–%d / %d 行", min(ac.logLineOffset+1, max(total, 1)), min(ac.logLineOffset+nativeLogPageLines, total), total)).FontSize(12).TextColor(p.MutedForeground)
-					if ac.logLineOffset > 0 && btn("gt-log-prev", "上一屏 100 行") {
-						ac.logLineOffset = max(0, ac.logLineOffset-nativeLogPageLines)
-					}
-					if ac.logLineOffset+nativeLogPageLines < total && btn("gt-log-next", "下一屏 100 行") {
-						ac.logLineOffset += nativeLogPageLines
-					}
-					if ac.logStreaming && btn("gt-log-stop", "停止读取") {
-						ac.stopStream()
-					}
-				})
-				end := min(total, ac.logLineOffset+nativeLogPageLines)
-				for i := ac.logLineOffset; i < end; i++ {
-					ui.Text(c, fmt.Sprintf("%4d | %s", i+1, ac.logLines[i])).FontSize(12).TextColor(p.Foreground).FillWidth()
-				}
-			})
-		})
+		end := min(total, ac.logLineOffset+nativeLogPageLines)
+		for i := ac.logLineOffset; i < end; i++ {
+			ui.Text(c, fmt.Sprintf("%4d | %s", i+1, ac.logLines[i])).FontSize(12).TextColor(p.Foreground).FillWidth().Wrap().Selectable()
+		}
 	})
 }

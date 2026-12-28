@@ -112,7 +112,8 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			return
 		}
 		maxWidth := float32(1320)
-		if gh == nil && loc.kind == "branches" {
+		listing := gh == nil && (loc.kind == "branches" || loc.kind == "pulls" || loc.kind == "issues")
+		if listing {
 			maxWidth = 1060
 		}
 		ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
@@ -261,8 +262,8 @@ func (a *App) codeView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 						}
 					}
 				}
-				if gh == nil && loc.kind == "branches" {
-					a.codeBranches(c, cp, f)
+				if listing {
+					a.codeRepositoryList(c, cp, f)
 					return
 				}
 				if a.codePager(c, cp, f) {
@@ -437,36 +438,64 @@ func (a *App) codePager(c *ui.Context, cp cpTheme, f *linkFlow) bool {
 	return f.busy
 }
 
-func (a *App) codeBranches(c *ui.Context, cp cpTheme, f *linkFlow) {
+func (a *App) codeRepositoryList(c *ui.Context, cp cpTheme, f *linkFlow) {
 	rows := f.code.page.Rows
+	kind := f.code.here.kind
+	icon, noun := cpIcGitBranch, "分支"
+	switch kind {
+	case "pulls":
+		icon, noun = cpIcGitPullRequest, "PR"
+	case "issues":
+		icon, noun = cpIcAlertCircle, "Issue"
+	}
 	if len(rows) == 0 {
-		cpEmptyState(c, cp, cpIcGitBranch, "没有分支", "此页没有可显示的分支。", nil)
+		cpEmptyState(c, cp, icon, "暂无"+noun, "此页没有可显示的记录。", nil)
 		a.codePager(c, cp, f)
 		return
 	}
-	ui.Column(c.Key("branches-list")).FillWidth().Radius(10).Background(cp.surface).Border(1, cp.line).Clip().Children(func() {
+	ui.Column(c.Key(kind+"-list")).FillWidth().Radius(10).Background(cp.surface).Border(1, cp.line).Clip().Children(func() {
 		for j, r := range rows {
 			if j > 0 {
 				cpDivider(c, cp)
 			}
-			row := ui.ButtonBase(c.Key("branch-"+strconv.Itoa(j))).FillWidth().Padding(11, 14).Gap(10).AlignItems(ui.Center).Label(r.Label)
+			row := ui.ButtonBase(c.Key(kind+"-"+strconv.Itoa(j))).FillWidth().Padding(11, 14).Gap(10).AlignItems(ui.Center).Label(r.Label)
 			if row.Hovered() {
 				row.Background(cp.surfaceSubtle)
 			}
 			row.Children(func() {
-				ui.Icon(c, cpIcGitBranch).Size(15, 15).TextColor(cp.muted).Shrink(0)
+				state := ""
+				if kind != "branches" {
+					switch r.Note {
+					case "open":
+						state = "开放"
+					case "closed":
+						state = "已关闭"
+					case "merged":
+						state = "已合并"
+					case "draft":
+						state = "草稿"
+					}
+				}
+				ui.Icon(c, icon).Size(15, 15).TextColor(cp.muted).Shrink(0)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Text(c, r.Label).FontSize(13).FontWeight(550).TextColor(cp.ink).Wrap()
-					if r.Note != "" {
+					if r.Note != "" && state == "" {
 						ui.Text(c, r.Note).FontSize(12).TextColor(cp.muted).Wrap()
 					}
 				})
+				if state != "" {
+					cpTagPill(c, cp, r.Note, state)
+				}
 				if r.Ref != "" {
 					cpMonoChip(c, cp, cpShortID(r.Ref)).Tooltip(r.Ref)
 				}
 			})
 			if row.Clicked() && r.Kind != "" {
-				a.codeGo(f, codeLocation{kind: r.Kind, number: r.Number, ref: r.Ref, branch: r.Label, tip: r.Ref}, true)
+				next := codeLocation{kind: r.Kind, number: r.Number, ref: r.Ref}
+				if kind == "branches" {
+					next.branch, next.tip = r.Label, r.Ref
+				}
+				a.codeGo(f, next, true)
 				return
 			}
 		}

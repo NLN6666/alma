@@ -768,3 +768,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 15:22 · ROOM-CHAT / GITEA-READ：本地验证完成，使用隔离会话和合成数据，未更新已交付安装包。
 2026-12-28 16:28 · ROOM-IM：跨主机房间与普通房间共享成员栏、消息流和输入区，保留独立收发与审批。
 2026-12-28 16:33 · ROOM-IM：已完成原生组件复用和隔离回归，未连接真实远端、推送或重新打包。
+2026-12-28 16:37 · GITEA-LAYOUT：整理 PR 列表、Actions 空日志、Wiki 权限与编辑区、Release 表单和窄屏布局。
+2026-12-28 16:42 · GITEA-LAYOUT：已完成四处排版与交互验证。未操作真实 Gitea，未推送或重新打包。

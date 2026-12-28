@@ -226,7 +226,7 @@ func TestCollabP907LongLogAndLargeDiffPerformanceGate(t *testing.T) {
 	}
 
 	// Verify leaving cancels an in-flight segmented stream immediately.
-	if err := tt.Click("hang-job · in_progress/"); err != nil {
+	if err := tt.Click("hang-job · in_progress"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(func() bool { return a.collab.links.flow.code.nativeSurface.actions.logStreaming }) {
@@ -429,6 +429,8 @@ func TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces(t *testing.T) 
 			newSHA := strings.Repeat("d", 40)
 			wikiPages[q.WikiTitle] = api.GiteaWikiPage{Title: q.WikiTitle, SubURL: q.WikiTitle, Content: q.WikiContent, LastCommitSHA: newSHA, CommitCount: 2}
 			resp.WikiLastCommitSHA = newSHA
+		case "wiki_delete":
+			delete(wikiPages, q.WikiName)
 		case "release_save":
 			relID := "301"
 			releases = append(releases, api.GiteaReleaseItem{ID: relID, TagName: q.TagName, Name: q.ReleaseTitle, Body: q.ReleaseBody, Draft: q.Draft != nil && *q.Draft})
@@ -606,6 +608,24 @@ func TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces(t *testing.T) 
 	}
 	if !waitFor(func() bool { return a.collab.links.flow.code.nativeSurface.wiki.conflict }) {
 		t.Fatal("expected wiki conflict warning")
+	}
+	wiki := a.collab.links.flow.code.nativeSurface
+	wiki.wiki.message = "旧页面的提交说明"
+	for _, label := range []string{"删除页面", "确认删除"} {
+		tt.Frame()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !waitFor(func() bool { return !wiki.busy && tt.HasText("暂无 Wiki 页面") }) {
+		t.Fatal("last Wiki page was not removed", tt.Texts())
+	}
+	if err := tt.Click("+ 新建页面"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !wiki.wiki.creating || wiki.wiki.message != "" || wiki.wiki.lastCommitSHA != "" || wiki.wiki.conflict {
+		t.Fatal("new page retained deleted page metadata")
 	}
 
 	// P5-02 #3 Releases CRUD

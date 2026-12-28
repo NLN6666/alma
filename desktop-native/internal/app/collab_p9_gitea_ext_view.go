@@ -11,129 +11,143 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-func (a *App) giteaWikiView(c *ui.Context, p *theme.Palette, f *linkFlow, ns *giteaNativeSurface, btn func(string, string) bool, text func(string)) {
+func giteaField(c *ui.Context, p *theme.Palette, label, hint string, value *string) {
+	ui.Column(c).Basis(190).Grow(1).MinWidth(0).Gap(5).Children(func() {
+		d6Sm(c, p, label)
+		artGInput(c.Key("value"), p, value, hint, 34).FillWidth().Label(label)
+	})
+}
+
+func (a *App) giteaWikiView(c *ui.Context, p *theme.Palette, f *linkFlow, ns *giteaNativeSurface, btn func(string, string) bool) {
 	wk := &ns.wiki
-	ui.Row(c.Key("gt-wiki-layout")).Grow(1).FillWidth().MinHeight(0).Gap(10).Children(func() {
-		ui.Scroll(c.Key("gt-wiki-list")).Width(220).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Padding(6).Children(func() {
-				ui.Text(c, fmt.Sprintf("Wiki 页面 (%d)", len(wk.pages))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+	beginCreate := func() { *wk = giteaWikiState{pages: wk.pages, creating: true} }
+	cp := a.collabTheme(p)
+	if !wk.creating && wk.selectedName == "" && len(wk.pages) == 0 && wk.title == "" && wk.content == "" {
+		if ns.busy {
+			return
+		}
+		cpCard(c, cp, "wiki-empty", 16, func() {
+			if ns.errText != "" {
+				cpEmptyState(c, cp, cpIcBookOpen, "无法读取 Wiki", "请核对仓库是否启用 Wiki 及当前账号的访问权限，再刷新。", nil)
+				return
+			}
+			cpEmptyState(c, cp, cpIcBookOpen, "暂无 Wiki 页面", "新建页面，使用 Markdown 编写仓库文档。", func() {
 				if btn("gt-wiki-new", "+ 新建页面") {
-					wk.creating = true
-					wk.conflict = false
-					wk.confirmDelete = false
-					wk.selectedName = ""
-					wk.title = ""
-					wk.content = ""
-					wk.lastCommitSHA = ""
-					wk.message = ""
-				}
-				for i, pg := range wk.pages {
-					name := pg.Title
-					v := btnGhost
-					if wk.selectedName == name && !wk.creating {
-						v = btnOutline
-					}
-					if mgBtn(c.Key("gt-wkp-"+strconv.Itoa(i)), p, btnOpt{Label: name, V: v, Sm: true}).Clicked() {
-						a.giteaLoadWikiPage(f, ns, name)
-					}
+					beginCreate()
 				}
 			})
 		})
-		ui.Scroll(c.Key("gt-wiki-editor")).Grow(1).FillHeight().MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Padding(8).Children(func() {
-				if wk.conflict {
-					ui.Text(c, "检测到 Wiki 并发修改冲突（远端提交已变更），请先重新加载最新内容。").FontSize(12).TextColor(p.Destructive).Wrap()
-					if btn("gt-wiki-reload-conflict", "放弃本地并重新加载") {
-						a.giteaLoadWikiPage(f, ns, wk.selectedName)
-					}
+		return
+	}
+	giteaPanes(c, cp, "gt-wiki-layout", func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, fmt.Sprintf("Wiki 页面 (%d)", len(wk.pages))).FontWeight(600).FontSize(12).TextColor(p.Foreground)
+			ui.Box(c).Grow(1)
+			if mgBtn(c.Key("gt-wiki-new"), p, btnOpt{Label: "+ 新建页面", Sm: true, V: btnOutline, Disabled: ns.busy || wk.creating}).Clicked() {
+				beginCreate()
+			}
+		})
+		cpDivider(c, cp)
+		for i, pg := range wk.pages {
+			name := pg.Title
+			if giteaListButton(c.Key("gt-wkp-"+strconv.Itoa(i)), cp, name, wk.selectedName == name && !wk.creating) {
+				a.giteaLoadWikiPage(f, ns, name)
+			}
+		}
+	}, func() {
+		if !wk.creating && wk.selectedName == "" {
+			if !ns.busy {
+				cpEmptyState(c, cp, cpIcBookOpen, "选择 Wiki 页面", "从目录打开页面，或新建页面。", nil)
+			}
+			return
+		}
+		if wk.conflict {
+			ui.Text(c, "检测到 Wiki 并发修改冲突（远端提交已变更），请先重新加载最新内容。").FontSize(12).TextColor(p.Destructive).Wrap()
+			if btn("gt-wiki-reload-conflict", "放弃本地并重新加载") {
+				a.giteaLoadWikiPage(f, ns, wk.selectedName)
+			}
+		}
+		if !wk.creating && wk.selectedName != "" {
+			ui.Text(c, fmt.Sprintf("编辑 %s · %s · 修订 %d", wk.selectedName, shortHash(wk.lastCommitSHA), wk.commitCount)).FontSize(14).FontWeight(600).TextColor(cp.ink).Wrap()
+		} else {
+			d6H3(c, p, "新建 Wiki 页面")
+		}
+		d6Sm(c, p, "页面标题")
+		artGInput(c.Key("gt-wiki-title"), p, &wk.title, "Wiki 标题", 34).FillWidth()
+		d6Sm(c, p, "正文 · Markdown")
+		g3Textarea(c.Key("gt-wiki-content"), p, &wk.content, "Markdown 正文", 16).FillWidth().MinHeight(160)
+		artGInput(c.Key("gt-wiki-msg"), p, &wk.message, "提交说明（可选）", 34).FillWidth()
+		ui.Row(c).Gap(6).Wrap().Children(func() {
+			if mgBtn(c.Key("gt-wiki-save"), p, btnOpt{Label: "保存 Wiki 页面", V: btnPrimary, Sm: true, Disabled: ns.busy || strings.TrimSpace(wk.title) == ""}).Clicked() {
+				q := api.GiteaMutateQuery{
+					Op:          "wiki_save",
+					WikiTitle:   strings.TrimSpace(wk.title),
+					WikiContent: wk.content,
+					WikiMessage: strings.TrimSpace(wk.message),
 				}
 				if !wk.creating && wk.selectedName != "" {
-					ui.Text(c, fmt.Sprintf("页面：%s · commit %s · 修订 %d", wk.selectedName, shortHash(wk.lastCommitSHA), wk.commitCount)).FontSize(12).TextColor(p.MutedForeground)
+					q.WikiName = wk.selectedName
+					q.ExpectedLastCommitSHA = wk.lastCommitSHA
 				}
-				artGInput(c.Key("gt-wiki-title"), p, &wk.title, "Wiki 标题", 30).FillWidth()
-				g3Textarea(c.Key("gt-wiki-content"), p, &wk.content, "Markdown 正文", 12).FillWidth()
-				artGInput(c.Key("gt-wiki-msg"), p, &wk.message, "提交说明（可选）", 30).FillWidth()
-				ui.Row(c).Gap(6).Wrap().Children(func() {
-					if mgBtn(c.Key("gt-wiki-save"), p, btnOpt{Label: "保存 Wiki 页面", V: btnPrimary, Sm: true, Disabled: ns.busy || strings.TrimSpace(wk.title) == ""}).Clicked() {
-						q := api.GiteaMutateQuery{
-							Op:          "wiki_save",
-							WikiTitle:   strings.TrimSpace(wk.title),
-							WikiContent: wk.content,
-							WikiMessage: strings.TrimSpace(wk.message),
-						}
-						if !wk.creating && wk.selectedName != "" {
-							q.WikiName = wk.selectedName
-							q.ExpectedLastCommitSHA = wk.lastCommitSHA
-						}
-						a.giteaRunMutate(f, ns, q, func(resp api.GiteaMutateResponse) {
-							wk.creating = false
-							wk.selectedName = strings.TrimSpace(wk.title)
-							wk.lastCommitSHA = resp.WikiLastCommitSHA
-							wk.conflict = false
-							ns.notice = "已保存 Wiki 页面：" + wk.selectedName
+				a.giteaRunMutate(f, ns, q, func(resp api.GiteaMutateResponse) {
+					wk.creating = false
+					wk.selectedName = strings.TrimSpace(wk.title)
+					wk.lastCommitSHA = resp.WikiLastCommitSHA
+					wk.conflict = false
+					ns.notice = "已保存 Wiki 页面：" + wk.selectedName
+					a.giteaLoadWikiList(f, ns)
+				})
+			}
+			if !wk.creating && wk.selectedName != "" {
+				if !wk.confirmDelete {
+					if btn("gt-wiki-del-ask", "删除页面") {
+						wk.confirmDelete = true
+					}
+				} else {
+					if mgBtn(c.Key("gt-wiki-del-yes"), p, btnOpt{Label: "确认删除", V: btnPrimary, Sm: true, Disabled: ns.busy}).Clicked() {
+						name := wk.selectedName
+						a.giteaRunMutate(f, ns, api.GiteaMutateQuery{Op: "wiki_delete", WikiName: name}, func(api.GiteaMutateResponse) {
+							*wk = giteaWikiState{}
+							ns.notice = "已删除 Wiki 页面：" + name
 							a.giteaLoadWikiList(f, ns)
 						})
 					}
-					if !wk.creating && wk.selectedName != "" {
-						if !wk.confirmDelete {
-							if btn("gt-wiki-del-ask", "删除页面") {
-								wk.confirmDelete = true
-							}
-						} else {
-							if mgBtn(c.Key("gt-wiki-del-yes"), p, btnOpt{Label: "确认删除", V: btnPrimary, Sm: true, Disabled: ns.busy}).Clicked() {
-								name := wk.selectedName
-								a.giteaRunMutate(f, ns, api.GiteaMutateQuery{Op: "wiki_delete", WikiName: name}, func(api.GiteaMutateResponse) {
-									wk.selectedName = ""
-									wk.title = ""
-									wk.content = ""
-									wk.confirmDelete = false
-									ns.notice = "已删除 Wiki 页面：" + name
-									a.giteaLoadWikiList(f, ns)
-								})
-							}
-							if btn("gt-wiki-del-no", "取消") {
-								wk.confirmDelete = false
-							}
-						}
+					if btn("gt-wiki-del-no", "取消") {
+						wk.confirmDelete = false
 					}
-				})
-			})
+				}
+			}
 		})
 	})
 }
 
-func (a *App) giteaReleasesView(c *ui.Context, p *theme.Palette, f *linkFlow, ns *giteaNativeSurface, btn func(string, string) bool, text func(string)) {
+func (a *App) giteaReleasesView(c *ui.Context, p *theme.Palette, f *linkFlow, ns *giteaNativeSurface, btn func(string, string) bool) {
 	rl := &ns.releases
+	cp := a.collabTheme(p)
 	ui.Scroll(c.Key("gt-rel-scroll")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Gap(10).Padding(4).Children(func() {
-			ui.Column(c.Key("gt-rel-form")).FillWidth().Padding(12).Gap(8).Radius(swCardRadius).Border(1, p.Border).Children(func() {
+			cpCard(c, cp, "gt-rel-form", 18, func() {
 				hdr := "创建 Release"
 				if rl.editingID != "" {
 					hdr = "编辑 Release #" + rl.editingID
 				}
-				ui.Text(c, hdr).FontWeight(600).TextColor(p.Foreground)
-				ui.Text(c, "安全边界：二进制资产上传/下载暂仅展示元数据，不直接流式写入本地执行目录。").FontSize(11).TextColor(p.MutedForeground)
-				ui.Row(c).Gap(6).Wrap().Children(func() {
-					artGInput(c.Key("gt-rel-tag"), p, &rl.tagName, "Tag（如 v1.0.0）", 30).Width(160)
-					artGInput(c.Key("gt-rel-target"), p, &rl.target, "目标分支/SHA（默认 main）", 30).Width(180)
-					artGInput(c.Key("gt-rel-title"), p, &rl.title, "标题", 30).Grow(1)
+				ui.Text(c, hdr).FontSize(17).FontWeight(600).TextColor(p.Foreground)
+				ui.Row(c).FillWidth().Gap(12).Wrap().Children(func() {
+					giteaField(c.Key("gt-rel-tag"), p, "标签 · 必填", "例如 v1.0.0", &rl.tagName)
+					giteaField(c.Key("gt-rel-target"), p, "目标分支或提交 SHA", "默认 main", &rl.target)
 				})
-				g3Textarea(c.Key("gt-rel-body"), p, &rl.body, "发行说明（Markdown）", 4).FillWidth()
-				ui.Row(c).Gap(6).Wrap().Children(func() {
-					dLbl := "[ ] Draft 草稿"
-					if rl.draft {
-						dLbl = "[x] Draft 草稿"
-					}
-					if btn("gt-rel-draft", dLbl) {
+				d6Sm(c, p, "版本标题")
+				artGInput(c.Key("gt-rel-title"), p, &rl.title, "输入版本标题", 34).FillWidth()
+				d6Sm(c, p, "发行说明 · Markdown")
+				g3Textarea(c.Key("gt-rel-body"), p, &rl.body, "描述本次变更", 12).FillWidth().MinHeight(124)
+				ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Wrap().Children(func() {
+					if sCheckbox(c.Key("gt-rel-draft"), p, "草稿", rl.draft, ns.busy) && !ns.busy {
 						rl.draft = !rl.draft
 					}
-					pLbl := "[ ] Prerelease 预发布"
-					if rl.prerelease {
-						pLbl = "[x] Prerelease 预发布"
-					}
-					if btn("gt-rel-pre", pLbl) {
+					if sCheckbox(c.Key("gt-rel-pre"), p, "预发布", rl.prerelease, ns.busy) && !ns.busy {
 						rl.prerelease = !rl.prerelease
 					}
+					ui.Box(c).Grow(1)
 					if mgBtn(c.Key("gt-rel-save"), p, btnOpt{Label: "保存 Release", V: btnPrimary, Sm: true, Disabled: ns.busy || strings.TrimSpace(rl.tagName) == ""}).Clicked() {
 						d, pre := rl.draft, rl.prerelease
 						a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
@@ -172,10 +186,10 @@ func (a *App) giteaReleasesView(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 				if it.Prerelease {
 					flags += " · 预发布"
 				}
-				ui.Column(c.Key("gt-rel-"+strconv.Itoa(i))).FillWidth().Padding(10).Gap(4).Radius(6).Border(1, p.Border).Children(func() {
-					ui.Text(c, fmt.Sprintf("%s (%s)%s · %s", it.Name, it.TagName, flags, it.Author)).FontWeight(600).TextColor(p.Foreground)
+				cpCard(c, cp, "gt-rel-"+strconv.Itoa(i), 14, func() {
+					ui.Text(c, fmt.Sprintf("%s (%s)%s · %s", it.Name, it.TagName, flags, it.Author)).FontWeight(600).TextColor(p.Foreground).Wrap()
 					if it.Body != "" {
-						text(it.Body)
+						ui.Text(c, it.Body).FontSize(13).TextColor(p.Foreground).Wrap().FillWidth()
 					}
 					if len(it.Assets) > 0 {
 						var names []string
@@ -330,7 +344,7 @@ func (a *App) giteaSettingsView(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 				})
 				for i, col := range st.data.Collaborators {
 					cl := col
-					ui.Row(c.Key("gt-sc-"+strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("gt-sc-" + strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, cl.Login+" · "+cl.Permission).TextColor(p.Foreground).Grow(1)
 						if btn("gt-sc-rm-"+cl.Login, "移除") {
 							a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
@@ -383,7 +397,7 @@ func (a *App) giteaSettingsView(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 				})
 				for i, bp := range st.data.BranchProtections {
 					item := bp
-					ui.Row(c.Key("gt-bp-"+strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("gt-bp-" + strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%s · 需批准 %d · 状态检查=%v", item.RuleName, item.RequiredApprovals, item.EnableStatusCheck)).TextColor(p.Foreground).Grow(1)
 						if btn("gt-bp-del-"+item.RuleName, "删除") {
 							a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
@@ -414,7 +428,7 @@ func (a *App) giteaSettingsView(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 				})
 				for i, tp := range st.data.TagProtections {
 					item := tp
-					ui.Row(c.Key("gt-tp-"+strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("gt-tp-" + strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, item.NamePattern).TextColor(p.Foreground).Grow(1)
 						if btn("gt-tp-del-"+item.ID, "删除") {
 							a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
@@ -455,7 +469,7 @@ func (a *App) giteaSettingsView(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 				})
 				for i, hk := range st.data.Hooks {
 					item := hk
-					ui.Row(c.Key("gt-hk-"+strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("gt-hk-" + strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%s · [%s] · active=%v", item.URL, strings.Join(item.Events, ","), item.Active)).TextColor(p.Foreground).Grow(1)
 						if btn("gt-hk-del-"+item.ID, "删除") {
 							a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
@@ -498,7 +512,7 @@ func (a *App) giteaSettingsView(c *ui.Context, p *theme.Palette, f *linkFlow, ns
 				})
 				for i, dk := range st.data.DeployKeys {
 					item := dk
-					ui.Row(c.Key("gt-dk-"+strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("gt-dk-" + strconv.Itoa(i))).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%s · %s · 只读=%v", item.Title, item.Fingerprint, item.ReadOnly)).TextColor(p.Foreground).Grow(1)
 						if btn("gt-dk-del-"+item.ID, "删除") {
 							a.giteaRunMutate(f, ns, api.GiteaMutateQuery{
