@@ -332,9 +332,11 @@ func TestCollabClusterRoomApproval(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/bots":
 			io.WriteString(w, `{"bots":[{"id":"b1","slug":"review","enabled":true,"soul":"PRIVATE"}]}`)
-		case "/infer":
+		case "/api/providers":
+			json.NewEncoder(w).Encode([]api.ProvConfig{{ID: "saved", Name: "Local", Type: "custom", Enabled: true, BaseURL: "http://" + r.Host + "/v1", APIKey: "fixture", Models: []string{"model:tag"}}})
+		case "/v1/chat/completions":
 			raw, _ := io.ReadAll(r.Body)
-			if !strings.Contains(string(raw), "@review check") || strings.Contains(string(raw), "PRIVATE") {
+			if !strings.Contains(string(raw), "@review check") || strings.Contains(string(raw), "PRIVATE") || !strings.Contains(string(raw), `"model":"model:tag"`) || r.Header.Get("Authorization") != "Bearer fixture" {
 				t.Error("wrong inference scope")
 			}
 			runs.Add(1)
@@ -397,10 +399,91 @@ func TestCollabClusterRoomApproval(t *testing.T) {
 	if _, err = approve(); err == nil {
 		t.Fatal("project local-only policy bypassed")
 	}
-	p.Endpoint = local.URL + "/infer"
+	p.ProviderID, p.Model, p.Endpoint = "saved", "model:tag", local.URL+"/v1/chat/completions"
 	got, err := approve()
 	if err != nil || runs.Load() != 1 || got.Room.Posts[1].Replies[0].Text != "approved" {
 		t.Fatal(err, runs.Load())
+	}
+}
+
+func TestCollabClusterProviderRecheck(t *testing.T) {
+	i, p, x := swarmFixture(t)
+	var calls atomic.Int32
+	var current atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/providers" {
+			json.NewEncoder(w).Encode([]api.ProvConfig{current.Load().(api.ProvConfig)})
+			return
+		}
+		calls.Add(1)
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer rotated" || r.Header.Get("X-Tenant") != "demo" || body["max_completion_tokens"] != float64(x.Limit) || body["max_tokens"] != nil {
+			t.Error("lost provider settings or token cap")
+		}
+		io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{"completion_tokens":3}}`)
+	}))
+	defer server.Close()
+	local := api.NewClient(server.URL)
+	config := api.ProvConfig{ID: "saved", Enabled: true, Type: "custom", APIKey: "before", CustomHeaders: `{"X-Tenant":"demo"}`, UseMaxCompletionTokens: true, Models: []string{p.Model}, BaseURL: server.URL + "/v1/"}
+	p.ProviderID, p.Endpoint = config.ID, server.URL+"/v1/chat/completions"
+	raw, _ := json.Marshal([]swarmPolicy{p})
+	if err := os.WriteFile(os.Getenv("ALMA_SWARM_FILE"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := swarmSettings(p.Panel, i); err == nil {
+		t.Fatal("external profile gained access to provider")
+	}
+	run := func(c api.ProvConfig) error {
+		current.Store(c)
+		_, _, err := swarmRoleInfer(t.Context(), local, p, x, "")
+		return err
+	}
+	for _, change := range []func(*api.ProvConfig){
+		func(c *api.ProvConfig) { c.Enabled = false },
+		func(c *api.ProvConfig) { c.BaseURL = server.URL + "/other" },
+		func(c *api.ProvConfig) { c.APIFormat = "anthropic" },
+		func(c *api.ProvConfig) { c.Models = nil },
+		func(c *api.ProvConfig) { c.KeyRoutes = []api.ProvKeyRoute{{HasKey: true}} },
+		func(c *api.ProvConfig) { c.ID = "replacement" },
+	} {
+		c := config
+		change(&c)
+		if run(c) == nil || calls.Load() != 0 {
+			t.Fatal("changed provider received task data")
+		}
+	}
+	config.APIKey = "rotated"
+	if err := run(config); err != nil || calls.Load() != 1 {
+		t.Fatal(err, calls.Load())
+	}
+}
+
+func TestCollabClusterProviderFormats(t *testing.T) {
+	_, p, x := swarmFixture(t)
+	for _, tc := range []struct{ format, path, header, limit, response string }{
+		{"openai-responses", "/v1/responses", "Authorization", "max_output_tokens", `{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],"usage":{"output_tokens":4}}`},
+		{"anthropic", "/v1/messages", "x-api-key", "max_tokens", `{"content":[{"type":"thinking","text":"private"},{"type":"text","text":"ok"}],"usage":{"output_tokens":4}}`},
+		{"google", "/v1/models/counter:generateContent", "x-goog-api-key", "maxOutputTokens", `{"candidates":[{"content":{"parts":[{"thought":true,"text":"private"},{"text":"ok"}]}}],"usageMetadata":{"candidatesTokenCount":4}}`},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			config := api.ProvConfig{ID: "configured", Enabled: true, Type: "custom", APIFormat: tc.format, APIKey: "synthetic", BaseURL: "http://localhost:8080/v1"}
+			var format string
+			p.Endpoint, format = clusterEndpoint(config, p.Model)
+			v := clusterProvider{format: format, key: config.APIKey}
+			req, err := v.request(t.Context(), p, "system", x)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer req.Body.Close()
+			data, _ := io.ReadAll(req.Body)
+			if req.URL.Path != tc.path || req.Header.Get(tc.header) == "" || !strings.Contains(string(data), `"`+tc.limit+`":128`) || !strings.Contains(string(data), x.Text) {
+				t.Fatal("incorrect model request")
+			}
+			if text, n := v.answer(strings.NewReader(tc.response)); text != "ok" || n != 4 {
+				t.Fatal(text, n)
+			}
+		})
 	}
 }
 
@@ -564,6 +647,10 @@ func TestCollabClusterNative(t *testing.T) {
 	}
 	for _, width := range []int{430, 1024} {
 		g := &projectCluster{form: clusterForm{open: true, choices: choices, selected: -1, name: "测试工作站", model: "local", endpoint: p.Endpoint}}
+		g.form.setModels(clusterModels([]api.ProvConfig{
+			{ID: "one", Name: "Local A", Type: "custom", Enabled: true, BaseURL: "http://localhost:1234/v1", Models: []string{"chat:7b"}},
+			{ID: "two", Name: "Local B", Type: "custom", Enabled: true, BaseURL: "http://localhost:4321/v1", Models: []string{"chat:7b"}},
+		}))
 		a.collab.clusters = map[string]*projectCluster{i.Project: g}
 		tt := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).FillWidth().Children(func() { a.clusterView(c, theme.Light(), i.Project) })
@@ -572,6 +659,17 @@ func TestCollabClusterNative(t *testing.T) {
 		tt.Frame()
 		if err := tt.Click(choices[1].title); err != nil {
 			t.Fatal(err, tt.Texts())
+		}
+		for _, label := range []string{"选择 Provider 和模型", "Local B · chat:7b"} {
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+		}
+		if target := g.form.target(); target.ProviderID != "two" || target.Endpoint != "http://localhost:4321/v1/chat/completions" {
+			t.Fatal(target, tt.Texts())
 		}
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -590,6 +688,18 @@ func TestCollabClusterNative(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		for _, label := range []string{"Local B · chat:7b", "手动填写接口和密钥"} {
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err, tt.Texts())
+			}
+		}
+		if target := g.form.target(); target.ProviderID != "" || target.Endpoint != p.Endpoint || target.Model != "local" {
+			t.Fatal(target)
+		}
+		tt.Frame()
 		if err := tt.Click("取消"); err != nil {
 			t.Fatal(err)
 		}

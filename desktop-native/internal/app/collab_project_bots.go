@@ -258,7 +258,7 @@ func (v *projectVotes) discuss(ctx context.Context, p swarmPolicy, x swarmItem, 
 		if err := check(); err != nil {
 			return "", 0, err
 		}
-		text, n, err := swarmRoleInfer(ctx, p, x, "\nProject Bot @"+b.Slug+" ("+b.Role+"): "+b.Brief)
+		text, n, err := swarmRoleInfer(ctx, v.client, p, x, "\nProject Bot @"+b.Slug+" ("+b.Role+"): "+b.Brief)
 		if err != nil {
 			return "", 0, err
 		}

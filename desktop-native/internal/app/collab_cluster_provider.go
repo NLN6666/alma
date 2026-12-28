@@ -1,0 +1,291 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// The picker never retains credentials. Only the selected destination, model and
+// provider ID go into the sealed local profile, not into the cluster roster.
+type clusterModel struct {
+	ProviderID, Name, Model, Endpoint string
+}
+
+func clusterModels(providers []api.ProvConfig) []clusterModel {
+	var models []clusterModel
+	for _, p := range providers {
+		name := p.Name
+		if name == "" {
+			name = p.ID
+		}
+		for _, model := range p.Models {
+			endpoint, _ := clusterEndpoint(p, model)
+			if endpoint != "" {
+				models = append(models, clusterModel{p.ID, name, model, endpoint})
+			}
+		}
+	}
+	return models
+}
+
+func (f *clusterForm) setModels(models []clusterModel) {
+	f.models = models
+	if len(models) == 0 {
+		return
+	}
+	f.modelKey = "pick"
+	f.modelOptions = []selOpt{{value: "pick", label: "选择 Provider 和模型"}}
+	for _, m := range models {
+		f.modelOptions = append(f.modelOptions, selOpt{value: m.ProviderID + ":" + m.Model, label: m.Name + " · " + m.Model})
+	}
+	f.modelOptions = append(f.modelOptions, selOpt{value: "", label: "手动填写接口和密钥"})
+}
+
+func (f *clusterForm) target() clusterModel {
+	if f.modelKey == "" {
+		return clusterModel{Model: strings.TrimSpace(f.model), Endpoint: strings.TrimSpace(f.endpoint)}
+	}
+	for _, m := range f.models {
+		if m.ProviderID+":"+m.Model == f.modelKey {
+			return m
+		}
+	}
+	return clusterModel{}
+}
+
+// API keys for key routes are redacted by /api/providers. Never substitute the
+// default key for a routed one, or dispatch plugin/ACP credentials over HTTP.
+func clusterEndpoint(p api.ProvConfig, model string) (string, string) {
+	if !p.Enabled || p.ID == "" || strings.TrimSpace(model) == "" || len(p.KeyRoutes) != 0 || (p.APIKey == "" && p.Type != "custom" && p.Type != "ollama") {
+		return "", ""
+	}
+	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+	format := "openai-chat"
+	switch p.Type {
+	case "custom":
+		if p.APIFormat != "" {
+			format = p.APIFormat
+		} else if p.IsResponseAPI {
+			format = "openai-responses"
+		}
+	case "anthropic":
+		format = "anthropic"
+		if base == "" {
+			base = "https://api.anthropic.com/v1"
+		}
+	case "google", "gemini":
+		format = "google"
+		if base == "" {
+			base = "https://generativelanguage.googleapis.com/v1beta"
+		}
+	case "openai", "deepseek", "openrouter", "ollama", "aihubmix", "moonshot", "zai-coding-plan", "kimi-coding-plan", "volcengine":
+		if base == "" {
+			base = provPredefByID(p.Type).baseURL
+		}
+		if p.IsResponseAPI {
+			format = "openai-responses"
+		}
+	default:
+		return "", ""
+	}
+	if base == "" {
+		return "", ""
+	}
+	var suffix string
+	switch format {
+	case "openai-chat":
+		suffix = "/chat/completions"
+	case "openai-responses":
+		suffix = "/responses"
+	case "anthropic":
+		if !strings.HasSuffix(base, "/v1") && !strings.HasSuffix(base, "/messages") {
+			base += "/v1"
+		}
+		suffix = "/messages"
+	case "google":
+		suffix = "/models/" + url.PathEscape(strings.TrimPrefix(model, "models/")) + ":generateContent"
+	default:
+		return "", ""
+	}
+	endpoint := strings.TrimSuffix(base, suffix) + suffix
+	if !(swarmPolicy{Endpoint: endpoint}).destination() {
+		return "", ""
+	}
+	return endpoint, format
+}
+
+type clusterProvider struct {
+	format, key   string
+	maxCompletion bool
+	headers       http.Header
+}
+
+func (p swarmPolicy) resolveProvider(ctx context.Context, local *api.Client) (clusterProvider, error) {
+	if p.ProviderID == "" {
+		return clusterProvider{format: "openai-chat", key: p.Key}, nil
+	}
+	if local == nil || local.Remote || !loopbackLink(local.Base) || p.Key != "" {
+		return clusterProvider{}, errSwarm
+	}
+	providers, err := local.ProvList(ctx)
+	if err != nil {
+		return clusterProvider{}, errSwarm
+	}
+	for _, config := range providers {
+		if config.ID != p.ProviderID || !slices.Contains(config.Models, p.Model) {
+			continue
+		}
+		endpoint, format := clusterEndpoint(config, p.Model)
+		if endpoint == "" || endpoint != p.Endpoint {
+			return clusterProvider{}, errSwarm
+		}
+		provider := clusterProvider{format: format, key: config.APIKey, maxCompletion: config.UseMaxCompletionTokens, headers: make(http.Header)}
+		merge := func(raw string) bool {
+			if raw == "" {
+				return true
+			}
+			var headers map[string]string
+			if json.Unmarshal([]byte(raw), &headers) != nil {
+				return false
+			}
+			for name, value := range headers {
+				switch http.CanonicalHeaderKey(name) {
+				case "Host", "Content-Length", "Transfer-Encoding", "Proxy-Authorization":
+					return false
+				}
+				provider.headers.Set(name, value)
+			}
+			return true
+		}
+		if !merge(config.CustomHeaders) {
+			return clusterProvider{}, errSwarm
+		}
+		for _, m := range config.AvailableModels {
+			if m["id"] == p.Model {
+				raw, _ := m["customHeaders"].(string)
+				if !merge(raw) {
+					return clusterProvider{}, errSwarm
+				}
+				break
+			}
+		}
+		return provider, nil
+	}
+	return clusterProvider{}, errSwarm
+}
+
+// Keep the discussion boundary: two messages, no tools, no history, and the
+// exact output ceiling approved for this speaker. Never merge arbitrary bodies.
+func (v clusterProvider) request(ctx context.Context, p swarmPolicy, system string, x swarmItem) (*http.Request, error) {
+	var body map[string]any
+	headers := make(http.Header)
+	switch v.format {
+	case "google":
+		part := func(text string) any { return map[string]any{"parts": []map[string]string{{"text": text}}} }
+		body = map[string]any{"systemInstruction": part(system), "contents": []any{part(x.Text)}, "generationConfig": map[string]int{"maxOutputTokens": x.Limit}}
+		if v.key != "" {
+			headers.Set("x-goog-api-key", v.key)
+		}
+	case "anthropic":
+		body = map[string]any{"model": p.Model, "system": system, "max_tokens": x.Limit, "messages": []map[string]string{{"role": "user", "content": x.Text}}}
+		headers.Set("anthropic-version", "2023-06-01")
+		if v.key != "" {
+			headers.Set("x-api-key", v.key)
+		}
+	default:
+		if v.format == "openai-responses" {
+			body = map[string]any{"model": p.Model, "instructions": system, "input": x.Text, "max_output_tokens": x.Limit, "store": false}
+		} else {
+			limit := "max_tokens"
+			if v.maxCompletion {
+				limit = "max_completion_tokens"
+			}
+			body = map[string]any{"model": p.Model, limit: x.Limit, "messages": []map[string]string{{"role": "system", "content": system}, {"role": "user", "content": x.Text}}}
+		}
+		if v.key != "" {
+			headers.Set("Authorization", "Bearer "+v.key)
+		}
+	}
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	for k, values := range v.headers {
+		headers[k] = values
+	}
+	headers.Set("Content-Type", "application/json")
+	req.Header = headers
+	return req, nil
+}
+
+func (v clusterProvider) answer(r io.Reader) (string, int) {
+	type block struct {
+		Type, Text string
+		Thought    bool
+	}
+	var result struct {
+		Choices []struct{ Message struct{ Content string } }
+		Output  []struct {
+			Type    string
+			Content []block
+		}
+		Content    []block
+		Candidates []struct{ Content struct{ Parts []block } }
+		Usage      struct {
+			Completion int `json:"completion_tokens"`
+			Output     int `json:"output_tokens"`
+		}
+		UsageMetadata struct{ CandidatesTokenCount, ThoughtsTokenCount int }
+	}
+	if json.NewDecoder(r).Decode(&result) != nil {
+		return "", 0
+	}
+	var parts []string
+	used := result.Usage.Output
+	switch v.format {
+	case "google":
+		if len(result.Candidates) != 1 {
+			return "", 0
+		}
+		for _, part := range result.Candidates[0].Content.Parts {
+			if !part.Thought {
+				parts = append(parts, part.Text)
+			}
+		}
+		used = result.UsageMetadata.CandidatesTokenCount + result.UsageMetadata.ThoughtsTokenCount
+	case "anthropic":
+		for _, part := range result.Content {
+			if part.Type == "text" {
+				parts = append(parts, part.Text)
+			}
+		}
+	case "openai-responses":
+		for _, item := range result.Output {
+			if item.Type == "message" {
+				for _, part := range item.Content {
+					if part.Type == "output_text" {
+						parts = append(parts, part.Text)
+					}
+				}
+			}
+		}
+	default:
+		if len(result.Choices) != 1 {
+			return "", 0
+		}
+		return strings.TrimSpace(result.Choices[0].Message.Content), result.Usage.Completion
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n")), used
+}

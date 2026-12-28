@@ -23,6 +23,10 @@ type clusterForm struct {
 	name, endpoint, model, key string
 	choices                    []clusterChoice
 	selected                   int
+	models                     []clusterModel
+	modelOptions               []selOpt
+	modelKey                   string
+	providerError              bool
 }
 
 var clusterVault hoKeychainSealer
@@ -118,7 +122,7 @@ func (a *App) loadClusterChoices(project string, g *projectCluster) {
 		return
 	}
 	g.form = clusterForm{busy: true, selected: -1, endpoint: "http://127.0.0.1:1234/v1/chat/completions"}
-	g.notice = "正在读取本机 Bot 和房间…"
+	g.notice = "正在读取本机 Bot、房间和模型服务…"
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
@@ -130,6 +134,13 @@ func (a *App) loadClusterChoices(project string, g *projectCluster) {
 			if err == nil {
 				choices = clusterChoices(list.Bots, rooms)
 			}
+		}
+		var models []clusterModel
+		var providerErr error
+		if len(choices) != 0 {
+			var providers []api.ProvConfig
+			providers, providerErr = c.ProvList(ctx)
+			models = clusterModels(providers)
 		}
 		a.update(func() {
 			if a.collab.clusters[project] != g || a.client != c {
@@ -147,6 +158,8 @@ func (a *App) loadClusterChoices(project string, g *projectCluster) {
 			g.notice = ""
 			g.form.open = true
 			g.form.choices = choices
+			g.form.providerError = providerErr != nil
+			g.form.setModels(models)
 		})
 	}()
 }
@@ -198,6 +211,10 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 		}
 		if g.online() {
 			hint(g.peers.status())
+			if g.policy != nil && g.policy.policy.ProviderID != "" {
+				policy := g.policy.policy
+				hint("项目模型：" + policy.ProviderID + " · " + policy.Model + " → " + policy.Endpoint)
+			}
 			for _, n := range g.view.Nodes {
 				owner := cpShortID(n.User)
 				if n.User == g.view.User {
@@ -248,17 +265,35 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 			}
 		})
 		g5Input(c.Key("device"), p, &f.name, "设备名称，项目成员可见").Height(34).FillWidth()
-		hint("项目模型 · OpenAI Chat Completions 地址和模型名仅保存在本机。")
-		g5Input(c.Key("endpoint"), p, &f.endpoint, "完整接口地址").Height(34).FillWidth()
-		g5Input(c.Key("model"), p, &f.model, "模型名称").Height(34).FillWidth()
-		g5Input(c.Key("key"), p, &f.key, "模型密钥（可选）").Password().Height(34).FillWidth()
+		if len(f.models) > 0 {
+			hint("项目模型 · 所选 Bot 或房间共用，密钥从本机 Provider 读取。")
+			if key, ok := a.sw.sSelect(c, p, "cluster-model-"+project, f.modelKey, f.modelOptions); ok {
+				f.modelKey = key
+			}
+		} else if f.providerError {
+			hint("无法读取本机 Provider。可取消后重试，或手动填写。")
+		} else {
+			hint("未找到可用的 BYOK 模型。可在设置中启用兼容的 Provider 和模型，或手动填写。")
+		}
+		target := f.target()
+		if f.modelKey == "" {
+			hint("手动填写 · OpenAI Chat Completions")
+			g5Input(c.Key("endpoint"), p, &f.endpoint, "完整接口地址").Height(34).FillWidth()
+			g5Input(c.Key("model"), p, &f.model, "模型名称").Height(34).FillWidth()
+			g5Input(c.Key("key"), p, &f.key, "模型密钥（可选）").Password().Height(34).FillWidth()
+		} else if target.ProviderID != "" {
+			hint("接收地址：" + target.Endpoint)
+		}
 		if sCheckbox(c.Key("cluster-away"), p, "离开时允许执行已批准的发言", f.away, false) {
 			f.away = !f.away
 		}
 		hint("无法检测桌面锁定状态时按离开处理。再次登录后自动上线。每天最多输出 50000 token，单项目 30000，单成员 10000，单条调用链 4096。")
-		if btn("connect", "确认加入", f.selected < 0 || strings.TrimSpace(f.name) == "" || strings.TrimSpace(f.model) == "") {
+		if btn("connect", "确认加入", f.selected < 0 || strings.TrimSpace(f.name) == "" || target.Model == "") {
 			entry := f.choices[f.selected]
-			policy := swarmPolicy{Panel: s.native.session.Base, User: s.native.session.Session.UserID, Project: project, Enabled: true, Avatar: strings.TrimSpace(f.name), Endpoint: strings.TrimSpace(f.endpoint), Model: strings.TrimSpace(f.model), Key: f.key, Mode: "ask", BotID: entry.bot, RoomID: entry.room, BotRoles: entry.roles, Daily: 50000, ProjectDaily: 30000, MemberDaily: 10000, ChainLimit: 4096, MaxOutput: 1024, Purposes: []string{"discuss", "challenge", "evidence", "draft"}}
+			policy := swarmPolicy{Panel: s.native.session.Base, User: s.native.session.Session.UserID, Project: project, Enabled: true, Avatar: strings.TrimSpace(f.name), ProviderID: target.ProviderID, Endpoint: target.Endpoint, Model: target.Model, Mode: "ask", BotID: entry.bot, RoomID: entry.room, BotRoles: entry.roles, Daily: 50000, ProjectDaily: 30000, MemberDaily: 10000, ChainLimit: 4096, MaxOutput: 1024, Purposes: []string{"discuss", "challenge", "evidence", "draft"}}
+			if policy.ProviderID == "" {
+				policy.Key = f.key
+			}
 			policy.AllowAway = f.away
 			if !policy.destination() || len([]rune(policy.Avatar)) > 40 {
 				g.notice = "请使用不超过 40 个字符的名称和允许的模型地址。"

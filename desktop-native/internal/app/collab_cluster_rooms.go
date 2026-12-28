@@ -200,7 +200,7 @@ func (a *App) approveRoomBot(ctx context.Context, c *collab.Client, local *api.C
 	if !refresh() {
 		return reject()
 	}
-	text, used, err := swarmRoleInfer(ctx, p, x, "\nProject Bot @"+slug+" ("+b.Role+"): "+b.Brief)
+	text, used, err := swarmRoleInfer(ctx, local, p, x, "\nProject Bot @"+slug+" ("+b.Role+"): "+b.Brief)
 	if err != nil || strings.TrimSpace(text) == "" || len(text) > 3200 || used > 0 && used <= x.Limit && swarmBudget(p, x, day, used) != nil || !refresh() {
 		return reject()
 	}

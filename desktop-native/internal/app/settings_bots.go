@@ -188,14 +188,11 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 
 	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
 	for _, m := range a.models {
-		lbl := m.Name
-		if lbl == "" {
-			lbl = m.ID
+		provider := m.ProviderName
+		if provider == "" {
+			provider = m.ProviderID
 		}
-		// "providerId:modelId", as every model setting: a bare id read its
-		// first ":" as the provider's end, so an Ollama tag
-		// "deepseek-v4.1-flash:1214" named no provider (Discord: Pin).
-		modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: lbl})
+		modelOpts = append(modelOpts, selOpt{value: m.Key(), label: provider + " · " + m.DisplayName()})
 	}
 	st.editModel = botsQualifyModel(a.models, st.editModel)
 
@@ -374,6 +371,11 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 					g3ShellInput(c.Key("nb-name"), p, &st.newName, T("settings.bots.namePlaceholder", "Bot name (e.g. Designer)")).Width(200)
 					g3ShellInput(c.Key("nb-desc"), p, &st.newDesc, T("settings.bots.rolePlaceholder", "Role / specialty")).Grow(1).MinWidth(160)
+					ui.Column(c).Width(240).Children(func() {
+						if v, ok := a.sw.sSelect(c, p, "bot-new-model", st.newModel, modelOpts); ok {
+							st.newModel = v
+						}
+					})
 					if d6SmButton(c.Key("nb-create"), p, btnPrimary, T("settings.bots.createBot", "Create Bot"), st.busy || strings.TrimSpace(st.newName) == "").Clicked() {
 						a.botsCreateCustom(st)
 					}
@@ -413,7 +415,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Wrap().Children(func() {
 						ui.Text(c, T("settings.bots.model", "Model:")).FontSize(textXs).TextColor(p.MutedForeground)
-						ui.Column(c).Width(180).Children(func() {
+						ui.Column(c).Width(240).Children(func() {
 							if v, ok := a.sw.sSelect(c, p, "bot-model-"+selBot.ID, st.editModel, modelOpts); ok {
 								st.editModel = v
 							}
@@ -889,7 +891,7 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 				st.err = err.Error()
 				return
 			}
-			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
+			st.newName, st.newAvatar, st.newColor, st.newDesc, st.newModel = "", "", "", "", ""
 			st.newPickerOpen = false
 			st.newPicker = botAvatarPickerState{}
 			a.botPut(b)

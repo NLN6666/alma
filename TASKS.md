@@ -772,3 +772,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 16:42 · GITEA-LAYOUT：已完成四处排版与交互验证。未操作真实 Gitea，未推送或重新打包。
 2026-12-28 16:46 · PROJECT-TOOLS：整理项目标签栏和任务协作入口，区分仓库、工作区及任务对话关联，支持关闭顶部提示。
 2026-12-28 16:50 · PROJECT-TOOLS：完成原生交互和截图验证。设计画布按任务打开，未选任务时引导选择；未推送、打包或操作真实账号。
+2026-12-28 16:54 · BOT-PROVIDER：Bot 集群复用本机已配置的模型服务，普通 Bot 创建和编辑明确显示服务来源。隔离验证后推送 dev。
+2026-12-28 16:59 · BOT-PROVIDER：实现与本地验证完成。集群不使用插件登录凭据、ACP 或密钥分流配置；保留手动填写。
