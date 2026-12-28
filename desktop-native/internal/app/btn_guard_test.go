@@ -48,7 +48,10 @@ var btnGuardAllow = map[string]bool{
 	"ux34_side_tabs.go:ux34TabButton":         true,
 
 	"hdc_swarm.go:hdcSwarmHead":                       true, // the panel's tabs
-	"hds_by_computer.go:hdsComputerHead":              true,
+	"artifacts_git_repos.go:artGRepoItem":             true,
+	"composer.go:cmpNoModelHint":                      true,
+	"hds_machines.go:hdsChip":                         true,
+	"hds_sidebar.go:hdsSettingsFooter":                true,
 	"lg_barracks.go:lgUnitRow":                        true,
 	"lg_battle.go:lgMemberCard":                       true,
 	"lg_battle.go:lgPerkDialog":                       true,

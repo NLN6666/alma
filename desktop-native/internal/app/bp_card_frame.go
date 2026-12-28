@@ -638,27 +638,9 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 }
 
 func bpCardMiniBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, destructive bool) ui.Element {
-	fg := p.Foreground
-	bg := p.Background
-	bd := p.Border.Alpha(0.7)
+	v := btnOutline
 	if destructive {
-		fg = p.Destructive
-		bd = p.Destructive.Alpha(0.35)
+		v = btnDanger
 	}
-	b := ui.ButtonBase(c).Height(24).Padding(0, 8).Gap(4).Radius(6).
-		AlignItems(ui.Center).Border(1, bd).Background(bg).Shrink(0).Cursor(ui.CursorPointer)
-	if b.Hovered() {
-		if destructive {
-			b.Background(p.Destructive.Alpha(0.1))
-		} else {
-			b.Background(p.Accent.Alpha(0.8))
-		}
-	}
-	b.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(12, 12).TextColor(fg).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg).NoWrap()
-	})
-	return b
+	return mgBtn(c, p, btnOpt{V: v, Sm: true, Icon: icon, Label: label}).Shrink(0)
 }
