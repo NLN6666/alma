@@ -753,3 +753,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 11:46 · CANVAS-OVERVIEW：加入点击空白关闭详情后松键仍平移的修复与左键、中键回归验证。
 2026-12-28 11:54 · CANVAS-OVERVIEW：已完成画布概览、详情重排、松键停止平移及搜索选人。原生交互与双端构建通过，未重启运行实例。
 2026-12-28 12:03 · MEMBER-SEARCH：已同步新增成员搜索提示和过期结果清理，完成日常开发版重启；远端 CollabPanel 未部署。
+2026-12-28 12:15 · COLLAB-EDITOR：恢复协作正文的 Gitea 联想、成员提醒、仓库路径与附件，核对项目和节点各自的保存范围。
+2026-12-28 12:33 · COLLAB-EDITOR：已完成原网页七类正文入口和知识库更新说明。隔离验证通过，未重启日常实例或向真实项目发送通知。

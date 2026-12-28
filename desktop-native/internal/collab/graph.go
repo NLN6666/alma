@@ -176,8 +176,8 @@ func (op GraphOp) MarshalJSON() ([]byte, error) {
 			NodeID        string   `json:"nodeId"`
 			Title         string   `json:"title"`
 			Description   string   `json:"description"`
-			Mentions      []string `json:"mentions,omitempty"`
-			AttachmentIDs []string `json:"attachmentIds,omitempty"`
+			Mentions      []string `json:"mentions,omitzero"`
+			AttachmentIDs []string `json:"attachmentIds,omitzero"`
 		}{op.Type, op.NodeID, op.Title, op.Description, op.Mentions, op.AttachmentIDs})
 	case "checklist.set":
 		items := op.Items

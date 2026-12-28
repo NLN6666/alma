@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -43,6 +44,38 @@ type pendingTaskCmd struct {
 	onDone         func()
 }
 
+type uploadQueues map[string][]*pendingUpload
+
+func (q uploadQueues) full(scope string) bool {
+	if scope == "submission" {
+		return len(q[scope]) >= 20
+	}
+	return len(q[scope]) >= 10
+}
+
+// A project editor must not lose its files when a task drawer opens or resets.
+func (ws *collabWorkspaceState) queues(scope string) uploadQueues {
+	switch scope {
+	case "description", "announcement":
+		if ws.noteUploads == nil {
+			ws.noteUploads = make(uploadQueues)
+		}
+		return ws.noteUploads
+	case "node-description":
+		return ws.canvas.nodeUploads
+	default:
+		ws.task.ensureMaps()
+		return ws.task.uploads
+	}
+}
+
+func (q uploadQueues) restore(scope string, files []collab.AttachmentView) {
+	delete(q, scope)
+	for _, file := range files {
+		q[scope] = append(q[scope], &pendingUpload{id: file.FileID, fileName: file.Name, attachment: &file})
+	}
+}
+
 type pendingUpload struct {
 	id              string
 	fileName        string
@@ -76,7 +109,7 @@ type collabTaskDrawerState struct {
 	actionErr string
 
 	// Scoped attachment upload queues: "submission", "comment", "review", "milestone".
-	uploads map[string][]*pendingUpload
+	uploads uploadQueues
 
 	// Form buffers (reset when switching nodeID).
 	subNote        string
@@ -257,8 +290,12 @@ func (ts *collabTaskDrawerState) ensureMaps() {
 }
 
 func (ts *collabTaskDrawerState) uploadedIDs(scope string) []string {
-	var ids []string
-	for _, u := range ts.uploads[scope] {
+	return ts.uploads.ids(scope)
+}
+
+func (q uploadQueues) ids(scope string) []string {
+	ids := make([]string, 0, len(q[scope]))
+	for _, u := range q[scope] {
 		if u.attachment != nil && u.attachment.FileID != "" {
 			ids = append(ids, u.attachment.FileID)
 		}
@@ -267,8 +304,12 @@ func (ts *collabTaskDrawerState) uploadedIDs(scope string) []string {
 }
 
 func (ts *collabTaskDrawerState) hasBusyUpload(scope string) bool {
-	for _, u := range ts.uploads[scope] {
-		if u.busy {
+	return ts.uploads.blocked(scope)
+}
+
+func (q uploadQueues) blocked(scope string) bool {
+	for _, u := range q[scope] {
+		if u.busy || u.errText != "" {
 			return true
 		}
 	}
@@ -672,11 +713,15 @@ func (a *App) collabAdoptRemoteAfterUnknown() {
 func (a *App) collabPickAndUploadAttachment(scope, projectID, nodeID string, expectedVersion *collab.Int64) {
 	n := &a.collab.native
 	ws := &n.ws
-	ts := &ws.task
-	if n.session == nil {
+	if n.session == nil || ws.preview.client != nil {
 		return
 	}
-	ts.ensureMaps()
+	q := ws.queues(scope)
+	if q == nil || q.full(scope) {
+		return
+	}
+	up := &pendingUpload{id: collab.NewUUID(), idempotencyKey: collab.NewUUID(), busy: true, fileName: "选择附件"}
+	q[scope] = append(q[scope], up)
 	pickHook := ws.pickFileHook
 	win := a.win
 	gen := n.gen
@@ -696,32 +741,27 @@ func (a *App) collabPickAndUploadAttachment(scope, projectID, nodeID string, exp
 				Parent: win,
 				Title:  "选择附件",
 			})
-			if derr != nil || len(paths) == 0 || paths[0] == "" {
-				return
+			if derr != nil {
+				err = derr
+			} else if len(paths) > 0 && paths[0] != "" {
+				name = filepath.Base(paths[0])
+				data, err = os.ReadFile(paths[0])
 			}
-			name = filepath.Base(paths[0])
-			data, err = os.ReadFile(paths[0])
-		}
-		if err != nil {
-			a.update(func() {
-				if n.gen == gen {
-					ts.actionErr = "读取附件失败：" + err.Error()
-				}
-			})
-			return
-		}
-		up := &pendingUpload{
-			id:              collab.NewUUID(),
-			fileName:        name,
-			content:         data,
-			idempotencyKey:  collab.NewUUID(),
-			expectedVersion: verCopy,
 		}
 		a.update(func() {
-			if n.gen != gen || ws.syncProjID != projectID || ts.activeNodeID != nodeID {
+			if n.gen != gen || ws.syncProjID != projectID || ws.preview.client != nil || !slices.Contains(ws.queues(scope)[scope], up) {
 				return
 			}
-			ts.uploads[scope] = append(ts.uploads[scope], up)
+			up.busy = false
+			if err != nil {
+				up.errText = "读取附件失败，请移除后重新选择：" + err.Error()
+				return
+			}
+			if name == "" {
+				a.collabRemoveUpload(scope, up.id)
+				return
+			}
+			up.fileName, up.content, up.expectedVersion = name, data, verCopy
 			a.collabStartUpload(scope, projectID, nodeID, up, false)
 		})
 	}()
@@ -730,8 +770,7 @@ func (a *App) collabPickAndUploadAttachment(scope, projectID, nodeID string, exp
 func (a *App) collabStartUpload(scope, projectID, nodeID string, up *pendingUpload, freshKey bool) {
 	n := &a.collab.native
 	ws := &n.ws
-	ts := &ws.task
-	if n.session == nil || up.busy {
+	if n.session == nil || ws.preview.client != nil || up.busy {
 		return
 	}
 	if freshKey {
@@ -752,7 +791,7 @@ func (a *App) collabStartUpload(scope, projectID, nodeID string, up *pendingUplo
 		defer cancel()
 		att, err := client.UploadAttachment(ctx, projectID, nodeID, verPtr, up.idempotencyKey, up.fileName, up.content)
 		a.update(func() {
-			if n.gen != gen || ws.syncProjID != projectID || ts.activeNodeID != nodeID {
+			if n.gen != gen || ws.syncProjID != projectID || !slices.Contains(ws.queues(scope)[scope], up) {
 				return
 			}
 			up.busy = false
@@ -769,6 +808,7 @@ func (a *App) collabStartUpload(scope, projectID, nodeID string, up *pendingUplo
 				return
 			}
 			up.attachment = &att
+			up.content = nil
 			up.errText = ""
 			up.expired = false
 		})
@@ -776,15 +816,8 @@ func (a *App) collabStartUpload(scope, projectID, nodeID string, up *pendingUplo
 }
 
 func (a *App) collabRemoveUpload(scope, uploadID string) {
-	ts := &a.collab.native.ws.task
-	list := ts.uploads[scope]
-	out := list[:0]
-	for _, u := range list {
-		if u.id != uploadID {
-			out = append(out, u)
-		}
-	}
-	ts.uploads[scope] = out
+	q := a.collab.native.ws.queues(scope)
+	q[scope] = slices.DeleteFunc(q[scope], func(u *pendingUpload) bool { return u.id == uploadID })
 }
 
 func taskMemberName(proj *collab.ProjectProjection, detail *collab.ProjectTaskDetail, userID string) string {

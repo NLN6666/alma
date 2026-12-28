@@ -388,6 +388,7 @@ func (ws *collabWorkspaceState) reconcileAuthorizedDrafts(a *App, proj *collab.P
 	if !proj.Capabilities.CanEditGraph || proj.ArchivedAt != nil {
 		if ws.canvas.editor != nil {
 			ws.canvas.editor = nil
+			ws.canvas.nodeNote, ws.canvas.nodeUploads, ws.canvas.draftFiles = nil, nil, nil
 			ws.canvas.nodeEditMode = false
 			ws.canvas.inspectorKind = ""
 			ws.canvas.notice = "编辑权限已失效，草稿已清除。"
@@ -395,7 +396,12 @@ func (ws *collabWorkspaceState) reconcileAuthorizedDrafts(a *App, proj *collab.P
 	}
 	if proj.Capabilities.CanEditDescription == nil || !*proj.Capabilities.CanEditDescription || proj.ArchivedAt != nil {
 		ws.descEditing = false
+		delete(ws.noteUploads, "description")
 		ws.descConflict = nil
+	}
+	if proj.Capabilities.CanPublishAnnouncements == nil || !*proj.Capabilities.CanPublishAnnouncements || proj.ArchivedAt != nil {
+		ws.projAnnComposing = false
+		delete(ws.noteUploads, "announcement")
 	}
 	if !proj.Capabilities.CanEditSettings || (ws.admin.tzDraftInit && ws.admin.tzDraftRev != proj.SettingsRevision) {
 		ws.admin.tzDraftInit = false

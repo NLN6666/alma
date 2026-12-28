@@ -157,6 +157,9 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 			if len(plan.RemovedThresholdEdits) > 0 {
 				ui.Text(c, fmt.Sprintf("服务器已删除 %d 条你修改过阈值的连线，更新后将采用远程删除。", len(plan.RemovedThresholdEdits))).FontSize(12).TextColor(p.Destructive)
 			}
+			if len(plan.ResetDescriptionLinks) > 0 {
+				ui.Text(c, "合并后需重新选择节点描述中的提醒成员和附件。").TextColor(p.Destructive).Wrap()
+			}
 			if len(plan.ResetOpeningEdits) > 0 || len(plan.ResetInitialDue) > 0 {
 				ui.Text(c, "项目时区已变更，旧时区的新建截止/开放时间编辑将在更新后清除。").FontSize(12).TextColor(p.Destructive)
 			}
@@ -167,6 +170,8 @@ func (a *App) collabProjectCanvas(c *ui.Context, p *theme.Palette, proj *collab.
 				}
 				if button("cv-rebase", lbl, btnPrimary, false) {
 					cs.editor = collab.RebaseSession(cs.editor, proj, plan)
+					cs.inspectorKind = ""
+					cs.nodeNote, cs.nodeUploads, cs.draftFiles = nil, nil, nil
 					cs.notice = "已基于最新服务器版本合并保留合法草稿，请核对后保存。"
 					cs.errText = ""
 					cs.invalidateCache()
@@ -834,7 +839,9 @@ func (a *App) collabCanvasInspector(c *ui.Context, p *theme.Palette, proj *colla
 			switch cs.inspectorKind {
 			case "add":
 				artGInput(c.Key("cvi-add-title"), p, &cs.formTitle, "节点标题（必填）", 32).FillWidth()
-				g3Textarea(c.Key("cvi-add-desc"), p, &cs.formDesc, "节点描述（可选）", 4).FillWidth()
+				refs := cpRefScope{app: a, project: proj.ProjectID, nodes: proj.Nodes, noMentions: true}
+				refs.editor(c, a.collabTheme(p), "cvi-add-desc", &cs.formDesc, "节点描述（可选）", 4)
+				ui.Text(c, "保存新节点后，可在节点内容中提醒成员和添加附件。").FontSize(12).Wrap().TextColor(p.MutedForeground)
 				if proj.Capabilities.CanSetInitialDue {
 					artGInput(c.Key("cvi-add-due"), p, &cs.formDue, "截止时间 YYYY-MM-DDTHH:MM（可选）", 32).FillWidth()
 				}
@@ -880,9 +887,36 @@ func (a *App) collabCanvasInspector(c *ui.Context, p *theme.Palette, proj *colla
 				switch cs.inspectorKind {
 				case "details":
 					artGInput(c.Key("cvi-det-title"), p, &cs.formTitle, "标题", 32).FillWidth()
-					g3Textarea(c.Key("cvi-det-desc"), p, &cs.formDesc, "描述", 4).FillWidth()
-					if button("cvi-det-apply", "应用标题与描述", btnPrimary, !avail || strings.TrimSpace(cs.formTitle) == "") {
-						cs.editor.AddOps(collab.GraphOp{Type: "node.update", NodeID: node.ID, Title: strings.TrimSpace(cs.formTitle), Description: cs.formDesc})
+					refs := cpRefScope{app: a, project: proj.ProjectID, nodes: proj.Nodes, noMentions: node.IsDraft}
+					if !node.IsDraft {
+						state := cs.nodeNote
+						if state == nil || state.detail == nil || state.err != "" {
+							if state != nil && state.err != "" {
+								ui.Text(c, state.err).TextColor(p.Destructive).Wrap()
+								if button("cvi-retry", "重新读取节点", btnOutline, !avail) {
+									a.loadCanvasNote(proj.ProjectID, node.ID)
+								}
+							} else {
+								ui.Text(c, "正在读取节点内容…").TextColor(p.MutedForeground)
+							}
+							return
+						}
+						refs.members, refs.refs = state.detail.Mentionable, state.detail.GiteaReferences
+					}
+					refs.editor(c, a.collabTheme(p), "cvi-det-desc-"+node.ID, &cs.formDesc, "描述", 4)
+					if node.IsDraft {
+						ui.Text(c, "保存节点后可提醒成员和添加附件。").FontSize(12).Wrap().TextColor(p.MutedForeground)
+					} else if cs.nodeNote.detail.Capabilities.CanAttachCommentFiles {
+						a.collabUploadQueueView(c, p, "node-description", proj.ProjectID, node.ID, nil, !avail, button)
+						ui.Text(c, "附件会立即上传，应用到草稿并保存编辑后才会发布。").FontSize(12).Wrap().TextColor(p.MutedForeground)
+					}
+					if button("cvi-det-apply", "应用标题与描述", btnPrimary, !avail || cs.nodeUploads.blocked("node-description") || strings.TrimSpace(cs.formTitle) == "") {
+						op := collab.GraphOp{Type: "node.update", NodeID: node.ID, Title: strings.TrimSpace(cs.formTitle), Description: cs.formDesc}
+						if !node.IsDraft {
+							cs.applyCanvasNote(&op)
+						}
+						cs.editor.AddOps(op)
+						cs.inspectorKind = ""
 						cs.invalidateCache()
 					}
 					if unstarted && button("cvi-ms-toggle", map[bool]string{true: "切换为普通任务", false: "切换为里程碑"}[node.Milestone], btnOutline, !avail) {

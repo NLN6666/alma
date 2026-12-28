@@ -173,13 +173,124 @@ func TestCollabLayoutReferences(t *testing.T) {
 		t.Fatal(draft)
 	}
 	hover(box.X+22, box.Y+14, "二班")
-	hover(box.X+62, box.Y+14, title)
+	// The dropdown now shows the title too. Only the hover card contains sync data.
+	hover(box.X+62, box.Y+14, "协作摘要")
 	tt.Move(box.X+220, box.Y+14)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if strings.Contains(strings.Join(tt.Texts(), "|"), title) {
+	if strings.Contains(strings.Join(tt.Texts(), "|"), "协作摘要") {
 		t.Fatal("trailing whitespace triggered PR")
+	}
+}
+
+func TestCollabEditorSuggestions(t *testing.T) {
+	srv := newP902MockServer(t)
+	session, err := collab.LoginPassword(t.Context(), srv.server.URL, "", "alice", "pw", collab.ClientOptions{Transport: srv.server.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Client.Close()
+	a, _ := liveApp()
+	posted := make(chan func(), 10)
+	a.post = func(f func()) { posted <- f }
+	a.collab.native.session = session
+	a.collab.native.ws.syncProjID = srv.projID
+	name := "代家林"
+	s := cpRefScope{app: a, project: srv.projID, members: []collab.ProjectMemberView{{UserID: "person", UserName: "2025091571", RosterName: &name}}}
+	for i := range 12 {
+		s.nodes = append(s.nodes, collab.ProjectTaskView{Title: fmt.Sprintf("节点%d", i)})
+	}
+	cp := a.collabTheme(theme.Dark())
+	body := ""
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(cp.surface).Padding(18).Gap(5).Children(func() {
+			s.editor(c, cp, "test-editor", &body, "交付说明", 4)
+		})
+	}, 380, 620)
+	frame := func() { tt.Frame(); tt.Frame() }
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, body, tt.Texts())
+		}
+		frame()
+	}
+	wait := func() {
+		t.Helper()
+		select {
+		case fn := <-posted:
+			fn()
+			frame()
+		case <-time.After(3 * time.Second):
+			t.Fatal("no lookup", body, tt.Texts())
+		}
+	}
+	frame()
+	click("交付说明")
+	tt.Type("请@djl")
+	frame()
+	click("插入 @2025091571")
+	tt.Type("#")
+	frame()
+	wait()
+	overviewShot(t, tt, "editor-gitea")
+	const repo = "https://git.example.test/team/repo/"
+	click("插入 " + repo + "pulls/42")
+	tt.Type("#9")
+	frame()
+	wait()
+	click("插入 " + repo + "issues/9")
+	tt.Type("@f")
+	frame()
+	click("插入 @FILES:")
+	wait()
+	click("插入 @FILES:docs/")
+	wait()
+	click("插入 @FILES:docs/design.md")
+	tt.Type("@folder:")
+	frame()
+	wait()
+	if _, ok := tt.Find("插入 @FOLDER:README.md"); ok {
+		t.Fatal("file offered as folder")
+	}
+	click("插入 @FOLDER:docs")
+	tt.Type(repo + "pulls/43")
+	frame()
+	if !strings.Contains(body, "@FILES:docs/design.md @FOLDER:docs ") || !strings.Contains(body, repo+"issues/9") || !slices.Equal(collab.ExtractMentions(body, s.members), []string{"person"}) {
+		t.Fatal(body)
+	}
+	if prs := collab.ExtractSubmissionPulls(body, "team/repo", repo); len(prs) != 2 || prs[0].PrNumber != 42 || prs[1].PrNumber != 43 {
+		t.Fatal(prs, body)
+	}
+}
+
+func TestCollabEditorNodeReopen(t *testing.T) {
+	d := &collab.ProjectTaskDetail{Task: collab.ProjectTaskView{ID: "n", Title: "交付"}, Mentionable: []collab.ProjectMemberView{{UserID: "uid", UserName: "alice"}}, DescriptionAttachments: []collab.AttachmentView{{FileID: "old", Name: "old.txt"}}}
+	cs := collabCanvasState{editor: collab.NewGraphSession(&collab.ProjectProjection{Nodes: []collab.ProjectTaskView{d.Task}})}
+	reopen := func() { cs.nodeNote = &canvasNote{}; cs.nodeUploads = make(uploadQueues); cs.restoreCanvasNote(d) }
+	reopen()
+	const scope = "node-description"
+	cs.nodeUploads.restore(scope, []collab.AttachmentView{{FileID: "new", Name: "docs.txt"}})
+	op := collab.GraphOp{Type: "node.update", NodeID: "n", Title: "交付", Description: "@alice @FILES:docs/design.md"}
+	cs.applyCanvasNote(&op)
+	cs.editor.AddOps(op)
+	reopen()
+	if !slices.Equal(op.Mentions, []string{"uid"}) || !slices.Equal(cs.nodeUploads.ids(scope), []string{"new"}) || cs.nodeUploads[scope][0].fileName != "docs.txt" {
+		t.Fatal(op, cs.nodeUploads)
+	}
+	cs.nodeUploads.restore(scope, nil)
+	op.Description = ""
+	cs.applyCanvasNote(&op)
+	cs.editor.AddOps(op)
+	reopen()
+	if op.Mentions == nil || op.AttachmentIDs == nil || len(cs.nodeUploads[scope]) != 0 {
+		t.Fatal(op, cs.nodeUploads)
+	}
+	cs.editor.Undo()
+	reopen()
+	if !slices.Equal(cs.nodeUploads.ids(scope), []string{"new"}) {
+		t.Fatal("undo lost uploaded file")
 	}
 }
 

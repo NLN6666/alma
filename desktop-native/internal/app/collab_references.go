@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -11,9 +13,12 @@ import (
 
 // Resolve against the visible projection only. Hover never contacts a repository.
 type cpRefScope struct {
-	members []collab.ProjectMemberView
-	nodes   []collab.ProjectTaskView
-	refs    []collab.GiteaReferenceView
+	app        *App
+	project    string
+	noMentions bool
+	members    []collab.ProjectMemberView
+	nodes      []collab.ProjectTaskView
+	refs       []collab.GiteaReferenceView
 }
 
 type cpToken struct {
@@ -55,7 +60,7 @@ func (s cpRefScope) tokens(text string) []cpToken {
 		token := cpToken{start: pos}
 		switch text[pos] {
 		case '@':
-			if strings.HasPrefix(tail, "FILES:") || strings.HasPrefix(tail, "FOLDER:") {
+			if _, _, ok := cpPathTrigger(tail); ok {
 				if cpRefWord(prev) || strings.ContainsRune(".@-", prev) {
 					continue
 				}
@@ -67,7 +72,7 @@ func (s cpRefScope) tokens(text string) []cpToken {
 					continue
 				}
 				title := "仓库文件"
-				if kind == "FOLDER" {
+				if strings.EqualFold(kind, "FOLDER") {
 					title = "仓库目录"
 				}
 				token.end = at + len(kind) + 1 + len(path)
@@ -180,7 +185,91 @@ func (s cpRefScope) note(c *ui.Context, cp cpTheme, text string, size float32, c
 	})
 }
 
-type cpSuggestState struct{ caret int }
+type cpSuggestState struct {
+	caret  int
+	search *cpRefSearch
+}
+
+type cpRefSearch struct {
+	project, kind, query string
+	gen                  uint64
+	cancel               context.CancelFunc
+	pending              bool
+	refs                 []collab.GiteaReferenceView
+	paths                []collab.GiteaPathEntry
+	hint                 string
+}
+
+func cpPathTrigger(tail string) (string, string, bool) {
+	word, path, ok := strings.Cut(tail, ":")
+	if ok && (strings.EqualFold(word, "FILES") || strings.EqualFold(word, "FOLDER")) {
+		return strings.ToUpper(word), path, true
+	}
+	return "", "", false
+}
+
+func (st *cpSuggestState) stop() {
+	if st.search != nil {
+		st.search.cancel()
+		st.search = nil
+	}
+}
+
+func (s cpRefScope) lookup(st *cpSuggestState, kind, q string) *cpRefSearch {
+	if s.app == nil {
+		return nil
+	}
+	n := &s.app.collab.native
+	if n.session == nil || n.ws.preview.client != nil || n.ws.syncProjID != s.project || s.project == "" {
+		st.stop()
+		return nil
+	}
+	if r := st.search; r != nil && r.project == s.project && r.gen == n.gen && r.kind == kind && r.query == q {
+		return r
+	}
+	st.stop()
+	ctx, cancel := context.WithTimeout(s.app.collabNativeCtx(), 10*time.Second)
+	r := &cpRefSearch{project: s.project, gen: n.gen, kind: kind, query: q, cancel: cancel, pending: true}
+	st.search = r
+	client := n.session.Client
+	go func() {
+		defer cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		var refs collab.GiteaSuggestions
+		var paths collab.GiteaPaths
+		var err error
+		if kind == "#" {
+			refs, err = client.ProjectGiteaSuggestions(ctx, s.project, q)
+		} else {
+			paths, err = client.ProjectGiteaPaths(ctx, s.project, q)
+		}
+		s.app.update(func() {
+			if st.search != r || n.gen != r.gen || n.ws.syncProjID != s.project || n.ws.preview.client != nil {
+				return
+			}
+			r.pending = false
+			switch {
+			case err != nil:
+				if collab.IsUnauthorized(err) {
+					s.app.collabNativeRevoked()
+					return
+				}
+				r.hint = "暂时无法读取仓库，请稍后重试。"
+			case refs.Error != nil || paths.Error != nil:
+				r.hint = "仓库查询失败，请检查绑定和读取权限。"
+			case !refs.Bound && !paths.Bound:
+				r.hint = "项目尚未绑定 Gitea 仓库。"
+			default:
+				r.refs, r.paths = refs.Items, paths.Items
+			}
+		})
+	}()
+	return r
+}
 
 func (s cpRefScope) editor(c *ui.Context, cp cpTheme, key string, value *string, placeholder string, lines int) {
 	ta := g3Textarea(c.Key(key), cp.pal, value, placeholder, lines).FillWidth().Label(placeholder)
@@ -200,11 +289,20 @@ func (s cpRefScope) editor(c *ui.Context, cp cpTheme, key string, value *string,
 			cpInfo(c, cp, ta, t.info)
 		}
 	}
+	if s.app != nil {
+		help := "# 选 PR、Issue 或任务，也可粘贴 PR 链接。"
+		if !s.noMentions {
+			help += "@ 提醒成员，"
+		}
+		ui.Text(c, help+"@FILES: 选文件，@FOLDER: 选目录。").FontSize(12).FixedLineHeight(18).TextColor(cp.muted).Wrap().FillWidth()
+	}
 	if !ta.Focused() || !strings.ContainsAny(text, "@#") {
+		state.stop()
 		return
 	}
 	anchor, caret := ta.TextAnchorCaret()
 	if anchor != caret || caret == 0 {
+		state.stop()
 		return
 	}
 	end := 0
@@ -215,60 +313,138 @@ func (s cpRefScope) editor(c *ui.Context, cp cpTheme, key string, value *string,
 	start := end
 	for start > 0 {
 		r, n := utf8.DecodeLastRuneInString(text[:start])
+		if r == '@' || r == '#' {
+			start -= n
+			break
+		}
 		if unicode.IsSpace(r) {
 			break
 		}
 		start -= n
 	}
-	if start == end || (text[start] != '@' && text[start] != '#') {
+	prev, _ := utf8.DecodeLastRuneInString(text[:start])
+	if start == end || (text[start] != '@' && text[start] != '#') || start > 0 && prev < 128 && !unicode.IsSpace(prev) && !strings.ContainsRune("([,;:", prev) {
+		state.stop()
 		return
 	}
-	q := cpQuery(text[start+1 : end])
+	raw := text[start+1 : end]
+	q := cpQuery(raw)
 	count := 0
-	option := func(label, info string) {
-		if count >= 8 {
-			return
-		}
+	option := func(label, insert, info string, descend bool) {
 		count++
-		row := mgBtn(c.Key(key+"-pick-"+label), cp.pal, btnOpt{V: btnGhost, Sm: true, Label: label, AriaLabel: "插入 " + label}).FillWidth().Justify(ui.Start).KeepFocus()
+		row := mgBtn(c.Key(key+"-pick-"+insert), cp.pal, btnOpt{V: btnGhost, Sm: true, Label: label, AriaLabel: "插入 " + insert}).FillWidth().Justify(ui.Start).KeepFocus()
 		cpInfo(c, cp, row, info)
 		if row.Clicked() {
 			suffix := text[end:]
 			next, _ := utf8.DecodeRuneInString(suffix)
-			if !unicode.IsSpace(next) {
+			if !descend && !unicode.IsSpace(next) {
 				suffix = " " + suffix
 			}
-			prefix := text[:start] + label
+			prefix := text[:start] + insert
 			*value = prefix + suffix
-			state.caret = utf8.RuneCountInString(prefix) + 1
+			state.caret = utf8.RuneCountInString(prefix)
+			if !descend {
+				state.caret++
+			}
+			state.stop()
 			c.Invalidate()
 		}
 	}
-	if text[start] == '@' {
+	hint := func(msg string) { ui.Text(c, msg).FontSize(12).TextColor(cp.muted).Wrap().FillWidth() }
+	kind, path, isPath := cpPathTrigger(raw)
+	if text[start] == '@' && !isPath {
+		state.stop()
+		for _, head := range []string{"FILES", "FOLDER"} {
+			if strings.HasPrefix(strings.ToLower(head), q) {
+				name := "@" + head + ":"
+				option(name, name, "继续选择仓库路径", true)
+			}
+		}
+		if s.noMentions {
+			return
+		}
+		if q == "" {
+			hint("输入账号、姓名或拼音首字母查找成员。")
+			return
+		}
 		for _, m := range s.members {
 			if cpMemberMatch(m, q) {
-				option("@"+m.UserName, cpMemberInfo(m))
+				option("@"+m.UserName+"  "+cpField(m.RosterName), "@"+m.UserName, cpMemberInfo(m), false)
 			}
 			if count == 8 {
 				break
 			}
 		}
-	} else {
-		for _, n := range s.nodes {
-			if strings.Contains(strings.ToLower(n.Title), q) {
-				option("#"+n.Title, n.Title+"\n状态："+collabTaskStateText(n))
+		if count == 0 {
+			hint("没有匹配的可提醒成员。")
+		}
+		return
+	}
+	if text[start] == '#' {
+		kind, path = "#", raw
+	}
+	result := s.lookup(state, kind, path)
+	if result != nil {
+		if result.pending {
+			hint("正在查询 Gitea…")
+		} else if result.hint != "" {
+			hint(result.hint)
+		}
+	}
+	if kind != "#" {
+		if result == nil {
+			return
+		}
+		for _, item := range result.paths {
+			if kind == "FOLDER" && !item.Directory {
+				continue
 			}
-			if count == 8 {
+			value := item.Path
+			descend := item.Directory && kind == "FILES"
+			if descend {
+				value = strings.TrimSuffix(value, "/") + "/"
+			}
+			option(value, "@"+kind+":"+value, value, descend)
+			if count == 32 {
 				break
 			}
 		}
-		for _, ref := range s.refs {
-			if count == 8 {
+		if !result.pending && result.hint == "" && count == 0 {
+			hint("默认分支中没有匹配的路径。")
+		}
+		return
+	}
+	list := s.refs
+	if result != nil {
+		list = result.refs
+	}
+	for _, ref := range list {
+		if ref.URL == "" || result == nil && !strings.Contains(cpQuery(ref.Target+" "+cpField(ref.Title)), q) {
+			continue
+		}
+		k := ref.Kind
+		if k == "number" {
+			k = cpField(ref.Type)
+		}
+		label := "Issue #" + ref.Target
+		if k == "pull" {
+			label = "PR #" + ref.Target
+		} else if k == "commit" {
+			label = "提交 " + cpShortID(ref.Target)
+		}
+		option(label+"  "+cpField(ref.Title), ref.URL, ref.URL, false)
+	}
+	taskCount := 0
+	for _, n := range s.nodes {
+		if strings.Contains(cpQuery(n.Title), q) {
+			option("任务 · "+n.Title, "#"+n.Title, n.Title+"\n状态："+collabTaskStateText(n), false)
+			taskCount++
+			if taskCount == 8 {
 				break
 			}
-			if strings.Contains(strings.ToLower(ref.Target+" "+cpField(ref.Title)), q) && ref.URL != "" {
-				option(ref.URL, cpRefSummary(ref))
-			}
 		}
+	}
+	if count == 0 && result != nil && !result.pending && result.hint == "" {
+		hint("没有匹配的 PR、Issue 或任务。")
 	}
 }

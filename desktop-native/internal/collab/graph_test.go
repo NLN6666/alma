@@ -25,6 +25,12 @@ func TestGraphOpWireJSON(t *testing.T) {
 			wantKeys: []string{"type", "nodeId", "title", "description"},
 		},
 		{
+			name:      "node.update clears all saved references explicitly",
+			op:        GraphOp{Type: "node.update", NodeID: "n1", Title: "T", Mentions: []string{}, AttachmentIDs: []string{}},
+			wantKeys:  []string{"type", "nodeId", "title", "description", "mentions", "attachmentIds"},
+			wantExact: `"mentions":[],"attachmentIds":[]`,
+		},
+		{
 			name:      "role.set emits explicit null",
 			op:        GraphOp{Type: "role.set", NodeID: "n1", RoleID: nil},
 			wantKeys:  []string{"type", "nodeId", "roleId"},

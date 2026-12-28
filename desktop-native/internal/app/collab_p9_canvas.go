@@ -121,17 +121,19 @@ type collabCanvasState struct {
 	copied          *collab.CopiedTask
 
 	// Inspector form buffers.
-	formTitle      string
-	formDesc       string
-	formDue        string
-	formOpenAt     string
-	formNodeForBuf string
-	modNewName     string
-	modRenameID    string
-	modRenameText  string
-	clDraft        canvasChecklistDraft
-	clNewText      string
-	clNewReq       bool
+	formTitle     string
+	formDesc      string
+	formDue       string
+	formOpenAt    string
+	nodeNote      *canvasNote
+	nodeUploads   uploadQueues
+	draftFiles    map[string]collab.AttachmentView
+	modNewName    string
+	modRenameID   string
+	modRenameText string
+	clDraft       canvasChecklistDraft
+	clNewText     string
+	clNewReq      bool
 
 	// Active pointer gesture.
 	gesture       canvasGestureKind
@@ -734,11 +736,12 @@ func (a *App) canvasOpenInspector(kind, nodeID string, proj *collab.ProjectProje
 	cs := &a.collab.native.ws.canvas
 	cs.inspectorKind = kind
 	cs.inspectorNodeID = nodeID
+	cs.nodeNote = nil
+	cs.nodeUploads = nil
 	if kind == "add" {
 		cs.formTitle = ""
 		cs.formDesc = ""
 		cs.formDue = ""
-		cs.formNodeForBuf = ""
 		return
 	}
 	if nodeID == "" {
@@ -749,9 +752,11 @@ func (a *App) canvasOpenInspector(kind, nodeID string, proj *collab.ProjectProje
 		return
 	}
 	n := cs.preview.Nodes[idx]
-	cs.formNodeForBuf = nodeID
 	cs.formTitle = n.Title
 	cs.formDesc = n.Description
+	if kind == "details" && !n.IsDraft {
+		a.loadCanvasNote(proj.ProjectID, nodeID)
+	}
 	if kind == "checklist" {
 		items := make([]collab.ChecklistItemInput, len(n.Checklist))
 		for i, it := range n.Checklist {

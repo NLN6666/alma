@@ -525,7 +525,7 @@ func MentionAt(text string, pos int, members []ProjectMemberView) (ProjectMember
 		return ProjectMemberView{}, pos
 	}
 	tail := text[pos+1:]
-	if strings.HasPrefix(tail, "FILES:") || strings.HasPrefix(tail, "FOLDER:") {
+	if head, _, ok := strings.Cut(tail, ":"); ok && (strings.EqualFold(head, "FILES") || strings.EqualFold(head, "FOLDER")) {
 		return ProjectMemberView{}, pos
 	}
 	var match ProjectMemberView

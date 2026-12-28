@@ -104,7 +104,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 				return
 			}
 			detail := ts.detail
-			refs := cpRefScope{detail.Mentionable, proj.Nodes, detail.GiteaReferences}
+			refs := cpRefScope{app: a, project: proj.ProjectID, members: detail.Mentionable, nodes: proj.Nodes, refs: detail.GiteaReferences}
 			caps := detail.Capabilities
 			isArchived := proj.ArchivedAt != nil || detail.Task.ArchivedAt != nil
 			actionsDisabled := ts.busy || isArchived || (ts.pending != nil && ts.pending.unknown)
@@ -733,7 +733,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						boundURL = *detail.GiteaRepositoryURL
 					}
 					if detail.Task.Deliverable == "PullRequest" {
-						artGInput(c.Key("td-sub-pr"), p, &ts.subManualPRURL, "PR 链接（如 https://.../pull/12）", 30).FillWidth()
+						artGInput(c.Key("td-sub-pr"), p, &ts.subManualPRURL, "粘贴 PR 链接，或在下方输入 # 选择", 30).FillWidth()
 					}
 					if detail.Task.Deliverable == "Link" {
 						artGInput(c.Key("td-sub-link"), p, &ts.subLink, "HTTPS 交付链接（必填）", 30).FillWidth()
@@ -743,7 +743,10 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						verCopy := detail.Task.Version
 						a.collabUploadQueueView(c, p, "submission", proj.ProjectID, node.ID, &verCopy, actionsDisabled, button)
 					}
-					extractedPRs := collab.ExtractSubmissionPulls(ts.subManualPRURL+"\n"+ts.subNote, boundName, boundURL)
+					var extractedPRs []collab.ManualPrLabel
+					if detail.Task.Deliverable == "PullRequest" {
+						extractedPRs = collab.ExtractSubmissionPulls(ts.subManualPRURL+"\n"+ts.subNote, boundName, boundURL)
+					}
 					if len(extractedPRs) > 0 {
 						ui.Text(c, fmt.Sprintf("已识别 %d 个 PR 链接。", len(extractedPRs))).FontSize(12).TextColor(p.MutedForeground)
 					}
@@ -843,7 +846,9 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					if isReval {
 						placeholder = "重验说明（必填）"
 					}
-					refs.editor(c, cp, "td-rev-reason", &ts.reviewReason, placeholder, 3)
+					reviewRefs := refs
+					reviewRefs.noMentions = isReval
+					reviewRefs.editor(c, cp, "td-rev-reason", &ts.reviewReason, placeholder, 3)
 					if !isReval && caps.CanAttachCommentFiles {
 						a.collabUploadQueueView(c, p, "review", proj.ProjectID, node.ID, nil, actionsDisabled, button)
 					}
@@ -1144,12 +1149,12 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 }
 
 func (a *App) collabUploadQueueView(c *ui.Context, p *theme.Palette, scope, projectID, nodeID string, expectedVersion *collab.Int64, disabled bool, button func(string, string, btnVariant, bool) bool) {
-	ts := &a.collab.native.ws.task
+	q := a.collab.native.ws.queues(scope)
 	ui.Column(c.Key("td-up-" + scope)).Gap(4).Children(func() {
-		if button("td-up-pick-"+scope, "添加附件", btnOutline, disabled) {
+		if button("td-up-pick-"+scope, "添加附件", btnOutline, disabled || q.full(scope)) {
 			a.collabPickAndUploadAttachment(scope, projectID, nodeID, expectedVersion)
 		}
-		for _, u := range ts.uploads[scope] {
+		for _, u := range q[scope] {
 			up := u
 			status := "已上传"
 			if up.busy {
@@ -1161,16 +1166,16 @@ func (a *App) collabUploadQueueView(c *ui.Context, p *theme.Palette, scope, proj
 			}
 			ui.Row(c.Key("td-upi-" + up.id)).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, up.fileName+" · "+status).FontSize(11).TextColor(p.MutedForeground).Grow(1).Wrap()
-				if up.errText != "" {
+				if up.errText != "" && up.content != nil {
 					if up.expired {
-						if button("td-up-new-"+up.id, "重新上传", btnGhost, up.busy) {
+						if button("td-up-new-"+up.id, "重新上传", btnGhost, disabled || up.busy) {
 							a.collabStartUpload(scope, projectID, nodeID, up, true)
 						}
-					} else if button("td-up-ret-"+up.id, "重试", btnGhost, up.busy) {
+					} else if button("td-up-ret-"+up.id, "重试", btnGhost, disabled || up.busy) {
 						a.collabStartUpload(scope, projectID, nodeID, up, false)
 					}
 				}
-				if button("td-up-rm-"+up.id, "移除", btnGhost, up.busy) {
+				if button("td-up-rm-"+up.id, "移除", btnGhost, disabled || up.busy) {
 					a.collabRemoveUpload(scope, up.id)
 				}
 			})

@@ -161,6 +161,7 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 			if canEdit && button("cv-enter-edit", "编辑结构", btnPrimary, cs.saveBusy) {
 				cur.TaskID = ""
 				cs.editor = collab.NewGraphSession(proj)
+				cs.nodeNote, cs.nodeUploads, cs.draftFiles = nil, nil, nil
 				cs.nodeEditMode = false
 				cs.inspectorKind = ""
 				cs.inspectorNodeID = ""
@@ -243,7 +244,8 @@ func (a *App) collabProjectPane(c *ui.Context, p *theme.Palette, cur *collabNavE
 func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *collab.ProjectProjection, button func(string, string, btnVariant, bool) bool) {
 	ws := &a.collab.native.ws
 	cp := a.collabTheme(p)
-	desc, annRefs := cpRefScope{nodes: proj.Nodes}, cpRefScope{nodes: proj.Nodes}
+	desc := cpRefScope{app: a, project: proj.ProjectID, nodes: proj.Nodes}
+	annRefs := desc
 	if ws.desc != nil {
 		desc.members, desc.refs = ws.desc.Mentionable, ws.desc.GiteaReferences
 	}
@@ -264,6 +266,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 			if canEditDesc && ws.desc != nil && !ws.descEditing && button("desc-edit", "编辑说明", btnOutline, ws.descBusy) {
 				ws.descEditing = true
 				ws.descDraft = ws.desc.Text
+				ws.queues("description").restore("description", ws.desc.Attachments)
 				ws.descCommitReadme = ws.desc.Readme != nil
 				ws.descConflict = nil
 				ws.descNotice = ""
@@ -280,6 +283,9 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 			ui.Text(c, "正在读取项目说明…").TextColor(p.MutedForeground)
 		case ws.descEditing:
 			desc.editor(c, cp, "desc-ta", &ws.descDraft, "介绍项目的目标、分工和约定", 6)
+			if ws.desc.CanAttachFiles {
+				a.collabUploadQueueView(c, p, "description", proj.ProjectID, "", nil, ws.descBusy, button)
+			}
 			if ws.desc.Readme != nil {
 				lbl := "不同步 README.md"
 				if ws.descCommitReadme {
@@ -305,11 +311,12 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 				})
 			}
 			ui.Row(c).Gap(8).Children(func() {
-				if button("desc-save", "保存说明", btnPrimary, ws.descBusy) {
+				if button("desc-save", "保存说明", btnPrimary, ws.descBusy || ws.noteUploads.blocked("description")) {
 					a.collabSaveDescription(proj.ProjectID, nil)
 				}
 				if button("desc-cancel", "取消", btnGhost, ws.descBusy) {
 					ws.descEditing = false
+					delete(ws.noteUploads, "description")
 					ws.descConflict = nil
 				}
 			})
@@ -344,7 +351,10 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 		if ws.projAnnComposing && canPubAnn {
 			artGInput(c.Key("pann-title"), p, &ws.projAnnTitle, "公告标题", 32).FillWidth()
 			annRefs.editor(c, cp, "pann-body", &ws.projAnnBody, "公告内容", 4)
-			if button("pann-send", "确认发布", btnPrimary, ws.projAnnBusy) {
+			if ws.projAnn != nil && ws.projAnn.CanAttachFiles {
+				a.collabUploadQueueView(c, p, "announcement", proj.ProjectID, "", nil, ws.projAnnBusy, button)
+			}
+			if button("pann-send", "确认发布", btnPrimary, ws.projAnnBusy || ws.projAnn == nil || ws.noteUploads.blocked("announcement")) {
 				a.collabPublishProjectAnnouncement(proj.ProjectID)
 			}
 		}
@@ -385,6 +395,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 				})
 				ui.Text(c, agentMarked(author, ann.ViaAgent)+" · "+ann.CreatedAt).TextColor(p.MutedForeground)
 				annRefs.note(c, cp, ann.Body, 14, nil)
+				a.taskAttachments(c, cp, proj.ProjectID, "ann-"+ann.ID, "公告附件", ann.Attachments)
 				if ws.projAnn != nil {
 					a.collabGiteaReferencesSection(c, p, "pa-refs-"+ann.ID, proj.ProjectID, "", "", ann.Body, ws.projAnn.GiteaReferences, button)
 				}
@@ -760,14 +771,19 @@ func (a *App) collabProjectKnowledge(c *ui.Context, p *theme.Palette, proj *coll
 			if cur.TaskID != "" && ts.detail != nil && ts.detail.Task.ID == cur.TaskID && ts.detail.Task.ArchivedAt == nil && ts.detail.Capabilities.CanAttachCommentFiles && ts.detail.Capabilities.CanComment {
 				id := cur.TaskID
 				ui.Text(c, "发布后，能查看此节点的成员都能在评论和知识库中下载附件。切换节点会清空待发布文件。").FontSize(13).TextColor(p.MutedForeground).Wrap()
-				artGInput(c.Key("kn-update-note"), p, &ts.knowledgeNote, "文件更新说明", 32).FillWidth()
+				refs := cpRefScope{app: a, project: proj.ProjectID, nodes: proj.Nodes, members: ts.detail.Mentionable, refs: ts.detail.GiteaReferences}
+				refs.editor(c, a.collabTheme(p), "kn-update-note", &ts.knowledgeNote, "文件更新说明", 3)
 				a.collabUploadQueueView(c, p, "knowledge", proj.ProjectID, id, nil, ts.busy, button)
 				if button("kn-post", "发布到节点评论", btnPrimary, ts.busy || ts.hasBusyUpload("knowledge") || len(ts.uploadedIDs("knowledge")) == 0) {
 					note := strings.TrimSpace(ts.knowledgeNote)
 					if note == "" {
 						note = "更新了知识库文件。"
 					}
-					a.collabExecTaskCmd("task.comment.add", "更新知识库文件", note, "knowledge", map[string]any{"projectId": proj.ProjectID, "nodeId": id, "body": note, "attachmentIds": ts.uploadedIDs("knowledge")}, func() { ts.knowledgeNote = ""; a.collabLoadProjectKnowledge(proj.ProjectID, "") })
+					payload := map[string]any{"projectId": proj.ProjectID, "nodeId": id, "body": note, "attachmentIds": ts.uploadedIDs("knowledge")}
+					if ids := collab.ExtractMentions(note, refs.members); len(ids) > 0 {
+						payload["mentions"] = ids
+					}
+					a.collabExecTaskCmd("task.comment.add", "更新知识库文件", note, "knowledge", payload, func() { ts.knowledgeNote = ""; a.collabLoadProjectKnowledge(proj.ProjectID, "") })
 				}
 			}
 		}
@@ -1019,7 +1035,7 @@ func (a *App) collabProjectContributions(c *ui.Context, p *theme.Palette, proj *
 func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeConflict) {
 	n := &a.collab.native
 	ws := &n.ws
-	if n.session == nil || ws.desc == nil || ws.descBusy {
+	if n.session == nil || ws.desc == nil || ws.descBusy || ws.noteUploads.blocked("description") {
 		return
 	}
 	ws.descBusy = true
@@ -1028,6 +1044,13 @@ func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeCo
 	rev := ws.desc.Revision
 	text := strings.TrimSpace(ws.descDraft)
 	mentions := collab.ExtractMentions(text, ws.desc.Mentionable)
+	payload := map[string]any{"projectId": projectID, "expectedRevision": rev, "description": text, "mentions": mentions}
+	if ws.desc.CanAttachFiles {
+		ids := ws.noteUploads.ids("description")
+		if !sameAttachmentIDs(ids, ws.desc.Attachments) {
+			payload["attachmentIds"] = ids
+		}
+	}
 	wantsReadme := ws.descCommitReadme && ws.desc.Readme != nil && text != ""
 	var readmeTarget *collab.ProjectReadmeTarget
 	if ws.desc.Readme != nil {
@@ -1041,15 +1064,10 @@ func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeCo
 			var receipt struct {
 				Result json.RawMessage `json:"result"`
 			}
-			err := client.ExecuteCommand(ctx, "project.description.set", qwPaUUID(), map[string]any{
-				"projectId":        projectID,
-				"expectedRevision": rev,
-				"description":      text,
-				"mentions":         mentions,
-			}, "", &receipt)
+			err := client.ExecuteCommand(ctx, "project.description.set", qwPaUUID(), payload, "", &receipt)
 			if err != nil {
 				a.update(func() {
-					if n.gen != gen {
+					if n.gen != gen || ws.syncProjID != projectID {
 						return
 					}
 					ws.descBusy = false
@@ -1081,7 +1099,7 @@ func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeCo
 			err := client.ExecuteCommand(ctx, "project.description.readme.commit", qwPaUUID(), payload, "", nil)
 			if err != nil {
 				a.update(func() {
-					if n.gen != gen {
+					if n.gen != gen || ws.syncProjID != projectID {
 						return
 					}
 					ws.descBusy = false
@@ -1096,11 +1114,12 @@ func (a *App) collabSaveDescription(projectID string, overwrite *collab.ReadmeCo
 			}
 		}
 		a.update(func() {
-			if n.gen != gen {
+			if n.gen != gen || ws.syncProjID != projectID {
 				return
 			}
 			ws.descBusy = false
 			ws.descEditing = false
+			delete(ws.noteUploads, "description")
 			ws.descConflict = nil
 			ws.descErr = ""
 			ws.descNotice = "项目说明已保存。"
@@ -1113,7 +1132,7 @@ func (a *App) collabPublishProjectAnnouncement(projectID string) {
 	n := &a.collab.native
 	ws := &n.ws
 	title, body := strings.TrimSpace(ws.projAnnTitle), strings.TrimSpace(ws.projAnnBody)
-	if n.session == nil || ws.projAnnBusy || title == "" || body == "" {
+	if n.session == nil || ws.projAnnBusy || title == "" || body == "" || ws.noteUploads.blocked("announcement") {
 		return
 	}
 	ws.projAnnBusy = true
@@ -1122,17 +1141,18 @@ func (a *App) collabPublishProjectAnnouncement(projectID string) {
 	if ws.projAnn != nil {
 		mentions = collab.ExtractMentions(body, ws.projAnn.Mentionable)
 	}
+	payload := map[string]any{"projectId": projectID, "title": title, "body": body, "mentions": mentions}
+	if ws.projAnn != nil && ws.projAnn.CanAttachFiles {
+		if ids := ws.noteUploads.ids("announcement"); len(ids) > 0 {
+			payload["attachmentIds"] = ids
+		}
+	}
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
-		err := client.ExecuteCommand(ctx, "project.announcement.publish", qwPaUUID(), map[string]any{
-			"projectId": projectID,
-			"title":     title,
-			"body":      body,
-			"mentions":  mentions,
-		}, "", nil)
+		err := client.ExecuteCommand(ctx, "project.announcement.publish", qwPaUUID(), payload, "", nil)
 		a.update(func() {
-			if n.gen != gen {
+			if n.gen != gen || ws.syncProjID != projectID {
 				return
 			}
 			ws.projAnnBusy = false
@@ -1145,6 +1165,7 @@ func (a *App) collabPublishProjectAnnouncement(projectID string) {
 				return
 			}
 			ws.projAnnComposing = false
+			delete(ws.noteUploads, "announcement")
 			ws.projAnnTitle = ""
 			ws.projAnnBody = ""
 			a.collabLoadProjectAnnouncements(projectID)

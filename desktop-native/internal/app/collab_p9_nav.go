@@ -93,6 +93,7 @@ type collabWorkspaceState struct {
 	cmdErr  string
 
 	// Project sub-view caches (scoped to syncProjID)
+	noteUploads       uploadQueues
 	desc              *collab.ProjectDescriptionView
 	descErr           string
 	descEditing       bool
@@ -187,6 +188,7 @@ func (ws *collabWorkspaceState) cancelActiveDownloads() {
 }
 
 func (ws *collabWorkspaceState) clearProjectCaches() {
+	ws.noteUploads = nil
 	ws.desc = nil
 	ws.descErr = ""
 	ws.descEditing = false

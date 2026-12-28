@@ -127,6 +127,26 @@ func (m *p902MockServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	switch r.URL.Path {
+	case "/api/projects/" + m.projID + "/gitea/suggestions":
+		title := "修复验收"
+		_ = json.NewEncoder(w).Encode(collab.GiteaSuggestions{Bound: true, Items: []collab.GiteaReferenceView{
+			{Kind: "pull", Target: "42", Title: &title, URL: "https://git.example.test/team/repo/pulls/42"},
+			{Kind: "issue", Target: "9", URL: "https://git.example.test/team/repo/issues/9"},
+		}})
+	case "/api/projects/" + m.projID + "/gitea/paths":
+		items := []collab.GiteaPathEntry{{Path: "docs", Directory: true}, {Path: "README.md"}}
+		if r.URL.Query().Get("q") == "docs/" {
+			items = []collab.GiteaPathEntry{{Path: "docs/design.md"}}
+		}
+		_ = json.NewEncoder(w).Encode(collab.GiteaPaths{Bound: true, Items: items})
+	case "/api/files":
+		file, header, err := r.FormFile("file")
+		if err != nil || r.URL.Query().Get("projectId") != m.projID || r.URL.Query().Has("nodeId") {
+			w.WriteHeader(400)
+			return
+		}
+		defer file.Close()
+		_ = json.NewEncoder(w).Encode(collab.AttachmentView{FileID: "new", Name: header.Filename, Size: int(header.Size)})
 	case "/auth/providers":
 		_ = json.NewEncoder(w).Encode(collab.AuthProviders{Gitea: false})
 	case "/auth/csrf":
@@ -246,9 +266,10 @@ func (m *p902MockServer) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 type projectMentionCommand struct {
-	op           string
-	Mentions     []string
-	OverwriteSha string
+	op            string
+	Mentions      []string
+	AttachmentIDs []string
+	OverwriteSha  string
 }
 
 func TestCollabProjectMentionCommands(t *testing.T) {
@@ -264,14 +285,33 @@ func TestCollabProjectMentionCommands(t *testing.T) {
 	a.post = func(fn func()) { posted <- fn }
 	a.collab.native.session = st
 	ws := &a.collab.native.ws
+	ws.syncProjID = srv.projID
 	ws.desc = &collab.ProjectDescriptionView{Mentionable: []collab.ProjectMemberView{{UserID: "first", UserName: "alice"}}, Readme: &collab.ProjectReadmeTarget{BindingID: "repo"}}
-	ws.projAnn = &collab.ProjectAnnouncementList{Mentionable: []collab.ProjectMemberView{{UserID: "second", UserName: "bob"}}}
+	ws.desc.CanAttachFiles = true
+	ws.desc.Attachments = []collab.AttachmentView{{FileID: "old", Name: "old.txt"}}
+	ws.pickFileHook = func() (string, []byte, error) { return "new.txt", []byte("attached"), nil }
+	a.collabPickAndUploadAttachment("announcement", srv.projID, "", nil)
+	for range 2 {
+		select {
+		case fn := <-posted:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("upload timeout")
+		}
+	}
+	ws.projAnn = &collab.ProjectAnnouncementList{CanAttachFiles: true, Mentionable: []collab.ProjectMemberView{{UserID: "second", UserName: "bob"}}}
 	ws.descDraft = "请@alice，@bob @alice"
 	ws.projAnnTitle, ws.projAnnBody = "复核", ws.descDraft
 	check := func(op, id, sha string) {
 		t.Helper()
 		select {
 		case cmd := <-srv.commands:
+			if op == "project.description.set" && (cmd.AttachmentIDs == nil || len(cmd.AttachmentIDs) != 0) {
+				t.Fatal("last attachment not removed", cmd)
+			}
+			if op == "project.announcement.publish" && strings.Join(cmd.AttachmentIDs, ",") != "new" {
+				t.Fatal("wrong attachment", cmd)
+			}
 			if cmd.op != op || strings.Join(cmd.Mentions, ",") != id || cmd.OverwriteSha != sha {
 				t.Fatal(cmd)
 			}

@@ -109,6 +109,18 @@ func (c *Client) ProjectKnowledge(ctx context.Context, projectID, before string)
 	return out, err
 }
 
+type GiteaSuggestions struct {
+	Bound bool                 `json:"bound"`
+	Items []GiteaReferenceView `json:"items"`
+	Error *string              `json:"error"`
+}
+
+func (c *Client) ProjectGiteaSuggestions(ctx context.Context, projectID, query string) (GiteaSuggestions, error) {
+	var out GiteaSuggestions
+	err := c.getJSONCloseOn401(ctx, "api/projects/"+url.PathEscape(projectID)+"/gitea/suggestions?q="+url.QueryEscape(query), &out)
+	return out, err
+}
+
 func (c *Client) ProjectGiteaPaths(ctx context.Context, projectID, query string) (GiteaPaths, error) {
 	rel := "api/projects/" + url.PathEscape(projectID) + "/gitea/paths"
 	if query != "" {
