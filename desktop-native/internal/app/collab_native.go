@@ -208,18 +208,26 @@ func (a *App) collabNativeOpenBrowser() func(string) {
 	return openExternal
 }
 
+const collabEndpointsKey = "alma:workspace-service-endpoints"
+
+type collabEndpoints struct {
+	Panel string `json:"panel"`
+	Gitea string `json:"gitea"`
+}
+
+func (n *nativeCollabState) restoreEndpoints() {
+	var saved collabEndpoints
+	if artPrefGet(collabEndpointsKey, &saved) {
+		if panel, gitea, err := collab.ValidateEndpoints(saved.Panel, saved.Gitea); err == nil {
+			n.panelInput, n.giteaInput = panel, gitea
+		}
+	}
+}
+
 func (a *App) collabNativeConnect() {
 	s := &a.collab
 	n := &s.native
-	panelRaw := strings.TrimSpace(n.panelInput)
-	if panelRaw == "" {
-		panelRaw = s.panel
-	}
-	giteaRaw := strings.TrimSpace(n.giteaInput)
-	if giteaRaw == "" {
-		giteaRaw = s.gitea
-	}
-	panel, gitea, err := collab.ValidateEndpoints(panelRaw, giteaRaw)
+	panel, gitea, err := collab.ValidateEndpoints(n.panelInput, n.giteaInput)
 	if err != nil {
 		n.errText = err.Error()
 		return
@@ -268,6 +276,7 @@ func (a *App) collabNativeConnect() {
 				return
 			}
 			n.connected = true
+			artPrefSet(collabEndpointsKey, collabEndpoints{Panel: panel, Gitea: gitea})
 			n.providers = providers
 			n.status = ""
 			n.errText = ""

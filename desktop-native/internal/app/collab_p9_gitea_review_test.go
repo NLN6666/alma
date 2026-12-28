@@ -98,7 +98,7 @@ func TestCollabP907LongLogAndLargeDiffPerformanceGate(t *testing.T) {
 	defer close(gateBlock)
 
 	a, tt, waitFor := newP903Harness(t, 2294, 1348)
-	a.collab.gitea = "https://git.test/"
+	a.collab.native.giteaInput = "https://git.test/"
 	a.collab.native.panelInput = srv.server.URL
 	a.collab.native.clientOpts = collab.ClientOptions{Transport: srv.server.Client().Transport}
 	a.collab.native.readCode = func(_ context.Context, q api.CodeQuery) (api.CodePage, error) {
@@ -307,7 +307,7 @@ func TestCollabP907TwoIdentityReviewStaleHeadMergeAndP502Surfaces(t *testing.T) 
 	}
 
 	a, tt, waitFor := newP903Harness(t, 1440, 1100)
-	a.collab.gitea = "https://git.test/"
+	a.collab.native.giteaInput = "https://git.test/"
 	a.collab.native.panelInput = srv.server.URL
 	a.collab.native.clientOpts = collab.ClientOptions{Transport: srv.server.Client().Transport}
 	a.collab.native.readCode = func(_ context.Context, q api.CodeQuery) (api.CodePage, error) {
@@ -829,7 +829,7 @@ func TestCollabP907RealKestrelTwoIdentityReviewMergeAndTaskApproval(t *testing.T
 	var giteaMerged atomic.Bool
 
 	a, tt, waitFor := newP903Harness(t, 1440, 1200)
-	a.collab.gitea = "https://git.test/"
+	a.collab.native.giteaInput = "https://git.test/"
 	a.collab.native.panelInput = kestrel
 	a.collab.native.clientOpts = opts
 	a.collab.native.inspectGitea = func(_ context.Context, q api.GiteaInspectQuery) (api.GiteaInspectResponse, error) {

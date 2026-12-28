@@ -317,6 +317,7 @@ func New() *App {
 	theme.RegisterFonts()
 	a.md.Reveal = &markdown.Reveal{Unit: markdown.ByWord, FrameRate: sfStreamFPS}
 	a.threadList.Key = func(i int) any { return a.visibleThreads()[i].ID }
+	a.collab.native.restoreEndpoints()
 	a.herdrHearStartFailures()
 	return a
 }

@@ -263,6 +263,7 @@ func (f *p9FakePanel) completeLoopback(t *testing.T, authURL, giteaUser string) 
 
 func newP9Harness(t *testing.T) (*App, *ui.Tester, func(func() bool) bool) {
 	t.Helper()
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
 	collabWebViewsCreated.Store(0)
 	a, _ := liveApp()
 	a.collab.shown = true
@@ -299,6 +300,67 @@ func newP9Harness(t *testing.T) (*App, *ui.Tester, func(func() bool) bool) {
 	}
 	tt.Frame()
 	return a, tt, waitFor
+}
+
+func TestCollabEndpointPreferences(t *testing.T) {
+	panel := newP9FakePanel(t, nil)
+	a, tt, waitFor := newP9Harness(t)
+	n := &a.collab.native
+	n.clientOpts = collab.ClientOptions{Transport: panel.server.Client().Transport}
+	n.readCode = func(context.Context, api.CodeQuery) (api.CodePage, error) {
+		return api.CodePage{User: "alice", Account: "42"}, nil
+	}
+	n.panelInput, n.giteaInput = panel.server.URL, " https://GIT.test:443/team "
+	n.password = "not-a-saved-password"
+	connect := func() {
+		t.Helper()
+		tt.Frame()
+		if err := tt.Click("连接实例"); err != nil {
+			t.Fatal(err)
+		}
+		if !waitFor(func() bool { return n.connected }) {
+			t.Fatal(n.errText)
+		}
+	}
+	restart := func(wantGitea string) {
+		t.Helper()
+		LocalFlush()
+		raw, err := os.ReadFile(artPrefsPath())
+		if err != nil || strings.Contains(string(raw), "not-a-saved-password") {
+			t.Fatal("invalid preferences file", err)
+		}
+		artPrefsMu.Lock()
+		artPrefsData = nil
+		artPrefsMu.Unlock()
+		before := panel.reqCount.Load()
+		next := New()
+		defer next.Close()
+		next.collab.shown = true
+		view := ui.NewTester(func(c *ui.Context) { next.collabPane(c, theme.Light()) }, 1100, 900)
+		view.Frame()
+		view.Frame()
+		form := &next.collab.native
+		if form.panelInput != panel.server.URL+"/" || form.giteaInput != wantGitea ||
+			form.connected || form.busy || form.session != nil || next.collab.panel != "" || next.collab.gitea != "" ||
+			panel.reqCount.Load() != before {
+			t.Fatal("expected prefilled form without a connection", form.panelInput, form.giteaInput)
+		}
+		if wantGitea != "" {
+			overviewShot(t, view, "collab-endpoints")
+		}
+	}
+	connect()
+	restart("https://git.test/team/")
+	a.collabNativeSwitchInstance()
+	n.panelInput = "https://user@invalid.test/"
+	a.collabNativeConnect()
+	if n.errText == "" || n.busy {
+		t.Fatal("accepted credentials in address")
+	}
+	restart("https://git.test/team/")
+	n.panelInput, n.giteaInput = panel.server.URL, ""
+	connect()
+	restart("")
 }
 
 func TestCollabP9NoWebViewEmptyStartupAndLogin(t *testing.T) {

@@ -221,7 +221,7 @@ func TestCollabP908BidirectionalMultiWorktreeFiveCancelsLeakageAndLocalOnly(t *t
 	a, tt, waitFor := newP903Harness(t, 1440, 1200)
 	a.client = api.NewClient(almaSrv.URL)
 	a.threads = threads
-	a.collab.gitea = "https://git.test/"
+	a.collab.native.giteaInput = "https://git.test/"
 	a.collab.native.panelInput = panelSrv.URL
 	a.collab.native.clientOpts = collab.ClientOptions{Transport: panelSrv.Client().Transport}
 	var giteaReads atomic.Int64

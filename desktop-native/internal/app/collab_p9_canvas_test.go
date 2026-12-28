@@ -173,6 +173,7 @@ func (m *p903MockServer) serve(w http.ResponseWriter, r *http.Request) {
 
 func newP903Harness(t *testing.T, w, h int) (*App, *ui.Tester, func(func() bool) bool) {
 	t.Helper()
+	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
 	collabWebViewsCreated.Store(0)
 	a, _ := liveApp()
 	a.collab.shown = true

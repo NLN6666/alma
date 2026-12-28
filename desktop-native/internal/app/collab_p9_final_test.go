@@ -312,7 +312,7 @@ func TestCollabP909ZeroWebViewZeroBridgeLegacyUpgradeFallbackAndGate1(t *testing
 	a.sb.workspaces = wsList
 	a.threads = []api.Thread{{ID: chatID, Title: "Personal Chat", WorkspaceID: &childWS}}
 	a.current = chatID
-	a.collab.gitea = "https://git.test:3443/"
+	a.collab.native.giteaInput = "https://git.test:3443/"
 	a.collab.native.panelInput = panelSrv.URL
 	a.collab.native.clientOpts = collab.ClientOptions{
 		Transport: panelSrv.Client().Transport,
@@ -731,7 +731,7 @@ func TestCollabP909RealKestrelTwoRoundPRDeliveryStandaloneParityAndIsolation(t *
 
 	// Native MyGo UI as teacher reviews Gitea PR #1 APPROVED; CollabPanel task MUST remain InReview/Locked until business approve.
 	a, tt, waitFor := newP903Harness(t, 2294, 1348)
-	a.collab.gitea = "https://gitea.test/"
+	a.collab.native.giteaInput = "https://gitea.test/"
 	a.collab.native.panelInput = kestrel
 	a.collab.native.clientOpts = opts
 	a.collab.native.inspectGitea = func(_ context.Context, q api.GiteaInspectQuery) (api.GiteaInspectResponse, error) {

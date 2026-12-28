@@ -11,9 +11,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// Configuration is window-local. Only the native session state and local
-// association identifiers survive within their security boundaries; startup
-// never contacts a site.
+// Saved addresses only prefill the form. Active endpoints and session state
+// remain window-local; startup never contacts a site.
 type collabState struct {
 	shown, dark, confirmClose bool
 	panel, gitea, status      string

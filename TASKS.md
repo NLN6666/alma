@@ -755,3 +755,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 12:03 · MEMBER-SEARCH：已同步新增成员搜索提示和过期结果清理，完成日常开发版重启；远端 CollabPanel 未部署。
 2026-12-28 12:15 · COLLAB-EDITOR：恢复协作正文的 Gitea 联想、成员提醒、仓库路径与附件，核对项目和节点各自的保存范围。
 2026-12-28 12:33 · COLLAB-EDITOR：已完成原网页七类正文入口和知识库更新说明。隔离验证通过，未重启日常实例或向真实项目发送通知。
+2026-12-28 12:37 · COLLAB-ENDPOINTS：连接成功后保存本地协作实例和 Gitea 地址，重启仅回填，验证后推送 dev。
+2026-12-28 12:41 · COLLAB-ENDPOINTS：配置回填、地址清空与切换验证完成；OAuth 取消按钮越界在修改前同样出现。
