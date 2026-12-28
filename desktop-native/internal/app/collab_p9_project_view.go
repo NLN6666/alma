@@ -370,7 +370,7 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 						}
 					}
 				})
-				ui.Text(c, author+" · "+ann.CreatedAt).TextColor(p.MutedForeground)
+				ui.Text(c, agentMarked(author, ann.ViaAgent)+" · "+ann.CreatedAt).TextColor(p.MutedForeground)
 				ui.Text(c, ann.Body).TextColor(p.Foreground).Wrap()
 				if ws.projAnn != nil {
 					a.collabGiteaReferencesSection(c, p, "pa-refs-"+ann.ID, proj.ProjectID, "", "", ann.Body, ws.projAnn.GiteaReferences, button)

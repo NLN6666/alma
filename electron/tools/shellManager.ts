@@ -10,32 +10,8 @@ import { getShellInfo } from '../shellDetector';
 import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
 import { secretsService } from '../services/secretsService';
-import { bindRunningCli, runningCliWrappers } from './runningCli';
+import { almaScratchDir, bindRunningCli, getRunningCliDirectory } from './runningCli';
 import { registerForegroundPromoter } from './foregroundTaskPromotion';
-
-let runningCliDirectory: string | null | undefined;
-export function getRunningCliDirectory(): string | null {
-    if (runningCliDirectory !== undefined) return runningCliDirectory;
-    runningCliDirectory = null;
-    const devSource = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'alma');
-    const resources = process.resourcesPath;
-    const bundledSource = resources ? path.join(resources, 'cli', 'alma') : '';
-    const bundledRuntime = resources ? path.join(resources, 'bun', process.platform === 'win32' ? 'bun.exe' : 'bun') : '';
-    const packaged = Boolean(bundledSource && bundledRuntime && fs.existsSync(bundledSource) && fs.existsSync(bundledRuntime));
-    const source = packaged ? bundledSource : devSource;
-    if (!fs.existsSync(source)) return null;
-    try {
-        const directory = path.join(almaScratchDir(), `cli-${process.pid}`);
-        fs.mkdirSync(directory, { recursive: true });
-        const wrappers = runningCliWrappers(packaged ? bundledRuntime : process.execPath, source, !packaged);
-        fs.writeFileSync(path.join(directory, 'alma'), wrappers.posix, { mode: 0o700 });
-        if (process.platform === 'win32') fs.writeFileSync(path.join(directory, 'alma.cmd'), wrappers.windows);
-        runningCliDirectory = directory;
-    } catch (error) {
-        console.warn('[Shell] Could not bind running Alma CLI:', error instanceof Error ? error.message : 'unknown error');
-    }
-    return runningCliDirectory;
-}
 
 /**
  * Detect common developer tool directories that might contain `node` and other CLIs.
@@ -162,25 +138,6 @@ export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEn
         ...(process.env.API_SERVER_PORT ? { ALMA_API_URL: `http://localhost:${process.env.API_SERVER_PORT}` } : {}),
         ...extra,
     };
-}
-
-/**
- * A scratch directory Alma owns, for children that need somewhere to write.
- *
- * The point is ownership: anything under here can be swept, and nothing under
- * here is the user's. It exists because a child process's droppings have to
- * land SOMEWHERE, and the two places they must never land are the user's home
- * directory and their workspace.
- */
-export function almaScratchDir(): string {
-    const base = process.env.ALMA_USER_DATA_DIR || path.join(os.homedir(), '.config', 'alma');
-    const dir = path.join(base, 'scratch');
-    try {
-        fs.mkdirSync(dir, { recursive: true });
-        return dir;
-    } catch {
-        return os.tmpdir();
-    }
 }
 
 /**

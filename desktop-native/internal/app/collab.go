@@ -19,6 +19,7 @@ type collabState struct {
 	panel, gitea, status      string
 	links                     linkSession
 	grant                     *panelGrant
+	workspaceApproval         *workspacePassword
 	devDrafts                 map[devScope]map[string]*devFile
 	designDrafts              map[string]*designDraft
 	delivery                  *avatarSchedule
@@ -57,6 +58,7 @@ func collabBase(raw string) string {
 
 func (s *collabState) reset(status string) {
 	s.grant = nil
+	s.workspaceApproval = nil
 	s.stopAvatar()
 	s.dropFlow()
 	s.designDrafts = nil

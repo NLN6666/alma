@@ -20,6 +20,7 @@ type linkBook struct {
 	Revision uint64
 	Roots    map[string]localBinding
 	Chats    map[string]localChat
+	NoAgent  map[string]bool `json:",omitempty"`
 }
 type localBinding struct{ Project, Directory, Remote, Repository, Binding, Origin string }
 type localChat struct{ Root, Workspace, Task, Directory string }

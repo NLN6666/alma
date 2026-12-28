@@ -115,9 +115,9 @@ type ClientOptions struct {
 // Client talks directly to a single normalized CollabPanel HTTPS base URL
 // using an isolated, sealed in-memory cookie slot without any WebView.
 type Client struct {
-	base    string
-	baseURL *url.URL
-	origin  string
+	base       string
+	baseURL    *url.URL
+	origin     string
 	opts       ClientOptions
 	http       *http.Client
 	streamHTTP *http.Client
@@ -473,6 +473,21 @@ func (c *Client) PostProjectJSON(ctx context.Context, projectID, route string, r
 
 // ExecuteCommand submits an idempotent CollabPanel command envelope to POST /api/cmd
 // using this client's sealed native session and a fresh CSRF token.
+func (c *Client) WorkspaceAgent(ctx context.Context, request any) (json.RawMessage, error) {
+	if c == nil || !c.HasSession() {
+		return nil, &APIError{Status: http.StatusUnauthorized, Code: "AUTH_REQUIRED"}
+	}
+	csrf, err := c.fetchCSRF(ctx)
+	var result json.RawMessage
+	if err == nil {
+		err = c.doJSON(ctx, http.MethodPost, "api/workspace-agent", request, csrf, &result, false)
+	}
+	if IsUnauthorized(err) {
+		c.Close()
+	}
+	return result, err
+}
+
 func (c *Client) ExecuteCommand(ctx context.Context, cmdType, idempotencyKey string, payload any, currentPassword string, out any) error {
 	if c == nil || !c.HasSession() {
 		return &APIError{Status: http.StatusUnauthorized, Code: "AUTH_REQUIRED", Message: "当前没有有效的原生协作会话。"}

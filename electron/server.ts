@@ -359,7 +359,8 @@ import {
     getBashStreamingInfo,
     type BashStreamingContext,
 } from './tools/bashStreamingContext';
-import { killAllForegroundProcesses, getEnhancedEnv, almaScratchDir, getRunningCliDirectory, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
+import { almaScratchDir, getRunningCliDirectory } from './tools/runningCli';
+import { killAllForegroundProcesses, getEnhancedEnv, countRunningBackgroundShells, trackGoBackgroundShell, useGoShells } from './tools/shellManager';
 import { useGoSecretRefs } from './tools/secretRedaction';
 import { bashApprovalGate, detectAndPersistPRFromOutput } from './tools/bash'; // go-bridge(turns): native_bash.go
 import { rtkNativeConfig, setRtkEnabledCheck } from './tools/rtkBridge';

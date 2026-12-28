@@ -32,7 +32,7 @@ func (a *App) handleEvent(ev api.Event) {
 	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
 	a.bdOnEvent(ev)   // bd_api.go: board_changed
 	a.memExtractOnEvent(ev)
-	a.lgOnEvent(ev)   // lg_page.go: legion_changed
+	a.lgOnEvent(ev) // lg_page.go: legion_changed
 	if ev.Type == "lead_changed" || ev.Type == "legion_changed" {
 		a.leadRefreshAll()
 		a.leadNudgeAll() // lead.go: links polled slowly while they hold nothing
@@ -709,8 +709,6 @@ func (a *App) sendTurn(threadID, text, model string, reference bool, experience 
 		if experience != "" {
 			payload["ephemeralContext"] = experience
 		}
-	} else {
-		a.panelAgentHint(threadID, payload)
 	}
 	if ts.data != nil && ts.data.ReasoningEffort != "" {
 		payload["reasoningEffort"] = ts.data.ReasoningEffort

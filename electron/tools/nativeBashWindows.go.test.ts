@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { almaScratchDir, getRunningCliDirectory } from './runningCli';
 
 // The Go turn runs Bash, BashOutput and KillShell itself on Windows when Node's
 // shell is Git Bash (server-go/internal/turns/native_bash_windows.go). This
@@ -156,9 +157,9 @@ describe.runIf(process.platform === 'win32')('native Bash on Windows fixture', (
             const cfg = {
                 shell: shell.path,
                 shellArgs: shell.args,
-                cliDir: sm.getRunningCliDirectory(),
+                cliDir: getRunningCliDirectory(),
                 env: Object.fromEntries(Object.entries(full).filter((e): e is [string, string] => typeof e[1] === 'string')),
-                scratchDir: sm.almaScratchDir(),
+                scratchDir: almaScratchDir(),
             };
             const extra = { zed_DUP: 'lower', ALMA_THREAD_ID: 'thread-1' };
 

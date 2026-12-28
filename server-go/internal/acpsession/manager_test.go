@@ -283,8 +283,12 @@ func TestManagerRecreateOnCwdOrEnv(t *testing.T) {
 
 func TestManagerSpawnEnvAndTurnFile(t *testing.T) {
 	r := newRig(t)
+	r.m.d.RunningCLI = func() string { return "/owned-cli" }
 	s := r.session("t1")
 	env := r.spawns[0].Env
+	if !strings.HasPrefix(env[r.m.d.Host.pathEnvKey()], "/owned-cli"+r.m.d.Host.delim()) {
+		t.Fatal("ACP command would resolve the installed CLI first")
+	}
 	if env["ALMA_THREAD_ID"] != "t1" || !strings.Contains(env[TurnFileEnv], "alma-acp-turns") || !strings.HasSuffix(env[TurnFileEnv], ".json") || env[TurnFileEnv] != s.TurnFile {
 		t.Fatalf("env: %v", env)
 	}

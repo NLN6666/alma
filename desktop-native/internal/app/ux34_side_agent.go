@@ -231,8 +231,14 @@ func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[s
 		}
 	}
 	ref := a.ux34RefOf(key)
+	var grant *panelGrant
 	if ref == nil {
-		return write
+		if typ != "stop_generation" && payload["noTools"] != true {
+			grant = a.panelGrantFor(key)
+		}
+		if grant == nil && a.ux34S().line[key] == nil {
+			return write
+		}
 	}
 	st := a.ux34S()
 	if st.line == nil {
@@ -244,6 +250,19 @@ func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[s
 	asks := typ != "stop_generation"
 	if !asks && prev != nil {
 		prev.skip()
+	}
+	if ref == nil {
+		return func() error {
+			defer close(mine.done)
+			defer cancel()
+			if prev != nil {
+				<-prev.done
+			}
+			if grant != nil && asks {
+				a.panelTurnContext(ctx, grant, payload)
+			}
+			return write()
+		}
 	}
 	parent := ref.parent()
 	cb, pane, open := a.ux34AgentPane(ref)

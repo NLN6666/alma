@@ -11,7 +11,8 @@ import (
 
 func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 	s := &a.collab
-	if s.shown || a.current == "" || a.linkKey() == "" {
+	key := a.linkKey()
+	if s.shown || a.current == "" || key == "" {
 		return
 	}
 	root := a.threadProjectWS(a.current)
@@ -19,16 +20,29 @@ func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 	if root == nil || chat == nil || chat.WorkspaceID == nil {
 		return
 	}
-	if s.grant != nil && s.grant.thread == chat.ID && sButton(c.Key("collab-grant-stop"), p, btnGhost, "停止 Agent 访问", false).Clicked() {
-		s.grant = nil
+	book, err := readLinks(key)
+	binding := book.Roots[root.ID]
+	edge := book.Chats[chat.ID]
+	if err == nil && binding.Project != "" && !chat.IsIncognito {
+		blocked := book.NoAgent[chat.ID]
+		label := "禁止此对话的 Agent 访问"
+		if blocked {
+			label = "允许此对话的 Agent 访问"
+		}
+		if sButton(c.Key("collab-grant-stop"), p, btnGhost, label, false).Clicked() {
+			book.setPanelRead(chat.ID, blocked)
+			if book.save(key) {
+				s.grant = nil
+				s.workspaceApproval = nil
+			} else {
+				a.showToast("关联已变化，请重新核对访问权限。")
+			}
+			return
+		}
 	}
 	if !sButton(c.Key("collab-back"), p, btnGhost, "返回关联任务或项目", false).Clicked() {
 		return
 	}
-	key := a.linkKey()
-	book, err := readLinks(key)
-	binding := book.Roots[root.ID]
-	edge := book.Chats[chat.ID]
 	user := s.activeUserID()
 	if user == "" {
 		return
@@ -143,6 +157,7 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					})
 					ui.Column(c).Grow(1).MinWidth(200).Gap(3).Children(func() {
 						ui.Text(c, heading).FontSize(18).FontWeight(650).TextColor(cp.ink).Wrap()
+						ui.Text(c, "关联后，此工作区的 Agent 可按当前账号权限查看和操作所有公开项目，提交标注「Agent代」。").FontSize(12).TextColor(cp.muted).Wrap()
 						if sub != "" {
 							ui.Text(c, sub).FontSize(12.5).TextColor(cp.muted)
 						}
@@ -324,6 +339,7 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			// Inspected workspace, Git remotes & binding status card
 			t, i := f.tree, f.target
 			b := f.book.Roots[t.Root]
+			wsBound := t.matches(b, i, s.gitea) && f.remote == b.Remote
 			cpCard(c, cp, "links-inspect", cp.cardPad(), func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 					ui.Text(c, "工作树与仓库核验").FontSize(15.5).FontWeight(640).TextColor(cp.ink).Grow(1)
@@ -367,7 +383,7 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					}
 				}
 
-				if !t.matches(b, i, s.gitea) || f.remote != b.Remote {
+				if !wsBound {
 					if b.Project != "" {
 						ui.Text(c, "当前已绑定其他项目："+cpShortID(b.Project)).FontSize(12).TextColor(cp.muted)
 					}
@@ -414,7 +430,9 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 
 			// Linked conversations card
 			cpCard(c, cp, "links-chats", cp.cardPad(), func() {
-				f.access.view(c, cp, i.Archived, f.busy)
+				if wsBound {
+					f.access.view(c, cp, i.Archived, f.busy)
+				}
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Text(c, "关联任务对话").FontSize(15.5).FontWeight(640).TextColor(cp.ink)
@@ -451,6 +469,21 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							ui.Text(c, cpShortID(ch.ID)).FontSize(11.5).TextColor(cp.muted)
 						})
 						if same {
+							blocked := f.book.NoAgent[ch.ID]
+							label := "停止 Agent 访问"
+							if blocked {
+								label = "允许 Agent 访问"
+							}
+							if mgBtn(c.Key("access:"+ch.ID), cp.pal, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).Clicked() {
+								book, err := readLinks(f.key)
+								if err != nil || f.book.Revision != book.Revision {
+									f.notice = "关联已变化，请重新打开。"
+									return
+								}
+								book.setPanelRead(ch.ID, blocked)
+								a.finishLink(f, book, nil)
+								return
+							}
 							if !i.Archived && mgBtn(c.Key("work:"+ch.ID), cp.pal, btnOpt{
 								Label:     "引用并交给 AI",
 								AriaLabel: "引用任务与交付 · " + ch.Title,

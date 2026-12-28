@@ -134,6 +134,7 @@ type ProjectCapabilities struct {
 	CanManageGitea              *bool                   `json:"canManageGitea,omitempty"`
 	CanPublishAnnouncements     *bool                   `json:"canPublishAnnouncements,omitempty"`
 	CanEditDescription          *bool                   `json:"canEditDescription,omitempty"`
+	CanManageAiSecurity         *bool                   `json:"canManageAiSecurity,omitempty"`
 }
 
 type ProjectMemberView struct {
@@ -221,40 +222,40 @@ type TaskSignoff struct {
 }
 
 type ProjectTaskView struct {
-	ID                            string              `json:"id"`
-	Title                         string              `json:"title"`
-	Description                   string              `json:"description"`
-	State                         string              `json:"state"`
-	AssigneeIDs                   []string            `json:"assigneeIds"`
-	Version                       Int64               `json:"version"`
-	X                             float64             `json:"x"`
-	Y                             float64             `json:"y"`
-	AwaitingUpstream              bool                `json:"awaitingUpstream"`
-	CompletionStale               bool                `json:"completionStale"`
-	EffectiveJoin                 string              `json:"effectiveJoin"`
-	ConfiguredJoin                *string             `json:"configuredJoin"`
-	EffectiveOpenAt               *string             `json:"effectiveOpenAt"`
-	ConfiguredOpenAt              *string             `json:"configuredOpenAt"`
-	ManualReleaseRequired         bool                `json:"manualReleaseRequired"`
-	ManualReleased                bool                `json:"manualReleased"`
-	ConfiguredManualReleaseReq    *bool               `json:"configuredManualReleaseRequired"`
-	ArchivedAt                    *string             `json:"archivedAt"`
-	DueAt                         *string             `json:"dueAt"`
-	Checklist                     []TaskChecklistItem `json:"checklist"`
-	AccessLimited                 bool                `json:"accessLimited"`
-	ViewerIDs                     []string            `json:"viewerIds"`
-	PrimaryAssigneeID             *string             `json:"primaryAssigneeId"`
-	DeputyAssigneeIDs             []string            `json:"deputyAssigneeIds"`
-	Deliverable                   string              `json:"deliverable"`
-	CommentCount                  int                 `json:"commentCount"`
-	PlannedStartAt                *string             `json:"plannedStartAt"`
-	StartedAt                     *string             `json:"startedAt"`
-	CompletedAt                   *string             `json:"completedAt"`
-	Milestone                     bool                `json:"milestone"`
-	WorkTotals                    []TaskWorkTotal     `json:"workTotals"`
-	RoleID                        *string             `json:"roleId"`
-	Signoffs                      []TaskSignoff       `json:"signoffs"`
-	ModuleID                      *string             `json:"moduleId"`
+	ID                         string              `json:"id"`
+	Title                      string              `json:"title"`
+	Description                string              `json:"description"`
+	State                      string              `json:"state"`
+	AssigneeIDs                []string            `json:"assigneeIds"`
+	Version                    Int64               `json:"version"`
+	X                          float64             `json:"x"`
+	Y                          float64             `json:"y"`
+	AwaitingUpstream           bool                `json:"awaitingUpstream"`
+	CompletionStale            bool                `json:"completionStale"`
+	EffectiveJoin              string              `json:"effectiveJoin"`
+	ConfiguredJoin             *string             `json:"configuredJoin"`
+	EffectiveOpenAt            *string             `json:"effectiveOpenAt"`
+	ConfiguredOpenAt           *string             `json:"configuredOpenAt"`
+	ManualReleaseRequired      bool                `json:"manualReleaseRequired"`
+	ManualReleased             bool                `json:"manualReleased"`
+	ConfiguredManualReleaseReq *bool               `json:"configuredManualReleaseRequired"`
+	ArchivedAt                 *string             `json:"archivedAt"`
+	DueAt                      *string             `json:"dueAt"`
+	Checklist                  []TaskChecklistItem `json:"checklist"`
+	AccessLimited              bool                `json:"accessLimited"`
+	ViewerIDs                  []string            `json:"viewerIds"`
+	PrimaryAssigneeID          *string             `json:"primaryAssigneeId"`
+	DeputyAssigneeIDs          []string            `json:"deputyAssigneeIds"`
+	Deliverable                string              `json:"deliverable"`
+	CommentCount               int                 `json:"commentCount"`
+	PlannedStartAt             *string             `json:"plannedStartAt"`
+	StartedAt                  *string             `json:"startedAt"`
+	CompletedAt                *string             `json:"completedAt"`
+	Milestone                  bool                `json:"milestone"`
+	WorkTotals                 []TaskWorkTotal     `json:"workTotals"`
+	RoleID                     *string             `json:"roleId"`
+	Signoffs                   []TaskSignoff       `json:"signoffs"`
+	ModuleID                   *string             `json:"moduleId"`
 }
 
 type ProjectEdgeView struct {

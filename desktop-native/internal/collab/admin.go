@@ -22,6 +22,8 @@ const (
 )
 
 // Exact 18 project business permissions from CollabPanel.Contracts/Operations.cs:67-75.
+const ProjectAiSecurityManage = "project.ai_security.manage"
+
 var ProjectRoleBusinessPermissionAll = []string{
 	"project.view",
 	"project.graph.edit",
@@ -42,6 +44,7 @@ var ProjectRoleBusinessPermissionAll = []string{
 	"project.task.signoff",
 	"project.announcement.publish",
 	"project.description.edit",
+	ProjectAiSecurityManage,
 }
 
 func ProjectPermissionLabel(perm string) string {
@@ -92,6 +95,8 @@ func ProjectPermissionLabel(perm string) string {
 		return "签发强制开工凭证"
 	case "project.announcement.publish":
 		return "发布项目公告"
+	case ProjectAiSecurityManage:
+		return "管理 AI 与数据安全"
 	case "project.description.edit":
 		return "编辑项目说明"
 	case "project.file.view":

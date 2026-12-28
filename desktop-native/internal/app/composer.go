@@ -37,6 +37,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	a.cmpEnter(key)
 	text := a.n1NewChatDraftLoad(key, a.draft[key])
 	sideDock := a.ux34DockBuilding()
+	if !sideDock && a.collab.workspaceApproval != nil {
+		a.workspaceAgentPassword(c, p)
+	}
 	streaming := key != "" && a.generating[key]
 	submitting := a.cmp.submitting
 	if ux34IsDraftKey(key) && ux34Busy[key] {

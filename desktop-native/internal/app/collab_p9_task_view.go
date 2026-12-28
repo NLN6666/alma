@@ -719,7 +719,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			// Current Submission Summary
 			if detail.CurrentSubmissionID != nil {
 				ui.Column(c.Key("td-cursub")).Padding(10).Gap(5).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-					ui.Text(c, "当前提交").FontWeight(600).FontSize(12).TextColor(p.Foreground)
+					ui.Text(c, agentMarked("当前提交", detail.CurrentSubmissionViaAgent)).FontWeight(600).FontSize(12).TextColor(p.Foreground)
 					if detail.CurrentNote != nil && *detail.CurrentNote != "" {
 						ui.Text(c, *detail.CurrentNote).FontSize(12).TextColor(p.Foreground).Wrap()
 						a.collabGiteaReferencesSection(c, p, "td-curnote-refs", proj.ProjectID, node.ID, taskVerStr, *detail.CurrentNote, detail.GiteaReferences, button)
@@ -841,7 +841,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						if detail.ReviewDraft.Approve {
 							draftLbl = "通过草稿"
 						}
-						if button("td-rev-draft", "采纳审核草稿（"+draftLbl+"）", btnGhost, false) {
+						if button("td-rev-draft", agentMarked("采纳审核草稿（"+draftLbl+"）", detail.ReviewDraft.ViaAgent), btnGhost, false) {
 							ts.reviewApprove = detail.ReviewDraft.Approve
 							ts.reviewReason = detail.ReviewDraft.Reason
 						}
@@ -971,9 +971,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					if cm.AuthorName != nil && *cm.AuthorName != "" {
 						who = *cm.AuthorName
 					}
-					if cm.ViaAgent {
-						who += " (Agent)"
-					}
+					who = agentMarked(who, cm.ViaAgent)
 					ui.Column(c.Key("td-cm-" + cm.ID)).Padding(8).Gap(3).Radius(swCardRadius).Background(p.Muted).Children(func() {
 						ui.Text(c, who+" · "+cm.At).FontSize(11).TextColor(p.MutedForeground)
 						ui.Text(c, cm.Body).FontSize(12).TextColor(p.Foreground).Wrap()
@@ -1027,7 +1025,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 					}
 					for _, h := range detail.History {
 						ui.Column(c.Key("td-h-"+h.ID)).Padding(8).Gap(3).Radius(swCardRadius).Border(1, p.Border).Children(func() {
-							hdr := fmt.Sprintf("轮次 #%d · 版本 v%d", h.ExecutionCycle, h.SubmittedVersion)
+							hdr := agentMarked(fmt.Sprintf("轮次 #%d · 版本 v%d", h.ExecutionCycle, h.SubmittedVersion), h.ViaAgent)
 							if h.Review != nil {
 								hdr += " · 审核：" + h.Review.Verdict
 							}
@@ -1091,7 +1089,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 							if w.Note != nil && *w.Note != "" {
 								note = " · " + *w.Note
 							}
-							ui.Text(c, fmt.Sprintf("%s · %s · %d 分钟%s", w.WorkedOn, who, w.Minutes, note)).FontSize(12).TextColor(p.Foreground).Grow(1).Wrap()
+							ui.Text(c, fmt.Sprintf("%s · %s · %d 分钟%s", w.WorkedOn, agentMarked(who, w.ViaAgent), w.Minutes, note)).FontSize(12).TextColor(p.Foreground).Grow(1).Wrap()
 							if w.Mine && button("td-wld-"+w.ID, "删", btnGhost, actionsDisabled) {
 								a.collabExecTaskCmd("task.work.remove", "删除工时", "", "", map[string]any{
 									"projectId": proj.ProjectID,
@@ -1145,7 +1143,7 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 						if ac.ActorName != nil && *ac.ActorName != "" {
 							who = *ac.ActorName
 						}
-						ui.Text(c, fmt.Sprintf("#%d %s · %s · %s", ac.Seq, collab.TaskActivityText(ac.Type), who, ac.At)).FontSize(11).TextColor(p.MutedForeground).Wrap()
+						ui.Text(c, fmt.Sprintf("#%d %s · %s · %s", ac.Seq, collab.TaskActivityText(ac.Type), agentMarked(who, ac.ViaAgent), ac.At)).FontSize(11).TextColor(p.MutedForeground).Wrap()
 					}
 				}
 			})

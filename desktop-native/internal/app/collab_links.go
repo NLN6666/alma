@@ -356,10 +356,16 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 	}
 	if f.action == "attach" && !i.Archived {
 		book.attach(t.Root, t.Workspace, f.chat, i.Task, linkDigest(t.Path))
+		book.setPanelRead(f.chat, !f.access.off)
 		a.finishLink(f, book, chat)
 		return
 	}
 	if f.action == "open" && book.Chats[f.chat] == (localChat{t.Root, t.Workspace, i.Task, linkDigest(t.Path)}) {
+		if f.access.off && !book.NoAgent[chat.ID] {
+			book.setPanelRead(chat.ID, false)
+			a.finishLink(f, book, chat)
+			return
+		}
 		a.enterTaskChat(f, chat)
 	}
 }
@@ -376,6 +382,7 @@ func (a *App) finishLink(f *linkFlow, b linkBook, chat *api.Thread) {
 	}
 	f.book = b
 	a.collab.grant = nil
+	a.collab.workspaceApproval = nil
 	f.notice = "本机关联已更新。"
 	f.confirm = ""
 	if chat != nil {

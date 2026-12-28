@@ -205,40 +205,41 @@ type ReviewDraftView struct {
 }
 
 type ProjectTaskDetail struct {
-	ProjectID              string                      `json:"projectId"`
-	Task                   ProjectTaskView             `json:"task"`
-	ExecutionCycle         Int64                       `json:"executionCycle"`
-	CompletionRevision     Int64                       `json:"completionRevision"`
-	Capabilities           TaskCapabilities            `json:"capabilities"`
-	CurrentSubmissionID    *string                     `json:"currentSubmissionId"`
-	CurrentPullRequest     *SubmittedPullRequestView   `json:"currentPullRequest"`
-	ReviewEvidenceDigest   *string                     `json:"reviewEvidenceDigest"`
-	ReviewEvidence         []TaskEvidenceView          `json:"reviewEvidence"`
-	Reopen                 *TaskReopenPreview          `json:"reopen"`
-	ReopenReason           *string                     `json:"reopenReason"`
-	History                []TaskSubmissionView        `json:"history"`
-	Validations            []TaskValidationView        `json:"validations"`
-	NextBefore             *Int64                      `json:"nextBefore"`
-	GateOverride           *GateOverrideWindow         `json:"gateOverride"`
-	IsOverdue              bool                        `json:"isOverdue"`
-	CurrentAttachments     []AttachmentView            `json:"currentAttachments"`
-	Gitea                  *TaskGiteaView              `json:"gitea,omitempty"`
-	CurrentPullRequests    []SubmittedPullRequestView  `json:"currentPullRequests"`
-	Activity               []TaskActivityView          `json:"activity"`
-	CurrentLink            *string                     `json:"currentLink"`
-	CurrentNote            *string                     `json:"currentNote"`
-	Comments               []TaskCommentView           `json:"comments"`
-	Mentionable            []ProjectMemberView         `json:"mentionable"`
-	DescriptionMentions    []string                    `json:"descriptionMentions"`
-	DescriptionAttachments []AttachmentView            `json:"descriptionAttachments"`
-	WorkLogs               []TaskWorkLogView           `json:"workLogs"`
-	GiteaReferences        []GiteaReferenceView        `json:"giteaReferences"`
-	GiteaRepositoryURL     *string                     `json:"giteaRepositoryUrl,omitempty"`
-	SignerCandidates       []ProjectMemberView         `json:"signerCandidates"`
-	IneligibleSigners      []string                    `json:"ineligibleSigners"`
-	MilestoneConfirmations []MilestoneConfirmationView `json:"milestoneConfirmations"`
-	ReviewTurnIDs          []string                    `json:"reviewTurnIds"`
-	ReviewDraft            *ReviewDraftView            `json:"reviewDraft,omitempty"`
+	ProjectID                 string                      `json:"projectId"`
+	Task                      ProjectTaskView             `json:"task"`
+	ExecutionCycle            Int64                       `json:"executionCycle"`
+	CompletionRevision        Int64                       `json:"completionRevision"`
+	Capabilities              TaskCapabilities            `json:"capabilities"`
+	CurrentSubmissionID       *string                     `json:"currentSubmissionId"`
+	CurrentSubmissionViaAgent bool                        `json:"currentSubmissionViaAgent,omitempty"`
+	CurrentPullRequest        *SubmittedPullRequestView   `json:"currentPullRequest"`
+	ReviewEvidenceDigest      *string                     `json:"reviewEvidenceDigest"`
+	ReviewEvidence            []TaskEvidenceView          `json:"reviewEvidence"`
+	Reopen                    *TaskReopenPreview          `json:"reopen"`
+	ReopenReason              *string                     `json:"reopenReason"`
+	History                   []TaskSubmissionView        `json:"history"`
+	Validations               []TaskValidationView        `json:"validations"`
+	NextBefore                *Int64                      `json:"nextBefore"`
+	GateOverride              *GateOverrideWindow         `json:"gateOverride"`
+	IsOverdue                 bool                        `json:"isOverdue"`
+	CurrentAttachments        []AttachmentView            `json:"currentAttachments"`
+	Gitea                     *TaskGiteaView              `json:"gitea,omitempty"`
+	CurrentPullRequests       []SubmittedPullRequestView  `json:"currentPullRequests"`
+	Activity                  []TaskActivityView          `json:"activity"`
+	CurrentLink               *string                     `json:"currentLink"`
+	CurrentNote               *string                     `json:"currentNote"`
+	Comments                  []TaskCommentView           `json:"comments"`
+	Mentionable               []ProjectMemberView         `json:"mentionable"`
+	DescriptionMentions       []string                    `json:"descriptionMentions"`
+	DescriptionAttachments    []AttachmentView            `json:"descriptionAttachments"`
+	WorkLogs                  []TaskWorkLogView           `json:"workLogs"`
+	GiteaReferences           []GiteaReferenceView        `json:"giteaReferences"`
+	GiteaRepositoryURL        *string                     `json:"giteaRepositoryUrl,omitempty"`
+	SignerCandidates          []ProjectMemberView         `json:"signerCandidates"`
+	IneligibleSigners         []string                    `json:"ineligibleSigners"`
+	MilestoneConfirmations    []MilestoneConfirmationView `json:"milestoneConfirmations"`
+	ReviewTurnIDs             []string                    `json:"reviewTurnIds"`
+	ReviewDraft               *ReviewDraftView            `json:"reviewDraft,omitempty"`
 }
 
 type CommandStreamReceipt struct {
@@ -321,6 +322,17 @@ func (c *Client) TaskDetail(ctx context.Context, projectID, nodeID string, befor
 //   - comment / review / milestone file: nodeID != "" && expectedVersion == nil -> 2 params (projectId, nodeId)
 //   - submission file: nodeID != "" && expectedVersion != nil -> 3 params (projectId, nodeId, expectedVersion)
 func (c *Client) UploadAttachment(ctx context.Context, projectID, nodeID string, expectedVersion *Int64, idempotencyKey, fileName string, content []byte) (AttachmentView, error) {
+	return c.uploadAttachment(ctx, projectID, nodeID, expectedVersion, idempotencyKey, fileName, content, "", false)
+}
+
+func (c *Client) UploadWorkspaceFile(ctx context.Context, projectID, nodeID string, expectedVersion *Int64, key, name string, content []byte, user string, local bool) (AttachmentView, error) {
+	if user == "" {
+		return AttachmentView{}, errors.New("缺少协作账号。")
+	}
+	return c.uploadAttachment(ctx, projectID, nodeID, expectedVersion, key, name, content, user, local)
+}
+
+func (c *Client) uploadAttachment(ctx context.Context, projectID, nodeID string, expectedVersion *Int64, idempotencyKey, fileName string, content []byte, user string, local bool) (AttachmentView, error) {
 	if projectID == "" || idempotencyKey == "" {
 		return AttachmentView{}, errors.New("缺少项目编号或幂等键。")
 	}
@@ -360,7 +372,11 @@ func (c *Client) UploadAttachment(ctx context.Context, projectID, nodeID string,
 			q.Set("expectedVersion", strconv.FormatInt(int64(*expectedVersion), 10))
 		}
 	}
-	target := c.base + "api/files?" + q.Encode()
+	route := "api/files?"
+	if user != "" {
+		route = "api/workspace-agent/files?"
+	}
+	target := c.base + route + q.Encode()
 	u := ParseURL(target)
 	if u == nil || !strings.HasPrefix(u.String(), c.base) {
 		return AttachmentView{}, errors.New("拒绝向未配置的地址上传附件。")
@@ -383,6 +399,10 @@ func (c *Client) UploadAttachment(ctx context.Context, projectID, nodeID string,
 	req.Header.Set(csrfHeaderName, csrfToken)
 	req.Header.Set("Idempotency-Key", idempotencyKey)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if user != "" {
+		req.Header.Set("X-Workspace-User", user)
+		req.Header.Set("X-Workspace-Local-Only", strconv.FormatBool(local))
+	}
 
 	c.mu.Lock()
 	closed := c.closed

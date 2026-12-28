@@ -6,8 +6,14 @@ import (
 )
 
 func (c *Client) CollabLocalModelsOnly(ctx context.Context) bool {
+	local, err := c.CollabModelPolicy(ctx)
+	return err == nil && local
+}
+
+func (c *Client) CollabModelPolicy(ctx context.Context) (bool, error) {
 	var result struct{ LocalOnly bool }
-	return c.do(ctx, http.MethodGet, "/api/collab/model-policy", nil, &result) == nil && result.LocalOnly
+	err := c.do(ctx, http.MethodGet, "/api/collab/model-policy", nil, &result)
+	return result.LocalOnly, err
 }
 
 type CodeQuery struct {

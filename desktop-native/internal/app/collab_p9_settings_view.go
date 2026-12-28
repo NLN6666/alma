@@ -29,6 +29,9 @@ func (a *App) collabProjectSettingsView(c *ui.Context, p *theme.Palette, proj *c
 		tabs = append(tabs, stTab{"members", "成员与名单", cpIcUsers})
 	}
 	tabs = append(tabs, stTab{"permissions", "角色与权限", cpIcShield})
+	if proj.ArchivedAt == nil {
+		tabs = append(tabs, stTab{"security", "AI 与数据安全", cpIcSparkles})
+	}
 	if caps.CanManageGitea != nil && *caps.CanManageGitea && caps.CanEditGraph {
 		tabs = append(tabs, stTab{"automation", "自动化规则", cpIcSparkles})
 	}
@@ -71,6 +74,9 @@ func (a *App) collabProjectSettingsView(c *ui.Context, p *theme.Palette, proj *c
 			ui.Text(c, "项目设置").FontSize(12).FontWeight(650).TextColor(cp.muted).Padding(0, 8, 6, 8)
 			for _, tb := range tabs {
 				if cpSidebarItem(c, cp, "stab-"+tb.id, tb.label, tb.label, tb.icon, ad.settingsTab == tb.id, false, 0, "", false) {
+					if ad.settingsTab != tb.id {
+						ad.security = nil
+					}
 					ad.settingsTab = tb.id
 					ad.settingsErr = ""
 					ad.settingsNotice = ""
@@ -103,6 +109,8 @@ func (a *App) collabProjectSettingsView(c *ui.Context, p *theme.Palette, proj *c
 				a.collabSettingsGeneral(c, p, proj, button)
 			case "members":
 				a.collabSettingsMembers(c, p, proj, button)
+			case "security":
+				a.collabSettingsSecurity(c, cp, proj, button)
 			case "permissions":
 				a.collabSettingsPermissions(c, p, proj, cur, button)
 			case "automation":
@@ -379,6 +387,9 @@ func (a *App) collabSettingsPermissions(c *ui.Context, p *theme.Palette, proj *c
 					ui.Text(c, "业务权限").FontSize(12).TextColor(p.MutedForeground)
 					ui.Row(c).Gap(4).Wrap().Children(func() {
 						for _, bp := range collab.ProjectRoleBusinessPermissionAll {
+							if bp == collab.ProjectAiSecurityManage && caps.CanManageAiSecurity == nil {
+								continue
+							}
 							perm := bp
 							mark := "☐ "
 							if rd.newBiz[perm] {
@@ -591,6 +602,9 @@ func (a *App) collabSettingsPermissions(c *ui.Context, p *theme.Palette, proj *c
 					if caps.CanApplyRoleTemplates {
 						ui.Row(c).Gap(4).Wrap().Children(func() {
 							for _, bp := range collab.ProjectRoleBusinessPermissionAll {
+								if bp == collab.ProjectAiSecurityManage && caps.CanManageAiSecurity == nil {
+									continue
+								}
 								perm := bp
 								mark := "☐ "
 								if rd.editBiz[perm] {

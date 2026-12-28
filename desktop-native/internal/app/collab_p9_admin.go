@@ -151,7 +151,8 @@ func (rd *roleDraftState) ensureMaps() {
 
 type collabAdminState struct {
 	// Project settings sub-tab & caches (scoped to syncProjID).
-	settingsTab     string // general | members | permissions | automation | gitea | management
+	settingsTab     string // general | members | permissions | security | automation | gitea | management
+	security        *projectSecurityState
 	settingsBusy    bool
 	settingsNotice  string
 	settingsErr     string
@@ -272,6 +273,7 @@ type collabAdminState struct {
 
 func (ad *collabAdminState) clearSecrets() {
 	ad.acctPending = ""
+	ad.security = nil
 	ad.confirmPassword = ""
 	ad.acctPassword = ""
 	ad.acctTempPass = ""
@@ -281,6 +283,7 @@ func (ad *collabAdminState) clearSecrets() {
 }
 
 func (ad *collabAdminState) clearProjectServerCaches() {
+	ad.security = nil
 	ad.permExplain = nil
 	ad.permExplainErr = ""
 	ad.permExplainBusy = false

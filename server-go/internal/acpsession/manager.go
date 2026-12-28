@@ -171,6 +171,7 @@ type ManagerDeps struct {
 	RemoveTurnFile      func(file string)
 	TurnDir             string
 	APIPort             string
+	RunningCLI          func() string
 	OwnPid              int
 	// TurnContext is the in-flight Alma turn (toolHooksContext): thread and message id.
 	TurnContext func(ctx context.Context) (threadID, messageID string)
@@ -383,6 +384,12 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.d.WriteTurnState(turnFile, TurnState{ThreadID: alma})
 	for k, v := range ThreadEnv(alma, turnFile, m.d.APIPort) {
 		env[k] = v
+	}
+	if m.d.RunningCLI != nil {
+		if dir := m.d.RunningCLI(); dir != "" {
+			pathKey := m.d.Host.pathEnvKey()
+			env[pathKey] = dir + m.d.Host.delim() + env[pathKey]
+		}
 	}
 	resume := m.unparkFor(key, cfg)
 	if resume != "" {
