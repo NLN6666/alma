@@ -289,6 +289,42 @@ describe('LegionService', () => {
         expect(herdr).toEqual([{ args: ['--model', 'opus'], reasoningEffort: 'max' }]);
     });
 
+    it('sends Codex one short command and keeps the full scout orders for that operation', async () => {
+        const prompts: string[] = [];
+        const own = new LegionService({
+            file: path.join(dir, 'legion.json'),
+            host: {
+                ...host(),
+                startHerdr: async ({ text }) => {
+                    prompts.push(text);
+                    if (prompts.length === 1) throw new Error('terminal closed');
+                    return 'hc:t7';
+                },
+            },
+        });
+        const s = await own.scaffold({ projectId: 'p1' });
+        own.updateUnit({ unit: s.slots[0].unit!.callsign, agent: 'codex' });
+        const task = '测试多行军令\n'.repeat(800) + '最后一条';
+        const request = { squad: s.id, task, scoutOnly: true };
+        const first = own.deploy(request);
+        await expect(own.deploy(request)).rejects.toThrow('already deploying');
+        await expect(first).rejects.toThrow('terminal closed');
+        const d = await own.deploy(request);
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1]).toContain(`alma legion watch --brief --op ${d.op.id}`);
+        expect(prompts[1]).not.toMatch(/[\r\n]/);
+        expect(prompts[1].length).toBeLessThan(256);
+        const q = { op: d.op.id, lead: 'herdr:hc:t7' };
+        expect(JSON.stringify([own.active(), own.ops(), own.op(q)])).not.toContain('最后一条');
+        expect(() => own.launchBrief({ ...q, lead: 'herdr:hc:t8' })).toThrow('no active launch orders');
+        const reopened = new LegionService({ file: path.join(dir, 'legion.json'), host: host() });
+        expect(reopened.launchBrief(q).brief).toBe(d.brief);
+        expect(d.brief).toContain(task);
+        expect(d.brief).toContain('scouting only');
+        await own.debrief({ op: d.op.id, end: 'stop' });
+        expect(() => own.launchBrief(q)).toThrow('no active launch orders');
+    });
+
     it('takes a callsign in any language, not one a command would misread (X: KoKoQwQ46)', () => {
         expect(svc.recruit({ role: 'eng', agent: 'claude', callsign: ' 小明 ' }).callsign).toBe('小明');
         expect(svc.recruit({ role: 'eng', agent: 'claude', callsign: 'Éloïse-2' }).callsign).toBe('éloïse-2');

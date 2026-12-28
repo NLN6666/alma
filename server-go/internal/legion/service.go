@@ -90,7 +90,14 @@ type Host struct {
 	// LeadState is what the commander's conversation is doing now, as a
 	// thread state ("working", "idle", "needs_you", …); ok false when that is
 	// not known (a computer that is away). Nil: commanders are not watched.
-	LeadState  func(ctx context.Context, ref string) (state string, ok bool)
+	LeadState func(ctx context.Context, ref string) (state string, ok bool)
+	// StopTurn ends the turn a conversation is in, as its Stop button does;
+	// nothing for one at rest. HoldLead keeps a commander from being woken
+	// (lead.Hold) until LetLeadGo; known names the threads whose stop it
+	// needn't hear of. All three may be nil.
+	StopTurn   func(ctx context.Context, ref string) error
+	HoldLead   func(ref string)
+	LetLeadGo  func(ref string, known func(childRef string) bool)
 	Notify     func(ref, title, body string, data *jsonx.Object)
 	CostOf     func(ctx context.Context, ref string, since int64) (*float64, error)
 	LocalBase  func(ctx context.Context) (*jsonx.Object, error)
@@ -128,6 +135,8 @@ type store struct {
 	Units   []*Unit  `json:"units"`
 	Squads  []*Squad `json:"squads"`
 	Ops     []*Op    `json:"ops"`
+
+	LaunchBriefs map[string]string `json:"launchBriefs,omitempty"`
 	// Tells wait for their commanders; on disk, so a restart keeps them.
 	Tells []queuedTell `json:"tells,omitempty"`
 }
@@ -140,12 +149,17 @@ type queuedTell struct {
 	Ref  string `json:"ref"`
 	Text string `json:"text"`
 	At   int64  `json:"at"`
+	// User: the user's own words to the commander. They reach one the user
+	// stopped too; the rest waits until the operation goes on.
+	User bool `json:"user,omitempty"`
 }
 
 // Service is LegionService.
 type Service struct {
 	opts Options
 	host Host
+
+	launching map[string]bool
 
 	mu       sync.Mutex
 	st       store
@@ -165,6 +179,8 @@ type Service struct {
 	// saw, and whose objectives are running.
 	watched    map[string]*watching
 	debriefing map[string]bool
+
+	stopAgain time.Duration // stop.go; a test makes it short
 }
 
 // New loads the store; Start watches active operations.
@@ -181,7 +197,7 @@ func New(o Options) *Service {
 	if o.Git == nil {
 		o.Git = runGit
 	}
-	s := &Service{opts: o, host: o.Host, watched: map[string]*watching{}, debriefing: map[string]bool{}}
+	s := &Service{opts: o, host: o.Host, watched: map[string]*watching{}, debriefing: map[string]bool{}, stopAgain: stopAgain}
 	s.st = store{Version: 1, Units: []*Unit{}, Squads: []*Squad{}, Ops: []*Op{}}
 	s.load()
 	return s
@@ -249,6 +265,12 @@ func (s *Service) load() {
 		s.broken = true
 	}
 	st := store{Version: 1, Units: []*Unit{}, Squads: []*Squad{}, Ops: []*Op{}}
+	if m := raw["launchBriefs"]; m != nil {
+		if err := json.Unmarshal(m, &st.LaunchBriefs); err != nil {
+			fail("launchBriefs", err)
+			return
+		}
+	}
 	if m := raw["units"]; isArray(m) {
 		if err := json.Unmarshal(m, &st.Units); err != nil {
 			fail("units", err)
@@ -389,6 +411,8 @@ type OpView struct {
 	Op       *Op     `json:"op"`
 	Squad    opSquad `json:"squad"`
 	Progress Obj     `json:"progress"`
+	// Say is for the commander that ran the command (Pause).
+	Say string `json:"say,omitempty"`
 }
 
 func (s *Service) unitView(u *Unit) *UnitView {

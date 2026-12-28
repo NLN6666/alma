@@ -11,6 +11,7 @@ import type { StoredProviderModel } from './database-schema';
 import { applyGatewayModelHints, embeds, gatewayModelName, isMagpieItem, isMagpieProvider } from './gateway-model-hints';
 import type { ModelCapabilities } from './model-capabilities';
 import { networkFetch } from './network';
+import { modelFetch } from './model-destination';
 
 type GatewayProvider = { id?: string | null; baseURL?: string | null; apiKey?: string | null; availableModels?: unknown };
 type EmbeddingItem = { id: string; kind: 'embedding' } & Record<string, unknown>;
@@ -56,7 +57,7 @@ export async function fetchMagpieEmbedders(
     if (!listedByMagpie(provider, chatItems)) return [];
     let items: EmbeddingItem[] = [];
     try {
-        const response = await networkFetch(embeddingListUrl(listUrl), { headers });
+        const response = await modelFetch(networkFetch)(embeddingListUrl(listUrl), { headers });
         if (response.ok) items = embeddingItems(((await response.json()) as { data?: unknown } | null)?.data);
     } catch {
         // the chat models are here all the same

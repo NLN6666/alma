@@ -411,6 +411,7 @@
 {"method":"POST","path":"/api/legion/answer"},
 {"method":"POST","path":"/api/legion/ask"},
 {"method":"GET","path":"/api/legion/bases"},
+{"method":"GET","path":"/api/legion/brief"},
 {"method":"POST","path":"/api/legion/confirm"},
 {"method":"POST","path":"/api/legion/debrief"},
 {"method":"POST","path":"/api/legion/deploy"},

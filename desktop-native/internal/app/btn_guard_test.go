@@ -31,7 +31,7 @@ var btnGuardAllow = map[string]bool{
 	"ux34_side_chat.go:ux34CiteBar":    true,
 	// Selectable rows, cards, chips and tabs.
 	"bd_page.go:effortChips":                  true,
-	"bots_newroom.go:botsNewRoomList":         true,
+	"bots_newroom.go:roomMemberRow":           true,
 	"composer_model.go:cmpGroupRow":           true,
 	"d6_notice.go:d6RoutineChip":              true,
 	"hdc_subagents.go:hdcSubagentCard":        true,
@@ -51,6 +51,7 @@ var btnGuardAllow = map[string]bool{
 	"composer.go:cmpNoModelHint":                      true,
 	"hds_machines.go:hdsChip":                         true,
 	"hds_sidebar.go:hdsSettingsFooter":                true,
+	"hdc_swarm.go:hdcSwarmHead":                       true, // the panel's tabs
 	"lg_barracks.go:lgUnitRow":                        true,
 	"lg_battle.go:lgMemberCard":                       true,
 	"lg_battle.go:lgPerkDialog":                       true,
@@ -142,6 +143,7 @@ var btnGuardAllow = map[string]bool{
 	"settings_themeconfig_editor.go:tcSelect":         true,
 	"settings_themeconfig_editor.go:tcSimpleMode":     true,
 	"settings_ui_font.go:uiSFontCombo":                true,
+	"sidebar.go:sbArmedDelete":                        true, // sized to a 28px row
 	"sidebar_gtd.go:sbGtdHeader":                      true,
 	"sidebar_gtd.go:sbGtdSelectHeader":                true,
 	"sidebar_project.go:sbPinnedRow":                  true,

@@ -69,6 +69,15 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	if running := s.activeOp(x.ID); running != nil {
 		return nil, lerr(409, x.Name+" is already in operation "+running.ID+"; debrief or end it first")
 	}
+	// Scanning and opening a terminal both release the service lock.
+	if s.launching[x.ID] {
+		return nil, lerr(409, x.Name+" is already deploying")
+	}
+	if s.launching == nil {
+		s.launching = make(map[string]bool)
+	}
+	s.launching[x.ID] = true
+	defer delete(s.launching, x.ID)
 	members := s.members(x)
 	var cmd *Unit
 	hasScout := false
@@ -165,7 +174,7 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	}
 	est := estimate([]*Round{{Tasks: tasks}}, units, nil)
 	op := &Op{
-		ID: newID("op"), SquadID: x.ID, Task: cut(task, taskMax), State: "active", StartedAt: s.now(),
+		ID: newID("op"), SquadID: x.ID, Task: task, State: "active", StartedAt: s.now(),
 		Debriefs: []Debrief{}, Reworks: Obj{jsonx.NewObject()}, Phase: phase,
 		ScoutOnly: b.Val("scoutOnly") == true && hasScout,
 		Board:     board, Members: fighting, Rounds: []*Round{}, Conflicts: []*Conflict{}, Asks: []*Ask{}, Feed: []FeedItem{},
@@ -178,6 +187,7 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		byAlma = almaLed(lead)
 	}
 	brief := commanderBrief(op, x, members, byAlma)
+	op.Task = cut(task, taskMax) // Bound the stored task only after composing the full orders.
 	threadID := ""
 	self := b.Val("self") == true
 	switch {
@@ -215,6 +225,12 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			return nil, lerr(503, "herdr is not available on this computer")
 		}
 		hs := HerdrStart{Text: brief, Agent: cmd.Agent, Title: title, Cwd: x.Cwd, NewWorkspace: true, Effort: cmd.Effort}
+		// Codex can split a long ConPTY paste into several drafts and absorb
+		// Enter. Only the generated operation id travels through the terminal.
+		if cmd.Agent == "codex" {
+			hs.Text = `<legion-op id="` + op.ID + `">You command this squad. Run ` +
+				"`alma legion watch --brief --op " + op.ID + "` and follow its orders. If unavailable, stop; do not redeploy.</legion-op>"
+		}
 		if cmd.Model != "" {
 			hs.Args = []string{"--model", cmd.Model}
 		}
@@ -228,6 +244,12 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 				}
 			}
 		})
+		if err == nil && hs.Agent == "codex" {
+			if s.st.LaunchBriefs == nil {
+				s.st.LaunchBriefs = make(map[string]string)
+			}
+			s.st.LaunchBriefs[op.ID] = brief
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -384,6 +406,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			op.State = "ended"
 		}
 		op.EndedAt = &now
+		delete(s.st.LaunchBriefs, op.ID)
 		if ended {
 			op.Summary = cut(endWhy, 2000)
 		}
@@ -495,6 +518,9 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			s.host.Notify(op.Lead, title, body+cut(firstLine(op.Task), 100), data)
 		}
 		s.dropTells(op)
+		if op.stopped() {
+			s.letGo(op, true)
+		}
 	} else {
 		failed := 0
 		for _, r := range runs {
@@ -690,7 +716,9 @@ func (s *Service) Tick(ctx context.Context) {
 				dirty = true
 			}
 			prev := m.State
-			if stepMember(m, memberState(c.State), now) {
+			st, lifted := op.haltState(c.Ref, memberState(c.State))
+			dirty = dirty || lifted
+			if stepMember(m, st, now) {
 				dirty = true
 				s.onMemberState(op, m, prev, c.LastReply)
 			}
@@ -908,8 +936,14 @@ func (s *Service) dropTells(op *Op) {
 }
 
 // tell queues a message for the commander, sent when its conversation is free.
-func (s *Service) tell(op *Op, text string) {
+func (s *Service) tell(op *Op, text string) { s.tellAs(op, text, false) }
+
+// tellAs is tell; user: these are the user's own words (queuedTell.User).
+func (s *Service) tellAs(op *Op, text string, user bool) {
 	s.queueTell(op.ID, op.Lead, `<legion-op id="`+op.ID+`">`+"\n"+text+"\n</legion-op>")
+	if n := len(s.st.Tells); user && n > 0 {
+		s.st.Tells[n-1].User = true
+	}
 	s.goBg(func() { s.FlushTells(context.Background()) })
 	if s.timer == nil {
 		// A busy commander is retried on the next tick.
@@ -939,7 +973,7 @@ func (s *Service) startTellRetry() {
 				s.mu.Unlock()
 				return
 			}
-			if len(s.st.Tells) == 0 {
+			if !slices.ContainsFunc(s.st.Tells, s.deliverable) {
 				s.tellTick = nil
 				s.mu.Unlock()
 				return
@@ -964,14 +998,14 @@ func (s *Service) FlushTells(ctx context.Context) {
 	s.dropOldTells()
 	var refs []string
 	for _, q := range s.st.Tells {
-		if !slices.Contains(refs, q.Ref) {
+		if s.deliverable(q) && !slices.Contains(refs, q.Ref) {
 			refs = append(refs, q.Ref)
 		}
 	}
 	for _, ref := range refs {
 		var msgs []string
 		for _, q := range s.st.Tells {
-			if q.Ref == ref {
+			if q.Ref == ref && s.deliverable(q) {
 				msgs = append(msgs, q.Text)
 			}
 		}
@@ -1003,6 +1037,12 @@ func (s *Service) FlushTells(ctx context.Context) {
 		s.tellsDirty = true
 	}
 	s.keepTells()
+}
+
+// deliverable: a commander the user stopped hears only the user until the
+// operation goes on; s.mu held.
+func (s *Service) deliverable(q queuedTell) bool {
+	return q.User || !slices.ContainsFunc(s.st.Ops, func(o *Op) bool { return o.ID == q.Op && o.State == "active" && o.stopped() })
 }
 
 // dropOldTells forgets messages nobody took for a day, unless their
@@ -1209,6 +1249,8 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 		return nil, lerr(503, "use alma lead spawn on this computer")
 	case m.State == "withdrawn":
 		return nil, lerr(409, T+" was withdrawn by the user")
+	case op.stopped():
+		return nil, lerr(409, "the user stopped the operation; when they ask you to carry on, run `alma legion resume` first")
 	case op.Paused:
 		return nil, lerr(409, "the user paused the squad; wait for resume")
 	case op.Phase == "briefing" && m.Role != "sco":
@@ -1713,6 +1755,21 @@ func (s *Service) rework(op *Op, m *Member, why string) {
 
 // ── The user, from the battle panel ──────────────────────────────────
 
+// LaunchBrief keeps the full orders out of the panel's operation snapshots.
+func (s *Service) LaunchBrief(q *jsonx.Object) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	op, err := s.findOp(q.Val("op"), "")
+	if err != nil {
+		return nil, err
+	}
+	brief := s.st.LaunchBriefs[op.ID]
+	if op.State != "active" || brief == "" || op.Lead != str(q.Val("lead")) {
+		return nil, lerr(403, "no active launch orders for this commander")
+	}
+	return map[string]string{"brief": brief}, nil
+}
+
 // OpOf is an operation by id, by its commander, or by a member's conversation.
 func (s *Service) OpOf(q *jsonx.Object) (any, error) {
 	s.mu.Lock()
@@ -1813,6 +1870,9 @@ func (s *Service) Confirm(b *jsonx.Object) (any, error) {
 	}
 	if op.Phase == "battle" && !op.ScoutOnly {
 		return s.opView(op), nil
+	}
+	if op.stopped() { // the user's go is a go for a stopped one too
+		s.goOn(op, resumeText(op))
 	}
 	op.Phase = "battle"
 	op.ScoutOnly = false
@@ -1999,7 +2059,7 @@ func (s *Service) Order(ctx context.Context, b *jsonx.Object) (any, error) {
 	}
 	c := strings.ToLower(str(b.Val("callsign")))
 	if c == "" || c == s.commanderOf(op) {
-		s.tell(op, "From the user: "+text)
+		s.tellAs(op, "From the user: "+text, true)
 		s.feed(op, "order", s.commanderOf(op), text, nil, "")
 	} else {
 		m, err := s.member(op, c)
@@ -2174,7 +2234,10 @@ func (s *Service) Withdraw(ctx context.Context, b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.Ref != "" && slices.Contains(liveStates, m.State) && s.host.LeadSend != nil {
+	if m.Ref != "" && slices.Contains(liveStates, m.State) && s.host.StopTurn != nil {
+		ref := m.Ref
+		s.goBg(func() { s.endTurns(ctx, []string{ref}) })
+	} else if m.Ref != "" && slices.Contains(liveStates, m.State) && s.host.LeadSend != nil {
 		lead, ref := op.Lead, m.Ref
 		s.unlocked(func() {
 			_ = s.host.LeadSend(ctx, lead, ref, "Stop here: the user withdrew you from this operation. Leave your work as it is and do nothing more.")
@@ -2213,12 +2276,43 @@ func (s *Service) Pause(b *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	paused, say := b.Val("paused") != false, pausedByUser
-	if !paused {
+	wasStopped := op.stopped()
+	switch {
+	case paused && wasStopped:
+		return s.opView(op), nil // stopped is more than paused
+	case wasStopped:
+		say = resumeText(op)
+	case !paused:
 		say = pauseLifted
 	}
-	s.setPaused(op, paused, "", say)
+	// The commander that lets it go on itself, asked by the user in its
+	// conversation, reads it in the command's answer, not in a new turn.
+	own := ""
+	if !paused && op.Paused && str(b.Val("self")) == op.Lead {
+		own, say = say, ""
+	}
+	if wasStopped {
+		s.goOn(op, say)
+	} else {
+		s.setPaused(op, paused, "", say)
+	}
 	s.save()
-	return s.opView(op), nil
+	v := s.opView(op)
+	v.Say = own
+	return v, nil
+}
+
+// goOn lets a stopped operation go on; say is what its commander is told.
+// What was held back meanwhile goes out now.
+func (s *Service) goOn(op *Op, say string) {
+	s.setPaused(op, false, "", say)
+	s.letGo(op, false)
+	if len(s.st.Tells) > 0 {
+		s.goBg(func() { s.FlushTells(context.Background()) })
+		if s.timer == nil {
+			s.startTellRetry()
+		}
+	}
 }
 
 // setPaused holds the squad or lets it carry on; say is what the
@@ -2251,11 +2345,14 @@ func (s *Service) raiseBudget(op *Op, x *Squad) {
 	if a := openAsk(op, func(a *Ask) bool { return a.Kind == "budget" }); a != nil {
 		s.closeAsk(a, "raise")
 	}
-	say := "The user set the budget to $" + fmtNum(x.Orders.Budget) + ": carry on."
-	if op.Paused {
-		s.setPaused(op, false, "", say)
-	} else {
-		s.tell(op, say)
+	say := "The user set the budget to $" + fmtNum(x.Orders.Budget)
+	switch {
+	case op.stopped():
+		s.tell(op, say+".") // heard when it goes on
+	case op.Paused:
+		s.setPaused(op, false, "", say+": carry on.")
+	default:
+		s.tell(op, say+": carry on.")
 	}
 }
 

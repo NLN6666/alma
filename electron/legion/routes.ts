@@ -47,6 +47,7 @@ export function registerLegionRoutes(app: Application, legion: LegionService): v
     route('post', '/api/legion/lesson', req => legion.lesson(body(req)));
     // The battle: the user's, from the panel and the phone.
     route('get', '/api/legion/op', req => legion.op(query(req)));
+    route('get', '/api/legion/brief', req => legion.launchBrief(query(req)));
     route('get', '/api/legion/active', () => legion.active());
     route('get', '/api/legion/bases', () => legion.bases());
     route('post', '/api/legion/confirm', req => legion.confirm(body(req)));

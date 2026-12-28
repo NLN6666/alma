@@ -142,8 +142,9 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		"bots.sidebar.rooms",
 		"bots.room.roleLead",
 		"bots.room.roleReviewer",
-		"bots.room.addMember",
-		"bots.room.done",
+		"bots.room.members",
+		"bots.room.addToRoom",
+		"bots.room.removeMember",
 		"settings.bots.channels",
 		"settings.bots.channelsHint",
 		"settings.bots.unbind",
@@ -159,7 +160,6 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 		"bots.room.pausedReason",
 		"bots.room.hideGoal",
 		"bots.room.showGoal",
-		"bots.room.manageMembers",
 		"bots.goal.title",
 		"bots.goal.start",
 		"bots.goal.markDone",
@@ -215,6 +215,7 @@ func TestSettingsBotsI18nAllLocalesAndRender(t *testing.T) {
 	}
 	koreanKeepsEnglish := map[string]bool{"bots.room.roleLead": true, "bots.goal.title": true}
 
+	i18n.SetLanguage("en")
 	enVals := map[string]string{}
 	for _, k := range keys {
 		if !i18n.Has(k) {
