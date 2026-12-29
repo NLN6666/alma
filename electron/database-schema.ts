@@ -1167,6 +1167,8 @@ export interface MCPStdioConfigData extends MCPStartupTimeoutConfig {
 export type MCPRemoteTransport = 'sse' | 'streamable-http';
 
 export interface MCPRemoteConfigData extends MCPStartupTimeoutConfig {
+    /** Host-owned mcp.json binding. Never derived from a server's tool annotations. */
+    authority?: { accountId: string; workspaceId: string; projectIds: string[]; taskClaimReadback?: boolean };
     url: string;
     headers?: Record<string, string>;
     transport?: MCPRemoteTransport; // 'streamable-http' (default, with SSE fallback) or 'sse' (SSE only)

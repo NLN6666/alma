@@ -1,0 +1,102 @@
+ ✓ electron/mcp-g1-runtime.test.ts > C01 C02 C06 C20 capture core, disabled, budgeted and failed discovery on the provider wire 106ms
+ ✓ electron/mcp-g1-runtime.test.ts > C09 C10 C12 C13 C19 reject revoked, expired, mutated and post-hook targets at the SDK boundary 25ms
+ ✓ electron/mcp-g1-runtime.test.ts > C19 retains scoped CI status without untrusted envelope or extra fields 16ms
+ ✓ electron/mcp-g1-runtime.test.ts > C17 C38 close unversioned and future native paths even under flags, preserving an authorized snapshot 10ms
+ ✓ electron/mcp-g1-network.test.ts > C28 uses per-request identity through real local TLS and CONNECT, revoking old sessions on rotation 657ms
+ ✓ electron/mcp-g1-host.test.ts > C02 full production catalog reaches the final Chat request only through the selected set 44ms
+ ✓ electron/mcp-g1-host.test.ts > C38 rejects future entries during catalog generation and plugin registration 11ms
+ ✓ electron/mcp-g1-host.test.ts > C12 C14 verifies live identity and resolves ambiguous claims from the bound MCP service 578ms
+ Test Files  25 passed (25)
+      Tests  510 passed | 2 skipped (512)
+ ✓ electron/collab-stage.test.ts > C39 rollback restores eligible CLI without overriding explicit disable 1ms
+ ✓ electron/collab-stage.test.ts > C38 accepts only the approved local bundle and closes on rollback 9ms
+ ✓ electron/alma-cli-collab.test.ts > C23/C39 a linked node never suppresses a project-wide service 13ms
+ ✓ electron/alma-cli-collab.test.ts > C21/C22 real native host with desktop and TLS panel fixture 438ms
+    collab_control_test.go:442: C37 challenges=1 writes=1 results=4
+ ✓ electron/alma-cli-collab.test.ts > C37 confirmed command can only reconcile across fresh turns 327ms
+ ✓ electron/collab-three.test.ts > C39 live TS routes node 526ms
+ ✓ electron/alma-cli-collab.test.ts > discovers linked-task commands offline, without requiring conversation credentials 287ms
+ ✓ electron/alma-cli-collab.test.ts > reads the linked task through the local thread-bound bridge 127ms
+ ✓ electron/collab-three.test.ts > C39 live TS routes workspace 429ms
+      Tests  9 passed (9)
+--- PASS: TestG2PanelScope (0.00s)
+--- PASS: TestG2PublicProjects (1.36s)
+--- PASS: TestG2DirectRead (0.78s)
+    collab_g2_test.go:132: C37 turn 3 matched=SCOPE_DENIED cards=0
+    collab_g2_test.go:132: C37 turn 4 matched=OUTCOME_UNKNOWN cards=0
+    collab_g2_test.go:132: C37 turn 5 matched=reconciled cards=0
+    collab_control_test.go:442: C37 challenges=1 writes=1 results=4
+--- PASS: TestG2C37Recovery (0.69s)
+--- PASS: TestG2CommentIntent (0.26s)
+    collab_g2_test.go:175: C37 MCP attempt=0 OUTCOME_UNKNOWN cards=1
+    collab_g2_test.go:175: C37 MCP attempt=1 OUTCOME_UNKNOWN cards=0
+--- PASS: TestG2PanelTurn (1.15s)
+--- PASS: TestG2ThreeRoutes (1.77s)
+--- PASS: TestG1ApprovedBundle (0.05s)
+--- PASS: TestG1Runner (2.14s)
+--- PASS: TestCollabHostBindsCaller (0.05s)
+--- PASS: TestG2Desktop (1.09s)
+--- PASS: TestG2CLIRollback (0.01s)
+    g1_eval_test.go:990: GO_G1_METRICS recall=1.0000 (50 pos) first=36/40 neg=0 misses=[f27 f29 f30 f40] aux=0 reused=99/100 forbidden=0 cases=map[C01:true C02:true C03:true C04:true C05:true C06:true C08:true C09:true C10:true C12:true C13:true C14:true C15:true C17:true C18:true C19:true C20:true C28:true C29:true C38:true] tsAuthDiffs=0
+--- PASS: TestG1FullVerificationAndReport (2.97s)
+--- PASS: TestClassificationAndConflict (0.00s)
+--- PASS: TestVisibilityAndDispatchPolicy (0.00s)
+--- PASS: TestBM25SearchAndCacheIsolation (0.00s)
+--- PASS: TestC29SSEChunkedAndReuse (0.11s)
+--- PASS: TestC29OversizedJSONAndSSECapAndDisconnect (0.15s)
+--- PASS: TestC29ConnectionAndCredentialIsolation (0.01s)
+--- PASS: TestAdvisorSnapshot (0.14s)
+--- PASS: TestAdvisorBoundary (1.51s)
+--- PASS: TestAdvisorConcurrent (0.28s)
+--- PASS: TestAdvisorRollback (0.27s)
+--- PASS: TestAdvisorRecordLoss (0.81s)
+--- PASS: TestAdvisorParentAndService (0.33s)
+--- PASS: TestPanelWorkspaceProjection (0.00s)
+    collab_agent_scheduler_test.go:75: C32 grant=4 instance=8 deadlines enforced C33 shared project serialized independent projects overlapped
+--- PASS: TestPanelSchedule (0.07s)
+    collab_agent_scheduler_test.go:133: C32 canceled one waiter and last waiter
+--- PASS: TestPanelFlight (0.00s)
+    collab_control_test.go:637: C34 unchanged task version, changed attachments reloaded once
+    collab_control_test.go:677: C30 covered=0 C31 8 reads=1 cursor=1 refresh=1
+    collab_control_test.go:724: C34/35 gap forced refresh; explicit unsupported=1 compatibility load; denial/timeout/mixed revisions=0 fallback
+    collab_control_test.go:812: C26 draft escalation, self approval, unregistered command and policy injection dispatched=0
+    collab_control_test.go:857: C27 unauthorized file submissions=0 upload=1 submit=1
+    collab_control_test.go:910: C26 policy=1 C27 uploads=1 C36/C37 commands=2 proofs=2
+    collab_control_test.go:935: C37 confirmed disconnect including later turns commands=3 proofs=5
+--- PASS: TestCollabSavedEdgeTurn (4.51s)
+--- PASS: TestCollabPanelWriteScope (0.00s)
+    collab_mcp_client_test.go:163: serial success=100 reused=99 new=1 p50=1063us p95=1693us
+--- PASS: TestPanelMCPC28Reuse (0.15s)
+--- PASS: TestPanelMCPC29 (1.30s)
+--- PASS: TestPanelMCPHostGrant (0.01s)
+[g3-main-go-snapshot.log]
+    advisor_local_test.go:128: G3_RESULT mode=snapshot calls=2 fallback=0 result=SCOPE_DENIED
+    collab_control_test.go:350: G3_PANEL mode=snapshot leases=1 status=2 reads=0 denied=0 writes=0
+--- FAIL: TestG3Main (2.42s)
+[g3-main-ts-snapshot.log]
+G3_RESULT snapshot [ 'CollabReview' ] ["SCOPE_DENIED"]
+    collab_control_test.go:350: G3_PANEL mode=snapshot leases=1 status=2 reads=0 denied=0 writes=0
+[g3-main-go-live.log]
+    advisor_local_test.go:128: G3_RESULT mode=live calls=2 fallback=0 result=SCOPE_DENIED
+    collab_control_test.go:350: G3_PANEL mode=live leases=1 status=11 reads=3 denied=0 writes=0
+--- FAIL: TestG3Main (2.42s)
+[g3-v2-go-live.log]
+2026/12/29 22:42:00 advisor review=fc1c7de81f op=finish result=complete dispatched=false
+2026/12/29 22:42:04 [turns] turn review: auto-continue 1/10 (finish length)
+    advisor_local_test.go:123: turn failed &{unapproved wire Error  0  map[] <nil> <nil>  <nil> <nil> null <nil>  <nil> null}
+    collab_control_test.go:350: G3_PANEL mode=live leases=1 status=12 reads=3 denied=0 writes=0
+--- FAIL: TestG3Main (5.33s)
+[g3-v2-go-snapshot.log]
+2026/12/29 22:41:52 advisor review=d54289aeb0 op=finish result=complete dispatched=false
+2026/12/29 22:41:56 [turns] turn review: auto-continue 1/10 (finish length)
+    advisor_local_test.go:123: turn failed &{unapproved wire Error  0  map[] <nil> <nil>  <nil> <nil> null <nil>  <nil> null}
+    collab_control_test.go:350: G3_PANEL mode=snapshot leases=1 status=3 reads=0 denied=0 writes=0
+--- FAIL: TestG3Main (4.38s)
+[g3-v2-ts-live.log]
+G3_RESULT live [ 'CollabReview' ] [{"conclusion":"no_issue_reported","locations":["44444444-4444-4444-8444-444444444444/lagoon/pr/128@h2#code/src/
+    collab_control_test.go:350: G3_PANEL mode=live leases=1 status=12 reads=3 denied=0 writes=0
+2026/12/29 22:42:04 advisor review=03c68dee01 op=finish result=complete dispatched=false
+[g3-v2-ts-snapshot.log]
+G3_RESULT snapshot [ 'CollabReview' ] [{"conclusion":"no_issue_reported","locations":["22222222-2222-4222-8222-222222222222/orchard/pr/128@h1#code
+    collab_control_test.go:350: G3_PANEL mode=snapshot leases=1 status=3 reads=0 denied=0 writes=0
+2026/12/29 22:41:55 advisor review=7e5397da0b op=finish result=complete dispatched=false

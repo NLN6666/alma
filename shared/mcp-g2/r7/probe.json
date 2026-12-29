@@ -1,0 +1,1 @@
+{"engine":"llama.cpp","format":"gguf","quantization":{"name":"Q4_K_M","bits":4},"model":"alma-t29-ffa77f8183","contextLength":8192,"parallel":1,"trainedForToolUse":true,"status":200,"tool":"CollabRead","prompt":293,"completion":28}

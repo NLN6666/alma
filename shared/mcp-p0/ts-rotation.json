@@ -1,0 +1,17 @@
+{
+  "opens": 4,
+  "lists": 5,
+  "accounts": [
+    "U1",
+    "U1",
+    "U2",
+    "U2",
+    "U2"
+  ],
+  "tokenMismatch": 0,
+  "routeCounts": [
+    5,
+    6
+  ],
+  "beforeTlsRotation": 3
+}

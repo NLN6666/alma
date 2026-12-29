@@ -1,0 +1,19 @@
+{
+  "version": "p0-v1",
+  "fixture": "v1.json",
+  "sha256LF": "11ec5f7258579519db5347d80248640e61e964469bbcf9da9a04daa3e7ab7e1c",
+  "reference": "d0beb7ebe56e6fa53b5f9c2f37200697771225c7",
+  "base": "1c734dbaa3e74e9bd6a8450829df0025980bdc95",
+  "policy": "synthetic-u1-v1",
+  "provider": "scripted-chat-v1",
+  "tokenizer": "none-utf8-bytes",
+  "realModel": null,
+  "panelDeployment": null,
+  "catalogue": "v1.json tools in array order",
+  "counts": {"tune":20,"control":1,"frozen":{"explicit":20,"mixed":10,"synonym":10,"cross":10,"unmatched":5,"unauthorized":5}},
+  "search": {"type":"mcp","limit":5,"defaultActivation":3,"uniqueActivation":1,"maxRelaxations":1},
+  "timing": {"catalogueSizes":[10,100,500],"coldProcesses":30,"warmQueries":200,"e2eSessions":20,"successQuantiles":[0.5,0.95],"rank":"ceil(q*n)"},
+  "G1": {"recallMacroMin":0.90,"positiveN":50,"firstMin":34,"singleN":40,"negativeN":10,"falseActivationsMax":0,"auxiliaryPerSearchMax":0,"serialSuccesses":100,"reusedMin":95,"authorizationDifferencesMax":0,"forbiddenDispatchMax":0},
+  "G2": {"B2vsB1WarmReadP95ReductionMin":0.15,"B3vsB0P95RegressionMax":0.05,"completionDropMax":0,"sameReads":8,"loads":1,"coveredLoads":0,"shell":0,"cli":0,"collabHttp":0,"wrongWrites":0,"forbiddenDispatchMax":0},
+  "G3": {"regressionCases":40,"gatesRequired":["G1","G2"],"outOfScopeLeaksMax":0,"forbiddenDispatchMax":0,"authorizationDifferencesMax":0,"rollbackRequired":true}
+}

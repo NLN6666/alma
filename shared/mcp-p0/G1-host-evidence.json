@@ -1,0 +1,272 @@
+{
+  "status": "blocked",
+  "comparison": {
+    "base": "9bfc2244e",
+    "packages": [
+      "server",
+      "turns"
+    ],
+    "baselineFailed": 36,
+    "currentFailed": 34,
+    "onlyBaseline": [
+      "TestBuildTurnToolPolicyProductionAssembly",
+      "TestMCPDirectError"
+    ],
+    "onlyCurrent": []
+  },
+  "packages": {
+    "server": {
+      "passed": 423,
+      "failed": [
+        "TestG136HerdrGoNodeSource",
+        "TestG140HerdrToolModel",
+        "TestG140HerdrToolModelNodeSource",
+        "TestG141HerdrFollowNodeSource",
+        "TestG143HerdrReadsNodeSource",
+        "TestG145HerdrBoardNodeSource",
+        "TestG146TurnAttachmentsNodeSource",
+        "TestG147HerdrHooksNodeSource",
+        "TestG148HerdrAgentSetup",
+        "TestG148HerdrAgentSetupNodeSource",
+        "TestG149HerdrSkillsNodeSource",
+        "TestG151BoardsIdleNodeSource",
+        "TestG152ChatPollsNodeSource",
+        "TestG153BoardByPaneNodeSource",
+        "TestG154SwarmSnapshotNodeSource",
+        "TestG155LeadAllNodeSource",
+        "TestG156LeadLinksNodeSource",
+        "TestG160LegionNodeSource",
+        "TestG28EnhancedEnv",
+        "TestG29SettleTaskZombies",
+        "TestG342RouteWords",
+        "TestLiveVoiceAndDocumentSurviveNodeLessGoTurn",
+        "TestHealthAndSettingsDuringStartupSteps"
+      ],
+      "skipped": [
+        "TestHerdrBootNeed",
+        "TestWatchHerdrCoreStart",
+        "TestWatchHerdr",
+        "TestIdleThreadHooksRunWhenIdleAndSkipWhenAwake",
+        "TestIdleThreadHookDataFallbackWhenLocalHubOff",
+        "TestG57HerdrSocketIdle"
+      ]
+    },
+    "turns": {
+      "passed": 694,
+      "failed": [
+        "TestBashAnalysisPromptMatchesNode",
+        "TestBashGateCases",
+        "TestNodePreparedTurnBashCarriesTheBot",
+        "TestNativeBashWindowsFixture",
+        "TestNodeLessRunScript",
+        "TestSubagentRunScriptSkipsApproval",
+        "TestMainRunScriptStillAsks",
+        "TestHeldRunScriptStaysInGo",
+        "TestNativeWindowsFixture",
+        "TestSubagentNativeBash",
+        "TestNodeLessTaskRunScript"
+      ],
+      "skipped": [
+        "TestG1ColdSubprocHelper"
+      ]
+    },
+    "mcpclient": {
+      "passed": 18,
+      "failed": [],
+      "skipped": []
+    },
+    "toolpolicy": {
+      "passed": 3,
+      "failed": [],
+      "skipped": []
+    },
+    "turnprep": {
+      "passed": 111,
+      "failed": [],
+      "skipped": []
+    },
+    "turntools": {
+      "passed": 10,
+      "failed": [],
+      "skipped": []
+    },
+    "turnkeys": {
+      "passed": 10,
+      "failed": [],
+      "skipped": []
+    },
+    "toolapproval": {
+      "passed": 19,
+      "failed": [],
+      "skipped": []
+    }
+  },
+  "runner": {
+    "unversioned": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=0 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "stage-missing": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=0 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "stage-failed": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=0 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "stage-mismatch": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=0 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "stage-rollback": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=0 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "legacy": [
+      "dispatch=map[]",
+      "request 0 tools=[desk__claim_task]",
+      "request 1 tools=[desk__claim_task]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "wire": [
+      "dispatch=map[Read:1 ToolSearch:1 Write:1 desk__claim_task:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 3 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 4 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=2 writes=1 whoami=3 get_task=1 fallback=0",
+      "dispatch=map[Read:1]",
+      "request 0 tools=[Read]",
+      "request 1 tools=[Read]",
+      "cards=0 writes=1 whoami=3 get_task=1 fallback=0",
+      "dispatch=map[]",
+      "request 0 tools=[]",
+      "cards=0 writes=1 whoami=3 get_task=1 fallback=0"
+    ],
+    "write-deny": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "write-expire": [
+      "dispatch=map[]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "deny": [
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "expire": [
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "account": [
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "project": [
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "remote": [
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=1 writes=0 whoami=1 get_task=0 fallback=0"
+    ],
+    "revoke": [
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[]",
+      "cards=1 writes=0 whoami=0 get_task=0 fallback=0"
+    ],
+    "readback": [
+      "dispatch=map[ToolSearch:1 desk__claim_task:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=1 writes=1 whoami=3 get_task=2 fallback=0",
+      "dispatch=map[]",
+      "request 0 tools=[desk__claim_task]",
+      "request 1 tools=[desk__claim_task]",
+      "cards=0 writes=1 whoami=4 get_task=3 fallback=0",
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=0 writes=1 whoami=6 get_task=4 fallback=0",
+      "dispatch=map[ToolSearch:1]",
+      "request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion]",
+      "request 1 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "request 2 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion desk__claim_task]",
+      "cards=1 writes=1 whoami=7 get_task=5 fallback=0"
+    ]
+  },
+  "desktop": [
+    "--- PASS: TestCollabVisibleAttachments (0.00s)",
+    "--- PASS: TestCollabSavedEdgeTurn (0.25s)",
+    "--- PASS: TestCollabPanelWriteScope (0.00s)",
+    "--- PASS: TestCollabDesignOfflineBeforeStage (0.00s)",
+    "--- PASS: TestCollabDesignCanvas (0.13s)",
+    "--- PASS: TestCollabDesignAttachmentIdentity (0.00s)",
+    "--- PASS: TestCollabDesignWriteGuards (0.02s)",
+    "collab_mcp_client_test.go:163: serial success=100 reused=99 new=1 p50=514us p95=576us",
+    "--- PASS: TestPanelMCPC28Reuse (0.07s)",
+    "collab_mcp_client_test.go:269: requests=6 proxy tunnels=1/6 including rejected handshake, all closed",
+    "--- PASS: TestPanelMCPC28Rotation (0.03s)",
+    "--- PASS: TestPanelMCPC29 (0.84s)",
+    "--- PASS: TestPanelMCPC29/stream (0.06s)",
+    "--- PASS: TestPanelMCPC29/limit (0.06s)",
+    "--- PASS: TestPanelMCPC29/over (0.05s)",
+    "--- PASS: TestPanelMCPC29/large-stream (0.05s)",
+    "--- PASS: TestPanelMCPC29/truncated-stream (0.00s)",
+    "--- PASS: TestPanelMCPC29/truncated (0.00s)",
+    "--- PASS: TestPanelMCPC29/short-sse (0.00s)",
+    "--- PASS: TestPanelMCPC29/bad-id (0.00s)",
+    "--- PASS: TestPanelMCPC29/bad-json (0.00s)",
+    "--- PASS: TestPanelMCPC29/refused (0.00s)",
+    "--- PASS: TestPanelMCPC29/redirect (0.00s)",
+    "--- PASS: TestPanelMCPC29/submit_task (0.00s)",
+    "--- PASS: TestPanelMCPC29/silent (0.30s)",
+    "--- PASS: TestPanelMCPC29/open-stream (0.30s)",
+    "--- PASS: TestPanelMCPC29/cancel (0.00s)",
+    "collab_mcp_client_test.go:458: host requests=2 denied=6",
+    "--- PASS: TestPanelMCPHostGrant (0.01s)",
+    "--- PASS: TestCollabWorkReferenceSelection (0.00s)",
+    "--- PASS: TestCollabWorkDirtyGuard (0.65s)",
+    "--- PASS: TestCollabWorkPreflightDoesNotLockRetry (0.00s)",
+    "--- PASS: TestX3CustomCA (0.00s)",
+    "collab_mcp_client_test.go:269: requests=6 proxy tunnels=1/6 including rejected handshake, all closed",
+    "--- PASS: TestPanelMCPC28Rotation (0.06s)",
+    "collab_mcp_client_test.go:269: requests=6 proxy tunnels=1/6 including rejected handshake, all closed",
+    "--- PASS: TestPanelMCPC28Rotation (0.03s)"
+  ]
+}

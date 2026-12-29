@@ -55,6 +55,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets, model messages and provider options are `any`-typed upstream */
 import crypto from 'node:crypto';
+import {unversionedTools} from './mcp-turn';
 import { compareGoFinishState, compareGoStepState, goFinishStateFromWire } from './go-prepare';
 import { hashSystemPrompt } from './thinkingBinding';
 import { NotifyingMap } from './go-turn-entry';
@@ -501,6 +502,7 @@ export interface GoTurnBridgeOptions {
  * turn's keys, from which Node builds the tool set and the turn context.
  */
 export interface GoToolShellRequest {
+    noTools?: boolean;
     threadId: string;
     model: string;
     /** The turn's tool keys as the request had them (absent / Auto / picked by hand). */
@@ -519,13 +521,22 @@ export interface GoToolShellRequest {
     tools?: string[];
 }
 
+export function shellAllows(req: GoToolShellRequest, name: string): boolean {
+    const requested = req.tools ?? req.activeTools ?? req.effectiveToolKeys;
+    return !req.noTools && requested.includes(name) && (!req.activeTools || req.activeTools.includes(name)) &&
+        (!req.toolKeys || (req.toolKeys.length === 1 && req.toolKeys[0] === '__auto__') || req.toolKeys.includes(name));
+}
+
 export function goToolShellRequestFromWire(v: unknown): GoToolShellRequest | null {
     if (!isRecord(v) || typeof v.threadId !== 'string' || typeof v.model !== 'string' || typeof v.messageStorageId !== 'string') return null;
     const strings = (x: unknown): string[] | undefined => (Array.isArray(x) && x.every(e => typeof e === 'string') ? (x as string[]) : undefined);
     const toolKeys = strings(v.toolKeys);
     const activeTools = strings(v.activeTools);
     const tools = strings(v.tools);
+    if ((v.toolKeys != null && !toolKeys) || (v.activeTools != null && !activeTools) || (v.tools != null && !tools) ||
+        (v.noTools != null && typeof v.noTools !== 'boolean')) return null;
     return {
+        ...(v.noTools === true ? { noTools: true } : {}),
         threadId: v.threadId,
         model: v.model,
         ...(toolKeys ? { toolKeys } : {}),
@@ -1705,12 +1716,23 @@ export class GoTurnBridge {
             if (this.shells.get(call.turnId) === shellP) this.shells.delete(call.turnId);
             return { status: 404, body: { error: 'unknown turn' } };
         }
+        if (call.shell != null) {
+            const req = goToolShellRequestFromWire(call.shell);
+            if (!req || req.threadId !== shell.turn.threadId || req.messageStorageId !== shell.attempt.messageStorageId ||
+                req.noTools || (typeof call.toolName === 'string' && !shellAllows(req, call.toolName))) {
+                return { status: 403, body: { errorKind: 'no-such-tool', error: 'SCOPE_DENIED' } };
+            }
+        }
         return shell;
     }
 
     private async buildShell(id: string, req: GoToolShellRequest): Promise<ToolShell | null> {
         const built = await this.host.toolShell!(req);
         if (!built) return null;
+        // The unversioned shell carries names, not the host's MCP capability.
+        // It may narrow the visible list, never rebuild a live grant by name.
+        const available = unversionedTools(built.prepared.selectedTools ?? {});
+        built.prepared.selectedTools = Object.fromEntries(Object.entries(available).filter(([name]) => shellAllows(req, name)));
         const shell: ToolShell = {
             id,
             ...built,
@@ -1727,7 +1749,7 @@ export class GoTurnBridge {
         const names = Object.keys(built.prepared.selectedTools ?? {});
         if (req.tools) {
             if (names.join('\n') === req.tools.join('\n')) console.log(`[GoPrepare] thread ${req.threadId}: tool shell agrees with Go`);
-            else console.warn(`[GoPrepare] mismatch tool shell, thread ${req.threadId}: go ${JSON.stringify(req.tools)}, node ${JSON.stringify(names)}`);
+            else console.warn(`[GoPrepare] tool shell narrowed, thread ${req.threadId}`);
         }
         console.log(`[GoTurn] turn ${id} (thread ${req.threadId}): tool shell built (${names.length} tools)`);
         return shell;

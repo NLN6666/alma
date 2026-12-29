@@ -37,7 +37,7 @@ const TABLE = path.join(__dirname, '..', 'server-go', 'internal', 'turntools', '
 
 /** The version of a package the lock file gives the app, without its peers. */
 function locked(name: string): string | undefined {
-    const lock = fs.readFileSync(path.join(__dirname, '..', 'pnpm-lock.yaml'), 'utf8');
+    const lock = fs.readFileSync(path.join(__dirname, '..', 'pnpm-lock.yaml'), 'utf8').replace(/\r\n/g, '\n');
     return new RegExp(`^ {6}${name}:\\n {8}specifier: .*\\n {8}version: ([^\\s(]+)`, 'm').exec(lock)?.[1];
 }
 
@@ -112,7 +112,8 @@ describe('built-in tool token table', () => {
             expect(`${name} ${JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'node_modules', name, 'package.json'), 'utf8')).version}`).toBe(`${name} ${locked(name)}`);
         const got = JSON.stringify({ tools: await liveTable(), runScript: await runScriptFrame({}), runScriptWire: await runScriptWire() }, null, 2) + '\n';
         if (process.env.TOOL_TOKENS_GOLDEN_UPDATE === '1') fs.writeFileSync(TABLE, got);
-        expect(got).toBe(fs.readFileSync(TABLE, 'utf8'));
+        const expected = JSON.parse(fs.readFileSync(TABLE, 'utf8'));
+        expect(got).toBe(JSON.stringify(expected, null, 2) + '\n');
     });
 
     it('records against the definitions builtin_tools.json holds', () => {

@@ -54,7 +54,7 @@ func annotations(v any) (any, bool) {
 }
 
 // toolEntry is one tools/list entry as MCPClientManager keeps it:
-// {name, description, _meta, inputSchema}; hasOutput reports an
+// {name, description, _meta, annotations, inputSchema}; hasOutput reports an
 // outputSchema (the SDK then requires structuredContent from tools/call).
 func toolEntry(v any) (entry *jsonx.Object, hasOutput bool, err error) {
 	t, ok := jsonx.AsObject(v)
@@ -94,6 +94,12 @@ func toolEntry(v any) (entry *jsonx.Object, hasOutput bool, err error) {
 			return nil, false, errInvalidResult
 		}
 		out.Set("_meta", m)
+	}
+	if a, ok := t.Get("annotations"); ok {
+		if _, isObj := jsonx.AsObject(a); !isObj {
+			return nil, false, errInvalidResult
+		}
+		out.Set("annotations", a)
 	}
 	out.Set("inputSchema", loose(in, "type", "properties", "required"))
 	_, hasOutput = jsonx.AsObject(t.Val("outputSchema"))

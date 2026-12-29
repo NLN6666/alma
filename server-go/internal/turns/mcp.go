@@ -31,6 +31,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
@@ -84,6 +85,9 @@ func (t *turn) execMCP(def nodebridge.TurnTool, input any, opts ai.ToolExecution
 		ctx = t.ctx
 	}
 	name := def.Name
+	if ctx.Err() != nil {
+		return nil, true, errors.New("Generation stopped")
+	}
 	isTool := m.Resource == ""
 	finish := func(v any) (any, bool, error) {
 		if isTool {
@@ -96,26 +100,132 @@ func (t *turn) execMCP(def nodebridge.TurnTool, input any, opts ai.ToolExecution
 		t.visit(name, rearviewFail)
 		return finish(reason)
 	}
+	sess := t.activePolicy()
+	var bound *boundCall
+	var guarded bool
+	if isTool {
+		input = healMCPInput(host, m.Server, m.Tool, input)
+	}
+	args := inputToArgsMap(input)
+	if sess != nil && isTool {
+		rec, ok := sess.Resolve(name)
+		if !ok || rec.ServerID != m.Server || rec.NativeName != m.Tool || sess.Revalidate() != toolpolicy.ReasonOK {
+			return finish(policyDenied(toolpolicy.ReasonScopeDenied))
+		}
+		bound, ok = bindCall(host, sess, m.Server, m.Tool, name, args)
+		if !ok {
+			return finish(policyDenied(toolpolicy.ReasonScopeDenied))
+		}
+		if bound != nil && bound.merge && !sess.IsWriteUncertain(name, args) {
+			if sess.CheckDispatch(name, args, "merge.preflight").Decision != toolpolicy.DecisionAsk || !bound.ready(ctx, args) {
+				return finish(policyDenied(toolpolicy.ReasonStaleContext))
+			}
+		}
+		if sess.IsWriteUncertain(name, args) {
+			if sess.CheckDispatch(name, args, "reconcile").Decision != toolpolicy.DecisionDeny {
+				if receipt := bound.reconcile(ctx, name, args); receipt != nil {
+					return finish(receipt)
+				}
+			}
+			return finish(policyDenied(toolpolicy.ReasonOutcomeUnknown))
+		}
+		guarded = toolpolicy.ClassifyWriteOutcome(rec, true, true) == toolpolicy.ReasonOutcomeUnknown
+	}
+	if block, blocked := t.checkToolDispatch(name, input, "execMCP"); blocked {
+		t.visit(name, rearviewFail)
+		return finish(block)
+	}
 
+	if sess != nil && isTool && sess.Principal().Role == toolpolicy.RoleReadOnlyReviewer && (bound == nil || !bound.checks) {
+		return finish(policyDenied(toolpolicy.ReasonScopeDenied))
+	}
 	md := t.p.MCPDirect
 	timeoutMs := resolveToolTimeoutMs(name, input, md)
 	callCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
+	start := time.Now()
 	var raw any
 	var callErr error
 	if isTool {
-		raw, callErr = t.callMCPTool(callCtx, host, m.Server, m.Tool, input)
+		if bound != nil && !bound.ready(callCtx, args) || callCtx.Err() != nil || sess != nil && sess.Revalidate() != toolpolicy.ReasonOK {
+			return finish(policyDenied(toolpolicy.ReasonStaleContext))
+		}
+		if guarded && !sess.ReserveWrite(name, args) {
+			return finish(policyDenied(toolpolicy.ReasonOutcomeUnknown))
+		}
+		raw, callErr = t.sendMCPTool(callCtx, host, m.Server, m.Tool, input)
+		if sess != nil {
+			stale := ctx.Err() != nil || sess.Revalidate() != toolpolicy.ReasonOK || bound != nil && !bound.current()
+			if !stale && bound != nil && callErr == nil && !bound.verify(callCtx) {
+				stale = true
+			}
+			obj, _ := raw.(*jsjson.Object)
+			var failed any
+			if obj != nil {
+				failed, _ = obj.Get("isError")
+			}
+			if bound != nil && bound.checks {
+				projection := bound.projectChecks(obj)
+				if stale || callErr != nil || failed == true || projection == nil {
+					t.visit(name, rearviewFail)
+					t.recordToolDispatched(name, string(toolpolicy.ReasonScopeDenied), time.Since(start).Milliseconds())
+					return finish(policyDenied(toolpolicy.ReasonScopeDenied))
+				}
+				raw = projection
+			}
+			if bound != nil && bound.merge && obj != nil {
+				data, _ := obj.Get("structuredContent")
+				row := inputToArgsMap(data)
+				if !bound.samePR(row) || row["merged"] != true {
+					failed = true
+				} else {
+					raw = jsjson.Obj("projectId", bound.project, "repository", bound.grant.PullRequest.Repository, "pr", float64(bound.grant.PullRequest.Number), "merged", true)
+				}
+			}
+			if guarded && (callErr != nil || stale || obj == nil || failed == true || bound != nil && bound.claim && !bound.claimReceipt(obj)) {
+				t.visit(name, rearviewFail)
+				t.recordToolDispatched(name, string(toolpolicy.ReasonOutcomeUnknown), time.Since(start).Milliseconds())
+				if !stale {
+					if receipt := bound.reconcile(ctx, name, args); receipt != nil {
+						return finish(receipt)
+					}
+				}
+				if ctx.Err() != nil {
+					return nil, true, errors.New("Generation stopped")
+				}
+				return finish(jsjson.Obj("__mcp_error", true, "reason", string(toolpolicy.ReasonOutcomeUnknown), "message", string(toolpolicy.ReasonOutcomeUnknown)))
+			}
+			if stale {
+				return finish(policyDenied(toolpolicy.ReasonStaleContext))
+			}
+			if guarded {
+				sess.ClearWriteUncertain(name, args)
+			}
+		}
 	} else {
 		raw, callErr = t.callMCPResource(callCtx, host, m.Resource, input)
 	}
 	if callErr != nil && ctx.Err() != nil {
-		// The turn was stopped (Node raced on and dropped the result).
+		t.visit(name, rearviewFail)
 		return nil, true, errors.New("Generation stopped")
 	}
 	if callErr != nil && callCtx.Err() == context.DeadlineExceeded {
 		t.visit(name, rearviewFail)
 		return finish("Error: tool '" + name + "' timed out after " + formatToolDuration(timeoutMs) + " and was terminated. The tool may have hung or the operation is taking too long. Consider a narrower request, a shorter input, or splitting the work — then try again.")
 	}
+	if callErr != nil {
+		// The legacy wrapper received a structured JSON-RPC error result.
+		// Guarded writes already returned OUTCOME_UNKNOWN above.
+		var rpcError *mcpclient.McpError
+		if sess == nil && errors.As(callErr, &rpcError) {
+			t.visit(name, rearviewOK)
+		} else {
+			t.visit(name, rearviewFail)
+		}
+		t.recordToolDispatched(name, "ERROR", time.Since(start).Milliseconds())
+		return finish(raw)
+	}
+	t.recordToolDispatched(name, "OK", time.Since(start).Milliseconds())
 	t.visit(name, rearviewOK)
 
 	mode := m.SafetyMode
@@ -185,18 +295,20 @@ func fromJSONX(v any) any {
 	return out
 }
 
-// callMCPTool is the MCP execute: callTool with the arguments healed against
-// the server's current inputSchema (normalizeMCPToolArgs); it never throws.
-func (t *turn) callMCPTool(ctx context.Context, host MCPHost, server, tool string, input any) (any, error) {
-	args := input
-	hasArgs := input != nil && !jsjson.IsUndefined(input)
+// Normalize once before approval and use that exact input on the wire.
+func healMCPInput(host MCPHost, server, tool string, input any) any {
 	if o, ok := input.(*jsjson.Object); ok && o != nil {
 		if schema := mcpToolSchema(host.View(), server, tool); schema != nil {
 			if healed, changed, _, err := healToolInput(schema, jsjson.MarshalString(o), ""); err == nil && changed && healed != nil {
-				args = healed
+				return healed
 			}
 		}
 	}
+	return input
+}
+
+func (t *turn) sendMCPTool(ctx context.Context, host MCPHost, server, tool string, args any) (any, error) {
+	hasArgs := args != nil && !jsjson.IsUndefined(args)
 	var callArgs any
 	if hasArgs {
 		parsed, err := jsonx.Parse(jsjson.MustMarshal(args))
@@ -480,6 +592,14 @@ func mcpModelOutput(output any) provider.ToolResultOutput {
 		return provider.ToolResultOutput{Type: "text", Value: jsjson.MarshalString(output)}
 	}
 	o, isObj := output.(*jsjson.Object)
+	if isObj && o != nil && o.Has("__policy_denied") {
+		msg, _ := o.Get("reason")
+		s := "SCOPE_DENIED"
+		if jsTruthy(msg) {
+			s = jsToString(msg)
+		}
+		return provider.ToolResultOutput{Type: "error-text", Value: s}
+	}
 	if isObj && o != nil && o.Has("__mcp_error") {
 		msg, _ := o.Get("message")
 		s := "MCP tool error"

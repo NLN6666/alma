@@ -36,6 +36,7 @@ func (a *App) x3NetChanged(network json.RawMessage) {
 	x3CA.setting = strings.TrimSpace(s)
 	x3CA.path, x3CA.pool = "", nil // reloaded at the next use, as the cache resets
 	x3CA.Unlock()
+	panelClients.reset()
 	a.x3WebProxyChanged()
 }
 

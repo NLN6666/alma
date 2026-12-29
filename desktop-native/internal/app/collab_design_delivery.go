@@ -88,7 +88,7 @@ func designAgent(panel string, i linkIdentity) (designCall, error) {
 	if nc := collabNativeClient(panel, i.User); nc != nil {
 		return nativeDesignCall(nc, i), nil
 	}
-	ag, e := panelAgentFor(os.Getenv("ALMA_DESIGN_MCP_FILE"), panel, i)
+	ag, e := panelAgentFromEnv("ALMA_DESIGN_MCP_FILE", panel, i)
 	if e != nil {
 		return nil, errDesignAuth
 	}

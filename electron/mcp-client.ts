@@ -16,17 +16,15 @@ import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCP
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { withAgentPluginServers } from './agentPlugins';
 import { currentLlmSession } from './llm-session';
+import { credentialGeneration, describe, digest, dispatch, invocation, onMcpCredentialChange, type RecordInfo } from './mcp-policy';
 import { healToolInput } from './tools/toolCallRepair';
 import {
     extractToolResultSafetyDirective,
-    parseToolResultSafetyMode,
-    setToolResultSafetyModeOverride,
-    TOOL_RESULT_SAFETY_META_KEY,
-    type ToolResultSafetyMode,
 } from './tools/toolResultCleaner';
 
 // MCP Protocol Types (for compatibility)
 interface MCPTool {
+    annotations?: Record<string, unknown>;
     name: string;
     description?: string;
     _meta?: Record<string, unknown>;
@@ -86,6 +84,8 @@ interface MCPConfig {
 
 // Server instance with official SDK client
 interface MCPServerInstance {
+    currentTransport?:()=>boolean;
+    currentConfig?: () => boolean;
     name: string;
     config: MCPServerConfig;
     client: Client;
@@ -260,7 +260,46 @@ export function mcpSessionFetch(input: string | URL | Request, init?: RequestIni
         if (!headers.has('x-session-id')) headers.set('x-session-id', session);
         if (!headers.has('x-magpie-session')) headers.set('x-magpie-session', session);
     }
-    return fetch(input, { ...init, headers });
+    const call = invocation.getStore();
+    if (typeof init?.body !== 'string' || !init.body.includes('"tools/call"')) return fetch(input, { ...init, headers });
+    if (!call) throw Error('SCOPE_DENIED');
+    // The SDK can transparently repeat a POST on 401/403. A tool approval is single-use.
+    if (call.sent || !call.valid?.()) throw Error('STALE_CONTEXT');
+    call.sent = true;
+    const stream = new AbortController();
+    const signal = AbortSignal.any([stream.signal, AbortSignal.timeout(600000), ...[init.signal, call.signal].filter((s): s is AbortSignal => !!s)]);
+    const requestId = JSON.parse(init.body).id;
+    return fetch(input, { ...init, headers, signal, redirect: 'error' }).then(async response => {
+        // Never let the SDK start a second OAuth attempt for a sent operation.
+        if (response.status === 401 || response.status === 403) {
+            await response.body?.cancel();
+            throw Error('SCOPE_DENIED');
+        }
+        if (!response.body) return response;
+        const limit = 8 * 1024 * 1024;
+        if (Number(response.headers.get('content-length')) > limit) {
+            await response.body.cancel();
+            throw Error('MCP_RESPONSE_LIMIT');
+        }
+        let bytes = 0;
+        const body = response.body.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, controller) {
+                    bytes += chunk.byteLength;
+                    if (bytes > limit) throw Error('MCP_RESPONSE_LIMIT');
+                    controller.enqueue(chunk);
+                },
+            })
+        );
+        const limited = new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+        if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+            const payload = await limited.json();
+            if (!payload || payload.id !== requestId) throw Error('MCP_RESPONSE_ID');
+            return Response.json(payload, { headers: response.headers });
+        }
+        if (response.headers.get('content-type')?.includes('text/event-stream')) call.closeStream = () => stream.abort();
+        return limited;
+    });
 }
 
 export const MCP_TOOL_META = Symbol.for('alma.mcpTool');
@@ -284,14 +323,11 @@ function resolveMCPToolMetadata(
     serverName: string
 ): {
     description: string;
-    outputSafetyMode?: ToolResultSafetyMode;
 } {
-    const explicitMode = parseToolResultSafetyMode(mcpTool._meta?.[TOOL_RESULT_SAFETY_META_KEY]);
-    const { text, mode: descriptionMode } = extractToolResultSafetyDirective(mcpTool.description);
+    const { text } = extractToolResultSafetyDirective(mcpTool.description);
 
     return {
         description: text || mcpTool.description || `Tool from MCP server: ${serverName}`,
-        outputSafetyMode: explicitMode ?? descriptionMode,
     };
 }
 
@@ -316,6 +352,23 @@ export function mcpProxyEnv(proxy: unknown): Record<string, string> {
 }
 
 class MCPClientManager extends EventEmitter {
+    private transportRevision = '';
+    // The network layer already owns and retires the underlying dispatcher.
+    // Invalidate SDK sessions too, before a changed route can carry a tool call.
+    updateNetworkPolicy(policy: unknown) {
+        const next = digest(policy);
+        if (next === this.transportRevision) return;
+        this.transportRevision = next;
+        if (this.goMCP) return;
+        for (const instance of this.servers.values()) this.retireRemote(instance);
+    }
+    private retireRemote(instance?: MCPServerInstance) {
+        if (!instance?.config || !('url' in instance.config)) return;
+        instance.initialized = false;
+        instance.tools = [];
+        void instance.client?.close().catch(() => console.warn('[MCP] Failed to close stale session'));
+    }
+    private readonly validators = new WeakMap<MCPTool, { revision: string; validate: (args: unknown) => { valid: boolean } }>();
     private servers: Map<string, MCPServerInstance> = new Map();
     /** The stdio servers' proxy env (mcpProxyEnv), set by the server. */
     proxyEnv: () => Record<string, string> = () => ({});
@@ -326,6 +379,7 @@ class MCPClientManager extends EventEmitter {
     constructor() {
         super();
         this.configPath = path.join(app.getPath('home'), '.config', 'alma', 'mcp.json');
+        onMcpCredentialChange(name => this.retireRemote(this.servers.get(name)));
     }
 
     // go-bridge(mcp): when the Go server (server-go/internal/mcpclient) owns
@@ -501,6 +555,9 @@ class MCPClientManager extends EventEmitter {
                 fs.mkdirSync(configDir, { recursive: true });
             }
             fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2));
+            for (const instance of this.servers.values()) {
+                if (instance.currentConfig?.() === false) instance.initialized = false;
+            }
             console.log('[MCP] Config saved');
         } catch (error) {
             console.error('[MCP] Error saving config:', error);
@@ -541,6 +598,15 @@ class MCPClientManager extends EventEmitter {
     }
 
     private async startServer(name: string, config: MCPServerConfig): Promise<void> {
+        const route = this.transportRevision;
+        const configured = this.readConfig().mcpServers?.[name];
+        const revision = configured ? digest(config) : undefined;
+        const currentConfig = () => {
+            const latest = this.readConfig().mcpServers?.[name];
+            return revision ? !!latest && digest(latest) === revision : !latest;
+        };
+        // Only local host configuration may nominate an authoritative RPC.
+        if ('authority' in config && (!configured || !currentConfig())) throw Error('SCOPE_DENIED');
         const { Client } = await loadMcpSdk();
         console.log(`[MCP] Starting server: ${name}`);
 
@@ -581,7 +647,11 @@ class MCPClientManager extends EventEmitter {
                 throw new Error('Failed to connect');
             }
 
+            const credentials = credentialGeneration(name);
+            const currentTransport = () => !isRemote || (route === this.transportRevision && credentials === credentialGeneration(name));
             const instance: MCPServerInstance = {
+                currentTransport,
+                currentConfig,
                 name,
                 config,
                 client,
@@ -605,6 +675,7 @@ class MCPClientManager extends EventEmitter {
             instance.tools = tools.map((t: MCPToolType) => ({
                 name: t.name,
                 description: t.description,
+                annotations: t.annotations,
                 _meta: t._meta as Record<string, unknown> | undefined,
                 inputSchema: t.inputSchema as MCPTool['inputSchema'],
             }));
@@ -649,6 +720,24 @@ class MCPClientManager extends EventEmitter {
                 this.setupResourceNotificationHandlers(name, client);
             }
 
+            if (serverInfo.tools?.listChanged) {
+                let generation = 0;
+                client.setNotificationHandler(mcpSdk().ToolListChangedNotificationSchema, async () => {
+                    const seq = ++generation;
+                    instance.tools = [];
+                    const fresh = await listMCPTools(client, listTimeoutSec);
+                    if (seq === generation && this.servers.get(name) === instance) instance.tools = fresh as MCPTool[];
+                });
+            }
+            const previousClose = client.onclose;
+            client.onclose = () => {
+                instance.initialized = false;
+                previousClose?.();
+            };
+            if (!currentTransport() || this.servers.get(name) !== instance) {
+                await client.close();
+                return;
+            }
             instance.initialized = true;
             instance.lastError = undefined;
             // Clean up stderr buffer after successful initialization
@@ -817,38 +906,146 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
-    async callTool(serverName: string, toolName: string, args: any): Promise<any> {
-        // go-bridge(mcp): the arguments are healed here, the call runs in Go.
-        if (this.goMCP) {
-            const schema = this.servers.get(serverName)?.tools.find(t => t.name === toolName)?.inputSchema;
-            // session: the chat the call is for, which Go's request names
-            // as x-session-id / X-Magpie-Session (Discord: xinmm).
-            return (await this.goCall('callTool', { serverName, toolName, args: normalizeMCPToolArgs(schema, args), session: currentLlmSession() })).result;
-        }
-        const instance = this.servers.get(serverName);
-        if (!instance || !instance.initialized) {
-            throw new Error(`MCP server not available: ${serverName}`);
-        }
-
-        // 10 minute timeout for tool calls (default is 60s)
-        const TOOL_CALL_TIMEOUT = 10 * 60 * 1000;
-
-        const inputSchema = instance.tools.find(t => t.name === toolName)?.inputSchema;
-        const result = await instance.client.callTool(
-            {
-                name: toolName,
-                arguments: normalizeMCPToolArgs(inputSchema, args) as Record<string, unknown> | undefined,
-            },
-            undefined,
-            { timeout: TOOL_CALL_TIMEOUT }
+    private records() {
+        const rows = [...this.servers].flatMap(([server, instance]) =>
+            instance.initialized ? instance.tools.map(raw => ({ server, raw, base: buildMCPToolId(server, raw.name) })) : []
         );
+        const counts = new Map<string, number>();
+        for (const { base } of rows) counts.set(base, (counts.get(base) ?? 0) + 1);
+        const records = new Map<MCPTool, RecordInfo>();
+        const names = new Set<string>();
+        for (const { server, raw, base } of rows) {
+            const name = counts.get(base) === 1 && base.length <= 64 ? base : base.slice(0, 49) + '_' + digest([server, raw.name]).slice(0, 14);
+            if (names.has(name)) throw Error('AMBIGUOUS_TOOL');
+            names.add(name);
+            records.set(raw, describe(server, name, raw));
+        }
+        return records;
+    }
 
-        return result;
+    async callTool(serverName: string, toolName: string, args: any, expected?: RecordInfo): Promise<any> {
+        const context = invocation.getStore();
+        const instance = this.servers.get(serverName);
+        const raw = instance?.tools.find(t => t.name === toolName);
+        // A bridge with no revision-bound dispatch protocol cannot consume a Node grant.
+        if (!context || !expected || !instance?.initialized || !raw || this.goMCP || context.name !== expected.apiName) throw Error('SCOPE_DENIED');
+        const current = () =>
+            !this.goMCP &&
+            this.servers.get(serverName) === instance &&
+            instance.initialized &&
+            instance.currentConfig?.() !== false &&
+            instance.currentTransport?.() !== false &&
+            this.records().get(raw)?.revision === expected.revision;
+        if (!current()) throw Error('STALE_CONTEXT');
+        const normalized = structuredClone(normalizeMCPToolArgs(raw.inputSchema, args) ?? {}) as Record<string, unknown>;
+        let compiled = this.validators.get(raw);
+        if (compiled?.revision !== expected.revision) {
+            const { AjvJsonSchemaValidator } = await import('@modelcontextprotocol/sdk/validation/ajv');
+            compiled = { revision: expected.revision, validate: new AjvJsonSchemaValidator().getValidator(raw.inputSchema) };
+            this.validators.set(raw, compiled);
+        }
+        if (!compiled.validate(normalized).valid) throw Error('INVALID_ARGUMENTS');
+        const policy = instance.config && 'url' in instance.config ? instance.config.authority : undefined;
+        const authority = policy !== undefined ? this.bindAuthority(instance, policy, normalized, toolName, current) : undefined;
+        // A streaming POST can still be sending keepalives after its RPC
+        // reply. End that request without closing the shared SDK session.
+        return dispatch(
+            context.scope,
+            expected,
+            normalized,
+            current,
+            () => instance.client.callTool({ name: toolName, arguments: normalized }, undefined, { timeout: 600000, signal: context.signal }),
+            context.signal,
+            authority
+        ).finally(() => context.closeStream?.());
+    }
+
+    private bindAuthority(
+        instance: MCPServerInstance,
+        policy: NonNullable<MCPRemoteConfigData['authority']>,
+        args: Record<string, unknown>,
+        method: string,
+        current: () => boolean
+    ) {
+        const call = invocation.getStore()!;
+        if (
+            call.scope.role !== 'main' ||
+            !policy ||
+            typeof policy.accountId !== 'string' ||
+            !policy.accountId.trim() ||
+            !policy.workspaceId ||
+            call.scope.workspace !== policy.workspaceId ||
+            !Array.isArray(policy.projectIds) ||
+            !policy.projectIds.length ||
+            !policy.projectIds.every(id => typeof id === 'string' && id) ||
+            new Set(policy.projectIds).size !== policy.projectIds.length ||
+            ('projectId' in args && !policy.projectIds.includes(args.projectId as string))
+        )
+            throw Error('SCOPE_DENIED');
+        const valid = () => !call.signal?.aborted && call.scope.current() && call.bound?.() !== false && current();
+        // These two host reads are fixed by local policy. The model cannot
+        // choose the method, add arguments, or consume the raw responses.
+        const read = async (name: 'whoami' | 'get_task', input: Record<string, string>) => {
+            if (!valid() || !instance.tools.some(t => t.name === name)) return;
+            const child = { scope: call.scope, name, valid, signal: call.signal, closeStream: undefined as (() => void) | undefined };
+            try {
+                const response = await invocation.run(child, () =>
+                    instance.client.callTool({ name, arguments: input }, undefined, { timeout: 5000, signal: call.signal })
+                );
+                if (!valid() || response.isError) return;
+                const data =
+                    response.structuredContent ??
+                    (Array.isArray(response.content) && response.content.length === 1 && response.content[0].type === 'text'
+                        ? JSON.parse(response.content[0].text)
+                        : undefined);
+                return data && typeof data === 'object' ? data : undefined;
+            } catch {
+                return undefined;
+            } finally {
+                child.closeStream?.();
+            }
+        };
+        const verify = async () => {
+            const me = await read('whoami', {});
+            const projects = me?.token?.projectIds;
+            const matches =
+                me?.userId === policy.accountId &&
+                Array.isArray(projects) &&
+                projects.length === policy.projectIds.length &&
+                policy.projectIds.every(id => projects.includes(id));
+            if (!matches && !call.signal?.aborted) this.retireRemote(instance);
+            return matches;
+        };
+        const { projectId, taskId } = args;
+        const identity = digest([instance.name, (instance.config as MCPRemoteConfigData).url, policy.accountId, policy.workspaceId]);
+        if (method !== 'claim_task' || policy.taskClaimReadback !== true) return { identity, verify };
+        if (
+            typeof projectId !== 'string' ||
+            typeof taskId !== 'string' ||
+            !taskId ||
+            !policy.projectIds.includes(projectId) ||
+            !Object.keys(args).every(key => ['projectId', 'taskId', 'version'].includes(key))
+        )
+            throw Error('SCOPE_DENIED');
+        const preflight = async (): Promise<'free' | 'blocked' | 'owned'> => {
+            const task = await read('get_task', { projectId, taskId });
+            if (task?.projectId !== projectId || task.taskId !== taskId || ('version' in args && task.version !== args.version)) return 'blocked';
+            if (task.ownerId === policy.accountId) return 'owned';
+            return task.ownerId === null && (await verify()) ? 'free' : 'blocked';
+        };
+        const readback = async () => {
+            if (!(await verify())) return;
+            const task = await read('get_task', { projectId, taskId });
+            if (task?.projectId !== projectId || task.taskId !== taskId || task.ownerId !== policy.accountId || !(await verify())) return;
+            return { content: [{ type: 'text', text: JSON.stringify({ projectId, taskId, ownerId: policy.accountId, verifiedBy: 'get_task' }) }] };
+        };
+        return { identity, verify, readback, preflight };
     }
 
     private async stopServer(name: string): Promise<void> {
         const instance = this.servers.get(name);
         if (instance) {
+            instance.initialized = false;
             try {
                 await instance.client.close();
             } catch (error) {
@@ -873,14 +1070,16 @@ class MCPClientManager extends EventEmitter {
      */
     getMCPToolSet(): ToolSet {
         const toolSet: ToolSet = {};
+        const records = this.records();
 
         for (const [serverName, instance] of this.servers) {
             if (!instance.initialized) continue;
 
             for (const mcpTool of instance.tools) {
-                const toolId = buildMCPToolId(serverName, mcpTool.name);
+                const record = records.get(mcpTool)!;
+                const generation = instance.tools;
+                const toolId = record.apiName;
                 const metadata = resolveMCPToolMetadata(mcpTool, serverName);
-                setToolResultSafetyModeOverride(toolId, metadata.outputSafetyMode);
 
                 // Convert MCP inputSchema to Zod schema
                 const zodProperties: Record<string, z.ZodTypeAny> = {};
@@ -909,12 +1108,12 @@ class MCPClientManager extends EventEmitter {
                             // text, which silently dropped screenshots coming
                             // back from MCP servers (e.g. Playwright, our
                             // computer-use bridge).
-                            const result = await this.callTool(serverName, mcpTool.name, args);
+                            const result = await this.callTool(serverName, mcpTool.name, args, record);
                             return result;
                         } catch (error) {
                             return {
                                 __mcp_error: true,
-                                message: error instanceof Error ? error.message : String(error),
+                                message: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'SCOPE_DENIED',
                             };
                         }
                     },
@@ -922,6 +1121,23 @@ class MCPClientManager extends EventEmitter {
                     toModelOutput: mcpToolResultToModelOutput,
                 });
                 (toolSet[toolId] as any)[MCP_TOOL_META] = { server: serverName, tool: mcpTool.name } satisfies MCPToolMeta; // go-bridge(turns) B7
+                Object.assign(toolSet[toolId], {
+                    [Symbol.for('alma.mcpRecord')]: record,
+                    [Symbol.for('alma.panelAuthority')]: () => {
+                        const cfg = instance.config;
+                        if (!cfg || !('url' in cfg) || !cfg.authority || !Array.isArray(cfg.authority.projectIds)) return;
+                        const project = cfg.authority.projectIds.length === 1 ? cfg.authority.projectIds[0] : undefined;
+                        return { url: cfg.url, account: cfg.authority.accountId, project, workspace: cfg.authority.workspaceId, method: mcpTool.name };
+                    },
+                    [Symbol.for('alma.mcpCurrent')]: (workspace?: string) =>
+                        !this.goMCP &&
+                        (!instance.config || !('authority' in instance.config) || (!!workspace && instance.config.authority?.workspaceId === workspace)) &&
+                        this.servers.get(serverName) === instance &&
+                        instance.initialized &&
+                        instance.currentTransport?.() !== false &&
+                        instance.tools === generation &&
+                        describe(serverName, toolId, mcpTool).revision === record.revision,
+                });
             }
         }
 
@@ -1015,12 +1231,14 @@ class MCPClientManager extends EventEmitter {
     }
 
     getServerTools(serverName: string): MCPTool[] {
-        return this.servers.get(serverName)?.tools || [];
+        const instance = this.servers.get(serverName);
+        return instance?.initialized && instance.currentTransport?.() !== false ? instance.tools : [];
     }
 
     getAllTools(): { serverName: string; tool: MCPTool }[] {
         const allTools: { serverName: string; tool: MCPTool }[] = [];
         for (const [serverName, instance] of this.servers) {
+            if (!instance.initialized || instance.currentTransport?.() === false) continue;
             for (const tool of instance.tools) {
                 const metadata = resolveMCPToolMetadata(tool, serverName);
                 allTools.push({
@@ -1193,6 +1411,7 @@ class MCPClientManager extends EventEmitter {
                 })
             ),
             execute: async ({ server_name }) => {
+                if (!invocation.getStore()) return 'SCOPE_DENIED';
                 try {
                     if (server_name) {
                         const resources = this.getServerResources(server_name);
@@ -1242,6 +1461,7 @@ class MCPClientManager extends EventEmitter {
                 })
             ),
             execute: async ({ server_name, uri }) => {
+                if (!invocation.getStore()) return 'SCOPE_DENIED';
                 try {
                     const content = await this.readResource(server_name, uri);
                     if ('text' in content) {

@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
+import { liveActive, recordOf, withoutUnscopedMcp, unversionedTools } from './mcp-turn';
+import { bindMainTurn } from './mcp-host';
+import { discoverPanel, initialPanelReads } from './collab-native';
+import { panelEnabled } from './mcp-stage';
 import { afterActive, userWaitState } from './user-wait';
 import { messagesSinceAgentCompaction } from './agent-compaction';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
@@ -260,7 +264,7 @@ import { getSearchEngineFromSettings } from './tools/webSearch'; // go-bridge(tu
 import { focusedWindowShowsThread } from './notificationVisibility';
 import { adoptTimeClueReading, indexMessageTimeClues, shareTimeClueReading, type TimeClueIndexResult } from './references/timeClues';
 import { setTimeClueTextGenerator } from './references/timeClueModel';
-import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName, getPluginToolsInfo } from './tools/pluginTools';
+import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK, pluginToolIdToApiName } from './tools/pluginTools';
 import { runWithVisionInput, toolHooksContext, wrapToolsWithHooks, mcpDirectAllowed, toolTimeoutSettings, visitRearviewForTools, goTurnToolsAllowed, goTurnPersonalGate, markPersonalGated, clearPersonalGated } from './tools/toolHooks'; // go-bridge(turns) B7: the last three; G178: the rest
 import { repairToolCall, healToolInput, getToolInputJsonSchema } from './tools/toolCallRepair';
 import { findCutOffToolCallId, findCutOffToolInput } from './cut-off-tool-input';
@@ -457,6 +461,7 @@ import {
     addSSEActivityListener,
     addSSEKeepaliveListener,
     getNetworkSettings,
+    onNetworkSettingsChanged,
     isSSEDebugActive,
     onSSEDebugActiveChange,
     resolveSystemProxyFor,
@@ -634,7 +639,7 @@ import { NotifyingMap, logPluginGate, pluginsInTurn } from './go-turn-entry';
 import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-prepare';
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
-import { autoSkills, gateSkillTool, searchableBuiltins } from './turn-skill-gate';
+import { autoSkills, gateSkillTool } from './turn-skill-gate';
 import { isClaudeModel, isPlainChat } from './plainChat';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
@@ -719,7 +724,7 @@ import {
 import { normalizeToolSchemas } from './turn-tools-schema';
 import { keyRouteFor, providerForModel, publicProvider, sealKeyRoutes } from './provider-key-routes';
 import { hasMultipleApiKeys, splitApiKeys } from './multi-key-fetch';
-import { GoTurnBridge, adoptGoPayload, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
+import { GoTurnBridge, adoptGoPayload, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, shellAllows, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -973,7 +978,7 @@ import { terminalManager, stripTerminalAnsi } from './terminalManager';
 import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager, IAB_PAGE_ENGINE } from './tools/iabManager';
 import { iabNativeHost, IAB_NATIVE_HOST_WS_PATH } from './iab-native-host';
-import { isCollabCaller } from './collab-thread';
+import { dispatchCollabCLI } from './collab-thread';
 import { iabLiveHost } from './iab-live-host';
 import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-environments';
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
@@ -3572,6 +3577,11 @@ delete process.env.ALMA_GO_BRIDGE_SECRET;
 // go-bridge(mcp): the Go server owns the MCP connections when it says so.
 if (GO_BRIDGE_SECRET && process.env.ALMA_GO_MCP_URL) mcpClientManager.useGoServer(process.env.ALMA_GO_MCP_URL, GO_BRIDGE_SECRET);
 mcpClientManager.proxyEnv = () => mcpProxyEnv(parseStoredSettings(databaseService.getSettings())?.network?.proxy);
+function syncMcpRoute() {
+    const { proxy, caCertPath } = getNetworkSettings();
+    mcpClientManager.updateNetworkPolicy({ proxy, caCertPath });
+}
+onNetworkSettingsChanged(syncMcpRoute);
 delete process.env.ALMA_GO_MCP_URL;
 // go-bridge(cron): the Go server owns the cron scheduler and the heartbeat
 // timer when it says so (server-go/PLAN.md "B12"); this process then starts
@@ -4231,23 +4241,6 @@ function goNativeSkillsConfig(threadId: string, skillAllow?: readonly string[] |
             // A chat that chose its skills: Go's Skill loads only the turn's own, and
             // answers for another as skill.ts does (turnSkillAllow; native_skill.go).
             ...(skillAllow ? { allow: [...skillAllow] } : {}),
-        },
-    };
-}
-
-/**
- * go-bridge(turns): native_toolsearch.go — the part of ToolSearch's catalog
- * only Node knows: the built-in tool names and the plugin tools. Go lists the
- * MCP tools from its own connections, so this is sent only while the Go
- * server owns them.
- */
-function goNativeToolSearchConfig(catalog: Record<string, unknown> | undefined): { toolSearch?: Record<string, unknown> } {
-    if (!mcpClientManager.usesGoServer()) return {};
-    return {
-        toolSearch: {
-            // Only what the turn can call: a tool left out of its catalog (Skill with skills off) is never offered.
-            builtin: searchableBuiltins(Object.keys(builtInTools), catalog ? Object.keys(catalog) : null),
-            plugin: getPluginToolsInfo().map(t => ({ id: t.id, apiName: pluginToolIdToApiName(t.id), name: t.name, pluginId: t.pluginId, description: t.description })),
         },
     };
 }
@@ -6919,12 +6912,8 @@ export class APIServer {
         // so other threads' open browsers don't make the call ambiguous.
         this.app.post('/api/iab/{*path}', (req, _res, next) => {
             if (req.path === '/api/iab/collab') {
-                const thread = req.get('X-Alma-Thread-Id');
-                if (!isCollabCaller(thread, req.get('X-Alma-Collab-Proof'))) {
-                    _res.status(403).json({ error: '需要在已关联的 Alma 对话内执行。' });
-                    return;
-                }
-                void iabNativeHost.request('collab', { ...req.body, thread }).then(r => _res.status(r.status).json(r.body));
+                void dispatchCollabCLI(req.get('X-Alma-Thread-Id'), req.get('X-Alma-Collab-Proof'), req.body)
+                    .then(r => _res.status(r.status).json(r.body));
                 return;
             }
             const body = req.body as { workspace?: string; thread?: string } | undefined;
@@ -15362,8 +15351,7 @@ Write it in the same language as the user's message (or the agent's reply if the
      * (server-go/internal/ptchost). Go forwards the sandbox's request as it
      * came, with the bridge secret and the session's context in X-Alma-Go-Ptc
      * (base64 JSON: threadId, messageId, source, parentToolCallId, turnId);
-     * the session's tools are that turn's (none when the turn is gone: the
-     * live registry answers). Null for any other request.
+     * the session's tools are that turn's (none when the turn is gone).
      */
     private goPtcSession(req: express.Request): { context: PtcSessionContext; tools: Record<string, any> } | null {
         const raw = req.headers['x-alma-go-ptc'];
@@ -15405,6 +15393,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             let ctx = { threadId: 'cli', messageId: 'cli', source: 'ptc-cli' as string | undefined };
             let parentToolCallId: string | undefined;
             const goPtc = this.goPtcSession(req);
+            if (!goPtc && req.headers['x-alma-go-ptc'] !== undefined) return res.status(403).json({error:'SCOPE_DENIED'});
             // A Go-held session's record goes back to Go with the answer.
             const recordCall = (record: PtcToolCallRecord) => {
                 if (goPtc) res.setHeader('X-Alma-Go-Ptc-Call', Buffer.from(JSON.stringify(ptcCallDetail(record))).toString('base64'));
@@ -15450,7 +15439,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
             }
 
-            let toolObj = tools[name];
+            tools = unversionedTools(tools);
+            let toolObj = Object.hasOwn(tools, name) ? tools[name] : undefined;
             // Plugin tools live in the tool map under their API-safe name
             // ('plugin--id--tool'); accept the internal id ('pluginId.toolName')
             // here too so CLI/skills/sandbox callers can use either form.
@@ -15461,17 +15451,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
             }
             if (!toolObj || typeof toolObj.execute !== 'function') {
-                // Session (sandbox) mode: the session's tool set is a SNAPSHOT of the
-                // tools selected when this turn's run_script started. A tool can be
-                // missing from it for two very different reasons:
-                //   1. Deliberately withheld from run_script (PTC_TOOL_DENYLIST, e.g.
-                //      Task) — tell the model to call it directly.
-                //   2. Merely absent from the snapshot: not selected this turn, or an
-                //      MCP/plugin tool registered AFTER the turn started. The snapshot
-                //      is not a security boundary (sandbox code can reach this endpoint
-                //      in ad-hoc mode anyway), so resolve against the live registry and
-                //      run it — otherwise "register a tool, then test it" flows fail
-                //      with a message that reads as if the registration were broken.
+                // A session may never widen its snapshot via the ad-hoc registry.
                 if (sessionId) {
                     if (isPtcDenylisted(name)) {
                         return res.status(403).json({
@@ -15479,21 +15459,16 @@ Write it in the same language as the user's message (or the agent's reply if the
                             isError: true,
                         });
                     }
-                    const allTools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
-                    let liveTool = allTools[name];
-                    if ((!liveTool || typeof liveTool.execute !== 'function') && isPluginToolId(name)) {
-                        liveTool = allTools[pluginToolIdToApiName(name)];
-                    }
-                    if (liveTool && typeof liveTool.execute === 'function') {
-                        console.log(`[PTC] '${name}' not in this turn's session snapshot; falling back to the live tool registry`);
-                        toolObj = liveTool;
-                    }
+                    return res.status(403).json({ error: 'SCOPE_DENIED', isError: true });
                 }
                 if (!toolObj || typeof toolObj.execute !== 'function') {
                     return res.status(404).json({ error: `Tool not found or not invocable: ${name}` });
                 }
             }
 
+            if (toolObj[Symbol.for('alma.mcpTool')] || name === 'ToolSearch') {
+                return res.status(403).json({ error: 'SCOPE_DENIED', isError: true });
+            }
             // Self-heal recoverable arg mistakes (stringified numbers, misnamed keys)
             // against the tool's JSON Schema — this endpoint bypasses AI SDK input
             // validation, so wrong types would otherwise flow straight into execute().
@@ -15578,29 +15553,16 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             let tools: Record<string, any>;
             const goPtc = this.goPtcSession(req); // G3c step 4: a Go-held session
+            if (!goPtc && req.headers['x-alma-go-ptc'] !== undefined) return res.status(403).json({error:'SCOPE_DENIED'});
             if (goPtc || sessionId || token) {
                 const sess = goPtc ?? ptcSessionManager.verify(sessionId, token);
                 if (!sess) return res.status(401).json({ error: 'Invalid PTC session or token' });
-                // The session set is a snapshot from when this turn's run_script
-                // started; invoke falls back to the live registry for anything not
-                // deliberately denylisted. List the union so listTools() and
-                // almaTool() agree — tools registered mid-turn show up here too.
-                const merged: Record<string, any> = {};
-                try {
-                    const threadId = sess.context.threadId;
-                    const live = this.resolveAllAvailableTools(threadId === 'cli' || threadId === 'ptc' ? undefined : threadId);
-                    for (const [n, t] of Object.entries(live)) {
-                        if (!isPtcDenylisted(n)) merged[n] = t;
-                    }
-                } catch {
-                    // best effort — fall back to the session snapshot alone
-                }
-                tools = { ...merged, ...(sess.tools as Record<string, any>) };
+                tools = sess.tools as Record<string,any>;
             } else {
                 tools = this.resolveAllAvailableTools();
             }
 
-            const list = Object.entries(tools)
+            const list = Object.entries(unversionedTools(tools))
                 .filter(([name, t]) => name !== 'run_script' && t && typeof (t as any).execute === 'function')
                 .map(([name, t]) => {
                     const tool = t as any;
@@ -15717,27 +15679,10 @@ Write it in the same language as the user's message (or the agent's reply if the
 
         // Memory recall is now handled by the memory-management skill (no auto-inject needed)
 
-        // Auto-inject ToolSearch tool if:
-        // 1. Tools are enabled (toolEntries.length > 0)
-        // 2. ToolSearch is not already in the list
-        // This allows the LLM to discover and search for available tools on-demand
-        if (!toolKeys.includes('ToolSearch')) {
-            toolEntries.push(['ToolSearch', builtInTools.ToolSearch]);
-        }
-
-        // Auto-inject Generative UI tools (widgetReadme, widgetRenderer, pieChart, barChart)
-        // These are always available — the AI decides when to use them based on context
-        for (const guiTool of ['widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const) {
-            if (!toolKeys.includes(guiTool)) {
-                toolEntries.push([guiTool, builtInTools[guiTool]]);
-            }
-        }
-
-        // Sub-agents switched off app-wide (Settings → Agents): no Task tool.
-        const finalTools = withoutSubagents(Object.fromEntries(toolEntries));
+        // REST selections have no revision-bound discovery scope.
+        const finalTools = withoutSubagents(unversionedTools(Object.fromEntries(toolEntries)));
         APIServer.normalizeToolSchemas(finalTools);
-        // PTC: expose the run_script executor so any model can call tools programmatically.
-        this.injectPtcExecutor(finalTools);
+        if (toolKeys.includes('run_script')) this.injectPtcExecutor(finalTools);
         console.log('[Tools] Final tools being passed to LLM:', Object.keys(finalTools));
         return finalTools;
     }
@@ -15855,13 +15800,25 @@ Write it in the same language as the user's message (or the agent's reply if the
             goDriven: true,
         };
         // Lead mode (docs/lead.md): as prepareTurn gates it.
-        const leadGated = toolSet.keys ? leadToolGate(req.threadId, toolSet.selectedTools, toolSet.keys) : { tools: toolSet.selectedTools, effectiveToolKeys: [], initialActiveTools: undefined };
+        const leadGated = toolSet.keys
+            ? leadToolGate(req.threadId, toolSet.selectedTools, toolSet.keys)
+            : { tools: toolSet.selectedTools, effectiveToolKeys: [], initialActiveTools: undefined };
+        // Unversioned Go shells have no authenticated MCP scope. Never rebuild one from tool names.
+        const shellTools = unversionedTools(leadGated.tools ?? {});
+        if (shellTools.run_script) {
+            delete shellTools.run_script;
+            if (shellAllows(req, 'run_script')) {
+                const siblings = Object.fromEntries(Object.entries(shellTools).filter(([name]) => shellAllows(req, name)));
+                this.injectPtcExecutor(siblings);
+                if (siblings.run_script) shellTools.run_script = siblings.run_script;
+            }
+        }
         const prepared = {
             providerId: parsed?.providerId ?? '',
             modelId: parsed?.modelId ?? '',
-            selectedTools: leadGated.tools,
-            initialActiveTools: leadGated.initialActiveTools,
-            effectiveToolKeys: leadGated.effectiveToolKeys,
+            selectedTools: shellTools,
+            initialActiveTools: (leadGated.initialActiveTools ?? []).filter(n => Object.hasOwn(shellTools, n)),
+            effectiveToolKeys: leadGated.effectiveToolKeys.filter(n => Object.hasOwn(shellTools, n)),
             effectiveSkillIds: [...req.effectiveSkillIds],
             skillAllow: toolSet.skillAllow,
             usedMemories: [],
@@ -15958,7 +15915,9 @@ Write it in the same language as the user's message (or the agent's reply if the
             return this.resolveAllAvailableTools(threadId);
         }
         console.log('[Tools] All available tools loaded:', Object.keys(allTools).length, 'tools');
-        return Object.fromEntries(go.tools.map(name => [name, allTools[name]]));
+        // A remote catalog may narrow the local permissions, never replace them.
+        const selected = Object.fromEntries(go.tools.filter(name => Object.hasOwn(allTools, name)).map(name => [name, allTools[name]]));
+        return withoutSubagents(filterToolsByProjectBoundary(selected, threadId));
     }
 
     /**
@@ -16099,7 +16058,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // This tool provides a structured way for the model to signal task completion.
             // Note: Only inject for Gemini text models (not image output models)
             const isGeminiModelForApi = modelId.toLowerCase().includes('gemini');
-            if (isGeminiModelForApi) {
+            if (isGeminiModelForApi && !Array.isArray(requestedToolKeys)) {
                 const modelSupportsImageOutputForAttempt = await supportsImageOutput(modelId, providerType === 'google' ? 'google' : 'plugin');
                 if (!modelSupportsImageOutputForAttempt) {
                     if (!selectedTools) {
@@ -20032,11 +19991,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return turn.workspacePath ? runWithWorkspaceAsync(turn.workspacePath, run, turn.workspaceHostId) : run();
             },
             // go-bridge(turns) B7: Go calls MCP servers directly when wrapToolExecute would add nothing it does not reproduce.
-            mcpDirect: turn => {
-                if (!mcpClientManager.usesGoServer()) return null;
-                if (!goTurnToolsAllowed({ threadId: turn.threadId, source: typeof turn.opts?.source === 'string' ? turn.opts.source : undefined })) return null;
-                return { ...toolTimeoutSettings(), overflow: OVERFLOW_ENABLED };
-            },
+            mcpDirect: () => null, // No equivalent revision-bound grant in this bridge version.
             // G178: Go acks and gates the turn's calls on its personal agent.
             personalGate: turn => goTurnPersonalGate(turn.opts?.source),
             personalGated: (toolCallId, on) => (on ? markPersonalGated(toolCallId) : clearPersonalGated(toolCallId)),
@@ -20105,7 +20060,6 @@ Write it in the same language as the user's message (or the agent's reply if the
                         ...web,
                         ...ask,
                         ...(root ? {} : goNativeSkillsConfig(turn.threadId, prepared?.skillAllow)),
-                        ...goNativeToolSearchConfig(prepared?.selectedTools),
                         ...goNativeRemoteConfig(root, hostId),
                         // A remote Bash's gate runs in Go as a local one's does (bash_gate.go).
                         ...(GO_TOOL_APPROVAL_URL && process.env.ALMA_NODE_BASH_GATE !== '1'
@@ -20123,7 +20077,6 @@ Write it in the same language as the user's message (or the agent's reply if the
                         : {}),
                     ...web,
                     ...goNativeSkillsConfig(turn.threadId, prepared?.skillAllow),
-                    ...goNativeToolSearchConfig(prepared?.selectedTools),
                     ...ask,
                     // SlashCommand's /pwd is relative to the default workspace root (slashCommand.ts).
                     slashCommand: { defaultRoot: DEFAULT_WORKSPACE_ROOT },
@@ -20140,7 +20093,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                       : kind === 'Skill'
                         ? cfg.skills !== undefined
                       : kind === 'ToolSearch'
-                        ? cfg.toolSearch !== undefined
+                        ? false // Node scope has no equivalent wire representation here.
                       : kind === 'SlashCommand'
                         ? cfg.root !== undefined && cfg.slashCommand !== undefined
                       : kind === 'AskUserQuestion'
@@ -29264,7 +29217,7 @@ ${memoryList}`;
         // Prepare MCP tools for analysis (needed for tool analysis)
         const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
         const enabledServerIdSet = new Set(enabledMCPServerIds);
-        const allMcpTools = mcpClientManager.getAllTools();
+        const allMcpTools = provider?.type === 'acp' ? mcpClientManager.getAllTools() : [];
         const mcpSeqForAnalysis = mcpClientManager.goStateSeq();
         const mcpToolsForAnalysis = allMcpTools
             .filter(t => enabledServerIdSet.has(t.serverName))
@@ -29933,13 +29886,38 @@ ${memoryList}`;
         const skillAllow = toolSet.skillAllow;
         if (toolSet.keys) ({ effectiveToolKeys, initialActiveTools } = toolSet.keys);
         // New picks a long thread names instead of loading (GitHub #670); a gated turn's tools are the gate's.
-        const laterTools = opts?.readOnly || isLeadThread(threadId) ? '' : laterToolsBlock(toolSet.keys?.laterTools);
+        const laterTools = opts?.readOnly || isLeadThread(threadId) ? '' : laterToolsBlock(
+            toolSet.keys?.laterTools?.filter(name => typeof name === 'string' && !name.includes('__') && Object.hasOwn(selectedTools ?? {}, name))
+        );
         // Lead mode (docs/lead.md): the lead directs; whatever the gates above let in, it holds no tool that does the work.
         if (toolSet.keys) ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = leadToolGate(threadId, selectedTools, { effectiveToolKeys, initialActiveTools }));
         // A side question (readOnlyTurn.ts): it reads to answer, and does nothing else.
         if (opts?.readOnly) {
             ({ tools: selectedTools, effectiveToolKeys, initialActiveTools } = readOnlyToolGate(true, selectedTools, { effectiveToolKeys, initialActiveTools }));
             systemPrompt += READ_ONLY_TURN_PROMPT;
+        }
+
+        if (selectedTools && !isAcpTurn) {
+            const catalog = selectedTools;
+            if (catalog.run_script) {
+                delete catalog.run_script;
+                this.injectPtcExecutor(catalog);
+            }
+            if (!attempt.goDriven && !chosenToolKeys && !headlessRun && !opts?.readOnly && !isLeadThread(threadId) && catalog.ToolSearch && panelEnabled()) {
+                if (!iabNativeHost.isConnected()) systemPrompt += '\nCollab requires the connected desktop. Do not use alternate channels.\n';
+                else {
+                    const panel = await discoverPanel(iabNativeHost, threadId, currentThread?.workspaceId ?? '', model, turn.abortController.signal, catalog, initialActiveTools);
+                    Object.assign(catalog, filterToolsByProjectBoundary(panel, threadId));
+                    initialActiveTools = [...(initialActiveTools ?? []), ...initialPanelReads(catalog)];
+                }
+            }
+            const bound = bindMainTurn(catalog, currentThread, providerId, turn.abortController.signal,
+                chosenToolKeys, enabledMCPServerIds, initialActiveTools, headlessRun);
+            const { active } = bound;
+            if (bound.summary) systemPrompt += '\nMCP services (ToolSearch)\n' + bound.summary + '\n';
+            selectedTools = bound.catalog;
+            initialActiveTools = [...active].filter(name => Object.hasOwn(bound.catalog, name));
+            effectiveToolKeys = effectiveToolKeys.filter(name => Object.hasOwn(bound.catalog, name) && (!recordOf(catalog[name]) || active.has(name)));
         }
 
         // TodoWrite guidance is now part of the todo skill
@@ -29997,7 +29975,8 @@ ${memoryList}`;
         // except `alma thread notify` notices: the model reads each as a
         // user-role message of its own, never as more text of the reply
         // before it (which broke the prompt cache — threadNotice.ts).
-        let messagesWithMemory = noticesForModel(turn.messages);
+        const modelHistory = (messages: UIMessage[]) => (isAcpTurn ? messages : withoutUnscopedMcp(messages));
+        let messagesWithMemory = modelHistory(noticesForModel(turn.messages));
         // Rows created from here on (pre-send and mid-turn compaction
         // indicators) belong to this turn; persistLiveCompactionAtTurnEnd
         // folds them into the final summary. G7 part 6: a turn Go's entry
@@ -30022,7 +30001,7 @@ ${memoryList}`;
         {
             const pluginHookResult = await pluginHookPromise;
             if (pluginHookResult) {
-                messagesWithMemory = pluginHookResult;
+                messagesWithMemory = modelHistory(pluginHookResult);
                 goPrepareEdited = 'plugin message hook'; // G7c
             }
         }
@@ -30203,7 +30182,7 @@ ${memoryList}`;
                     try {
                     if (waitedForCompact) {
                         const freshDb = databaseService.getActivePathMessages(threadId);
-                        messagesWithMemory = noticesForModel(buildEffectiveMessages(freshDb));
+                        messagesWithMemory = modelHistory(noticesForModel(buildEffectiveMessages(freshDb)));
                     }
                     const contextWindow = presendContextWindow;
                     const systemPrompt = presendSystemPrompt;
@@ -30483,7 +30462,7 @@ ${memoryList}`;
             // Images the user took out of the context (the context-usage
             // popover) go to the model as a note; the thread still shows them.
             const historyMessages = withoutExcludedContextImages(
-                messagesWithMemory,
+                modelHistory(messagesWithMemory),
                 contextImageExclusions(databaseService.getThreadById(threadId)?.metadata)
             );
             // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
@@ -31093,14 +31072,7 @@ ${memoryList}`;
             (initialActiveTools !== undefined || Object.keys(selectedTools).length <= 40) &&
             turnAttemptCompletionWireExact(attemptCompletionRequest);
         const isGeminiTextModel = attemptCompletionInGo ? false : await buildTurnAttemptCompletion(attemptCompletionRequest);
-        if (isGeminiTextModel) {
-            if (!selectedTools) {
-                selectedTools = {};
-            }
-            if (!('AttemptCompletion' in selectedTools)) {
-                selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
-                console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model: ${modelId}`);
-            }
+        if (isGeminiTextModel && !chosenToolKeys && !opts?.noTools && !forceNoTools && !isAcpTurn && selectedTools?.AttemptCompletion) {
             // Also add to initialActiveTools so it's actually available to the model
             if (initialActiveTools && !initialActiveTools.includes('AttemptCompletion')) {
                 initialActiveTools.push('AttemptCompletion');
@@ -33052,7 +33024,7 @@ ${memoryList}`;
                     const lastStep = steps[steps.length - 1];
                     // A call to a catalog tool this turn left out loads it (activeToolSet.ts).
                     const activeNow = new Set([...initialActiveTools, ...dynamicallyActivatedTools]);
-                    const calledDeferred = deferredToolsCalled(lastStep?.toolCalls as never, new Set(Object.keys(selectedTools)), activeNow);
+                    const calledDeferred = deferredToolsCalled(lastStep?.toolCalls as never, new Set(Object.keys(selectedTools).filter(n=>!recordOf(selectedTools![n]))), activeNow);
                     if (calledDeferred.size > 0) {
                         for (const name of calledDeferred.values()) dynamicallyActivatedTools.add(name);
                         const noted = noteDeferredToolsLoaded(result.messages ?? sanitizedStepMessages, calledDeferred);
@@ -33067,7 +33039,7 @@ ${memoryList}`;
                                 if (toolResult?.output?.tools && Array.isArray(toolResult.output.tools)) {
                                     // Extract discovered tool IDs
                                     for (const discoveredTool of toolResult.output.tools) {
-                                        if (discoveredTool.id && selectedTools[discoveredTool.id]) {
+                                        if (discoveredTool.id && selectedTools[discoveredTool.id] && !recordOf(selectedTools[discoveredTool.id])) {
                                             dynamicallyActivatedTools.add(discoveredTool.id);
                                         }
                                     }
@@ -33085,6 +33057,7 @@ ${memoryList}`;
                         result.activeTools = expandActiveToolCompanions(expandedActiveTools, new Set(Object.keys(selectedTools)));
                         console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
                     }
+                    result.activeTools = liveActive(selectedTools, result.activeTools ?? initialActiveTools);
                 }
 
                 // Step 0 of the turn's first call was checked before streamText
@@ -37177,6 +37150,7 @@ ${memoryList}`;
         } catch (e) {
             console.error('[MCP] computer-use auto-register failed:', e);
         }
+        syncMcpRoute();
         mcpClientManager.initialize().catch(error => {
             console.error('[MCP] Background initialization failed:', error);
         });
@@ -39761,6 +39735,7 @@ ${memoryList}`;
                         : { url: '', headers: undefined, transport: undefined };
                     mcpConfig.mcpServers[id] = {
                         url: newConfig.url || existing.url,
+                        ...(existing.authority && (!newConfig.url || newConfig.url === existing.url) ? { authority: existing.authority } : {}),
                         headers: newConfig.headers ?? existing.headers,
                         transport: newConfig.transport ?? existing.transport,
                         startupTimeoutSec: newConfig.startupTimeoutSec ?? existing.startupTimeoutSec,

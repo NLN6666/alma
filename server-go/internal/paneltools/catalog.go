@@ -1,0 +1,193 @@
+package paneltools
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
+)
+
+//go:embed catalog.json
+var catalog []byte
+
+//go:embed review.json
+var reviewCatalog []byte
+
+type Spec struct {
+	Scope, Description string
+	InputSchema        json.RawMessage
+}
+
+var Specs map[string]Spec
+
+func init() {
+	if err := json.Unmarshal(catalog, &Specs); err != nil {
+		panic(err)
+	}
+	if err := json.Unmarshal(reviewCatalog, &Specs); err != nil {
+		panic(err)
+	}
+}
+
+type Host interface {
+	Connected() bool
+	Request(context.Context, string, any) (int, any)
+}
+type Binding struct {
+	ReviewCurrent                 func() bool
+	Initial                       string
+	Scope, Task                   string
+	Projects                      []string
+	Denied                        *sync.Map
+	Endpoint, Account, Project    string
+	Thread, Workspace, Model, Ref string
+	Tools                         []string
+}
+
+func Enabled() bool {
+	search, policy := os.Getenv("ALMA_MCP_SEARCH"), os.Getenv("ALMA_MCP_POLICY")
+	return os.Getenv("ALMA_COLLAB_NATIVE") == "1" && (search == "" || search == "local") && (policy == "" || policy == "on") && toolpolicy.VerifyG1Gate(os.Getenv("ALMA_G1_GATE_EVIDENCE"), "p0-v1", "synthetic-u1-v1") == nil
+}
+func (b Binding) body(name string, args any) map[string]any {
+	return map[string]any{"thread": b.Thread, "action": "native", "model": b.Model, "workspaceId": b.Workspace, "ref": b.Ref, "tool": name, "args": args}
+}
+func Discover(ctx context.Context, h Host, thread, workspace, model string) *Binding {
+	if h == nil || !h.Connected() || thread == "" || workspace == "" || model == "" || !Enabled() {
+		return nil
+	}
+	b := Binding{Thread: thread, Workspace: workspace, Model: model}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	code, out := h.Request(ctx, "collab", b.body("catalog", nil))
+	var response struct {
+		Initial                    string
+		Scope, Task                string
+		Projects                   []string
+		Endpoint, Account, Project string
+		Ref                        string
+		Tools                      []string
+	}
+	raw, err := json.Marshal(out)
+	if code != 200 || err != nil || json.Unmarshal(raw, &response) != nil || response.Ref == "" || ctx.Err() != nil {
+		return nil
+	}
+	b.Ref = response.Ref
+	b.Initial = response.Initial
+	b.Scope, b.Task, b.Projects, b.Denied = response.Scope, response.Task, response.Projects, new(sync.Map)
+	b.Endpoint, b.Account, b.Project = response.Endpoint, response.Account, response.Project
+	seen := map[string]bool{}
+	for _, name := range response.Tools {
+		if name == "CollabReview" && !AdvisorEnabled() {
+			continue
+		}
+		if _, ok := Specs[name]; !ok || seen[name] {
+			return nil
+		}
+		seen[name] = true
+		b.Tools = append(b.Tools, name)
+	}
+	if !seen["CollabContext"] {
+		return nil
+	}
+	return &b
+}
+func (b Binding) InitiallyActive(name string) bool {
+	if !slices.Contains(b.Tools, name) {
+		return false
+	}
+	if b.Initial == "" {
+		return name == "CollabContext" || name == "CollabSearch"
+	}
+	return name == b.Initial && (b.Scope == "node" && (name == "CollabRead" || name == "CollabContext" || name == "CollabReview") || b.Scope == "workspace" && name == "CollabSearch")
+}
+
+func Read(name string) bool {
+	return name == "CollabContext" || name == "CollabSearch" || name == "CollabReview" || strings.HasPrefix(name, "CollabRead")
+}
+func (b *Binding) Target(name string, args map[string]any) [3]string {
+	method := map[string]string{"CollabRead": "get_task", "CollabReadWorkspace": "get_task", "CollabStartTask": "start_task", "CollabSubmit": "submit_task", "CollabWorkspaceSubmit": "submit_task", "CollabComment": "comment_task", "CollabWorkspaceComment": "comment_task", "CollabChecklist": "set_checklist_item"}[name]
+	project, task := b.Project, b.Task
+	if b.Scope == "workspace" {
+		project, _ = args["project"].(string)
+		task, _ = args["task"].(string)
+	}
+	return [3]string{method, project, task}
+}
+func (b Binding) WriteBinding() string {
+	return toolpolicy.CanonicalArgsHash(map[string]any{"account": b.Account, "endpoint": b.Endpoint, "thread": b.Thread, "workspace": b.Workspace, "model": b.Model, "scope": b.Scope, "project": b.Project, "task": b.Task})
+}
+
+func (b Binding) Reconcile(ctx context.Context, h Host, name string, args map[string]any) any {
+	project, _ := args["project"].(string)
+	if b.Scope != "workspace" || b.Account == "" || b.Endpoint == "" || project == "" || !slices.Contains(b.Projects, project) || !slices.Contains(b.Tools, name) || (name != "CollabWorkspaceComment" && name != "CollabWorkspaceSubmit") || h == nil || !h.Connected() || !Enabled() || ctx.Err() != nil {
+		return "SCOPE_DENIED"
+	}
+	body := b.body("result", args)
+	body["resultFor"] = name
+	code, out := h.Request(ctx, "collab", body)
+	if code == 403 {
+		return "SCOPE_DENIED"
+	}
+	var proof struct {
+		Source, Tool string
+		Reconciled   bool
+	}
+	raw, err := json.Marshal(out)
+	if code != 200 || !Enabled() || ctx.Err() != nil || !h.Connected() || err != nil || json.Unmarshal(raw, &proof) != nil || proof.Source != "CollabPanel" || !proof.Reconciled || proof.Tool != name {
+		return "OUTCOME_UNKNOWN"
+	}
+	return out
+}
+
+func (b Binding) Invoke(ctx context.Context, h Host, name string, args any) any {
+	if !slices.Contains(b.Tools, name) || h == nil || !h.Connected() || !Enabled() || ctx.Err() != nil {
+		return "SCOPE_DENIED"
+	}
+	if name == "CollabReview" {
+		host, ok := h.(interface {
+			RunLocalReview(context.Context, any, func() bool) any
+		})
+		root, live := os.Getenv("ALMA_G3_ROOT"), os.Getenv("ALMA_ADVISOR_LIVE")
+		valid := func() bool {
+			return ctx.Err() == nil && h.Connected() && b.ReviewCurrent != nil && b.ReviewCurrent() && root == os.Getenv("ALMA_G3_ROOT") && live == os.Getenv("ALMA_ADVISOR_LIVE") && AdvisorEnabled()
+		}
+		if !ok || b.Scope != "node" || b.Initial != name || !b.Valid(name, args) || !valid() {
+			return "SCOPE_DENIED"
+		}
+		code, out := h.Request(ctx, "collab", b.body(name, args))
+		if code != 200 || !valid() {
+			return "SCOPE_DENIED"
+		}
+		result := host.RunLocalReview(ctx, out, valid)
+		if !valid() {
+			return "STALE_CONTEXT"
+		}
+		return result
+	}
+	code, out := h.Request(ctx, "collab", b.body(name, args))
+	if !Enabled() || ctx.Err() != nil || code >= 500 {
+		if !Read(name) {
+			return "OUTCOME_UNKNOWN"
+		}
+		return "STALE_CONTEXT"
+	}
+	if code != 200 {
+		if code == 422 {
+			return "OPERATION_FAILED"
+		}
+		if code == 409 {
+			return "STALE_CONTEXT"
+		}
+		if code == 428 {
+			return "APPROVAL_REQUIRED"
+		}
+		return "SCOPE_DENIED"
+	}
+	return out
+}

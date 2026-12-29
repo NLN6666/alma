@@ -1,0 +1,407 @@
+{
+  "unknown": "EFFECT_UNKNOWN",
+  "conflict": "EFFECT_CONFLICT",
+  "denied": [
+    "SCOPE_DENIED",
+    "SCOPE_DENIED",
+    "SCOPE_DENIED",
+    "SCOPE_DENIED",
+    "SCOPE_DENIED",
+    "SCOPE_DENIED",
+    "SCOPE_DENIED",
+    "SCOPE_DENIED"
+  ],
+  "wire": {
+    "tools": [
+      [
+        "ToolSearch"
+      ],
+      [
+        "ToolSearch",
+        "gitea__get_checks"
+      ],
+      [
+        "ToolSearch",
+        "gitea__get_checks"
+      ]
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ check"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ check"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"gitea__get_checks\",\"type\":\"all\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"gitea__get_checks\",\"found\":1,\"tools\":[{\"id\":\"gitea__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get checks / check\"}],\"candidates\":[],\"catalogRevision\":\"788ee1717910c78ec9dd7a790d483edadae344e64fab4cb4601e48b62ed3c91b\",\"status\":\"OK\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "gitea__get_checks",
+              "description": "get checks / check",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "project",
+                  "pr"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ check"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"gitea__get_checks\",\"type\":\"all\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"gitea__get_checks\",\"found\":1,\"tools\":[{\"id\":\"gitea__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get checks / check\"}],\"candidates\":[],\"catalogRevision\":\"788ee1717910c78ec9dd7a790d483edadae344e64fab4cb4601e48b62ed3c91b\",\"status\":\"OK\"}"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c2",
+                "type": "function",
+                "function": {
+                  "name": "gitea__get_checks",
+                  "arguments": "{\"project\":\"A\",\"pr\":128}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c2",
+            "content": "SCOPE_DENIED"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "gitea__get_checks",
+              "description": "get checks / check",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "project",
+                  "pr"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "calls": [
+    "get_checks"
+  ]
+}

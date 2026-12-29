@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/searchlist"
 )
 
@@ -312,7 +313,12 @@ func (t *turn) newMCPWeb(ctx context.Context) (*mcpWeb, error) {
 		return nil, errNativeFallback
 	}
 	return &mcpWeb{server: server, host: host, call: func(c context.Context, tool string, args *jsjson.Object) (any, error) {
-		return t.callMCPTool(c, host, server, tool, args)
+		apiName := mcpclient.ToolID(server, tool)
+		final := healMCPInput(host, server, tool, args)
+		if block, blocked := t.checkToolDispatch(apiName, final, "native_mcpweb"); blocked {
+			return block, nil
+		}
+		return t.sendMCPTool(c, host, server, tool, final)
 	}}, nil
 }
 

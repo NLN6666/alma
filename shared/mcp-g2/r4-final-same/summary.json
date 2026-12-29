@@ -1,0 +1,106 @@
+{
+  "node": "v24.22.2",
+  "cpu": "Intel(R) Core(TM) Ultra 9 275HX",
+  "results": [
+    {
+      "group": "B0",
+      "warm": false,
+      "n": 30,
+      "success": 0,
+      "http": 240,
+      "cli": 240,
+      "shell": 0,
+      "children": 240,
+      "bytes": 96432
+    },
+    {
+      "group": "B0",
+      "warm": true,
+      "n": 200,
+      "success": 0,
+      "http": 1600,
+      "cli": 1600,
+      "shell": 0,
+      "children": 1600,
+      "bytes": 587776
+    },
+    {
+      "group": "B1",
+      "warm": false,
+      "n": 30,
+      "success": 0,
+      "http": 240,
+      "cli": 240,
+      "shell": 0,
+      "children": 240,
+      "bytes": 95120
+    },
+    {
+      "group": "B1",
+      "warm": true,
+      "n": 200,
+      "success": 0,
+      "http": 1600,
+      "cli": 1600,
+      "shell": 0,
+      "children": 1600,
+      "bytes": 586464
+    },
+    {
+      "group": "B2",
+      "warm": false,
+      "n": 30,
+      "success": 30,
+      "p50": 57.80269999999996,
+      "p95": 64.0684,
+      "setupP95": 197.97209999999998,
+      "http": 0,
+      "cli": 0,
+      "shell": 0,
+      "children": 0,
+      "bytes": 113280
+    },
+    {
+      "group": "B2",
+      "warm": true,
+      "n": 200,
+      "success": 200,
+      "p50": 64.39769999999999,
+      "p95": 96.93089999999938,
+      "setupP95": 156.90130000000002,
+      "http": 0,
+      "cli": 0,
+      "shell": 0,
+      "children": 0,
+      "bytes": 755200
+    },
+    {
+      "group": "B3",
+      "warm": false,
+      "n": 30,
+      "success": 30,
+      "p50": 54.2783,
+      "p95": 58.10740000000004,
+      "setupP95": 161.92759999999998,
+      "http": 0,
+      "cli": 0,
+      "shell": 0,
+      "children": 0,
+      "bytes": 113280
+    },
+    {
+      "group": "B3",
+      "warm": true,
+      "n": 200,
+      "success": 200,
+      "p50": 54.97439999999915,
+      "p95": 76.72500000000036,
+      "setupP95": 156.10290000000003,
+      "http": 0,
+      "cli": 0,
+      "shell": 0,
+      "children": 0,
+      "bytes": 755200
+    }
+  ]
+}

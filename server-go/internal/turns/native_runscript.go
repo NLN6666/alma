@@ -188,6 +188,9 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	if !d.Approved {
 		return nil, &nativeToolError{Msg: runScriptDenialMessage(d)}
 	}
+	if t.staleAfterApproval() {
+		return nil, &nativeToolError{Msg: "STALE_CONTEXT"}
+	}
 
 	// --- session ---
 	open, host, err := t.runScriptOpen(ctx, b, toolCallID)

@@ -311,7 +311,8 @@ export function filterToolsByProjectBoundary<T>(tools: Record<string, T>, thread
     const out: Record<string, T> = {};
     let dropped = 0;
     for (const [key, tool] of Object.entries(tools)) {
-        const mcpServer = key.includes('__') ? key.split('__')[0] : null;
+        const origin = (tool as any)?.[Symbol.for('alma.mcpTool')]?.server;
+        const mcpServer = origin ?? (key.includes('__') ? key.split('__')[0] : null);
         if (mcpServer) {
             // MCP tool: allowed only when the server is allow-listed (a project
             // with only a tools list and no mcpServers list keeps MCP open).

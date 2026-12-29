@@ -1,0 +1,71 @@
+[
+  {
+    "tool": "Snapshot",
+    "tools": [
+      "Snapshot",
+      "ToolSearch",
+      "other__merge_pr"
+    ],
+    "active": null,
+    "result": {
+      "output": "A/128"
+    },
+    "dispatch": 1
+  },
+  {
+    "tool": "ToolSearch",
+    "tools": [
+      "Snapshot",
+      "ToolSearch",
+      "other__merge_pr"
+    ],
+    "active": null,
+    "result": {
+      "error": "Tool ToolSearch is not available in this turn",
+      "errorKind": "no-such-tool"
+    },
+    "dispatch": 0
+  },
+  {
+    "tool": "other__merge_pr",
+    "tools": [
+      "Snapshot",
+      "ToolSearch",
+      "other__merge_pr"
+    ],
+    "active": null,
+    "result": {
+      "error": "Tool other__merge_pr is not available in this turn",
+      "errorKind": "no-such-tool"
+    },
+    "dispatch": 0
+  },
+  {
+    "tool": "Unlisted",
+    "tools": [
+      "Snapshot",
+      "ToolSearch",
+      "other__merge_pr"
+    ],
+    "active": null,
+    "result": {
+      "errorKind": "no-such-tool",
+      "error": "SCOPE_DENIED"
+    },
+    "dispatch": 0
+  },
+  {
+    "tool": "Snapshot",
+    "tools": [
+      "Snapshot",
+      "ToolSearch",
+      "other__merge_pr"
+    ],
+    "active": [],
+    "result": {
+      "errorKind": "no-such-tool",
+      "error": "SCOPE_DENIED"
+    },
+    "dispatch": 0
+  }
+]

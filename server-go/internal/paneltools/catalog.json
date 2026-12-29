@@ -1,0 +1,387 @@
+{
+  "CollabContext": {
+    "scope": "both",
+    "description": "Only for missing summary fields or explicit refresh. No attachments, comments or dependencies. 已有摘要优先，缺失时查询状态、截止日期和交付要求。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "CollabRead": {
+    "scope": "task",
+    "description": "Read one linked task field directly, without a context lookup. Returns current data. For dependencies use dependencyCount. 直接查看依赖、评论、附件或交付记录。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "enum": [
+            "dependencies",
+            "comments",
+            "attachments",
+            "submission",
+            "description",
+            "checklist"
+          ]
+        },
+        "before": {
+          "description": "Omit on the first page. For older entries copy the decimal nextBefore string from the previous result exactly.",
+          "pattern": "^(0|[1-9][0-9]*)$",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 19
+        },
+        "refresh": {
+          "description": "Omit normally, including latest detail reads. Set true only for an explicit cache bypass.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabSearch": {
+    "scope": "workspace",
+    "description": "List authorized public projects. Call directly with {} for the first page, even if the workspace snapshot is empty. Use project only to read tasks inside a known project. 查询获准公开项目，首次列项目传空对象。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "description": "Only for tasks within one project. Use its exact UUID from a listing. Never pass a name, wildcard or empty string.",
+          "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "cursor": {
+          "description": "Omit for the first page. Copy only a returned cursor.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "CollabReadWorkspace": {
+    "scope": "workspace",
+    "description": "Read one public workspace task. 查看公开项目节点。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "before": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "task"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabOpen": {
+    "scope": "task",
+    "description": "Only on explicit navigation request. 打开画布或切换视图。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "tab": {
+          "type": "string",
+          "enum": [
+            "canvas",
+            "tasks",
+            "timeline",
+            "settings"
+          ]
+        }
+      },
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabStartTask": {
+    "scope": "task",
+    "description": "Start assigned Ready task. 开始已分配任务，不可领取。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabComment": {
+    "scope": "task",
+    "description": "Post one comment on the linked task after approval. Supply current version string and exact text. Wait for the result, never retry an uncertain write. 经审批发表评论。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "version",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabChecklist": {
+    "scope": "task",
+    "description": "Set an existing checklist item. 勾选清单。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "checked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "version",
+        "item",
+        "checked"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabSubmit": {
+    "scope": "task",
+    "description": "Submit the linked task for review using the current version string and submission object. 提交交付送审。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "submission": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "link": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "pullRequestUrls": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "maxItems": 32
+            },
+            "attachmentIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "maxItems": 32
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "version",
+        "submission"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabUpload": {
+    "scope": "workspace",
+    "description": "Upload one workspace file for a public task. 上传工作区相对路径文件。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "version",
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabWorkspaceSubmit": {
+    "scope": "workspace",
+    "description": "Submit one file uploaded under the current grant and task version. 提交当前授权和任务版本下已上传的交付文件。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "fileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "version",
+        "fileId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabWorkspaceComment": {
+    "scope": "workspace",
+    "description": "Publish comment on a public task. 公开项目任务评论。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "CollabSetPolicy": {
+    "scope": "workspace",
+    "description": "Change project data policy. 修改项目数据策略。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "policy": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "public",
+            "restricted"
+          ]
+        },
+        "localOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "policy",
+        "level",
+        "localOnly"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

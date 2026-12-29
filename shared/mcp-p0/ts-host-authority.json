@@ -1,0 +1,112 @@
+{
+  "requests": [
+    "whoami",
+    "get_task",
+    "whoami",
+    "claim_task",
+    "whoami",
+    "whoami",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "claim_task",
+    "whoami",
+    "get_task",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "get_task",
+    "whoami",
+    "claim_task",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "claim_task",
+    "whoami",
+    "get_task",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami",
+    "claim_task",
+    "whoami",
+    "whoami",
+    "whoami",
+    "get_task",
+    "whoami"
+  ],
+  "approvals": [
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp",
+    "mcp"
+  ],
+  "denied": [
+    "provider-account",
+    "restored-old-turn",
+    "oauth-scope",
+    "project-list",
+    "account",
+    "projects",
+    "config"
+  ],
+  "writes": [
+    "allowed",
+    "lost",
+    "cancel",
+    "mismatch",
+    "changed-in-flight"
+  ],
+  "lost": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"projectId\":\"project\",\"taskId\":\"lost\",\"ownerId\":\"one\",\"verifiedBy\":\"get_task\"}"
+      }
+    ]
+  },
+  "afterCancel": {
+    "__mcp_error": true,
+    "message": "OUTCOME_UNKNOWN"
+  },
+  "recovered": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"projectId\":\"project\",\"taskId\":\"cancel\",\"ownerId\":\"one\",\"verifiedBy\":\"get_task\"}"
+      }
+    ]
+  },
+  "mismatch": {
+    "__mcp_error": true,
+    "message": "OUTCOME_UNKNOWN"
+  },
+  "retried": {
+    "__mcp_error": true,
+    "message": "OUTCOME_UNKNOWN"
+  },
+  "changed": {
+    "__mcp_error": true,
+    "message": "OUTCOME_UNKNOWN"
+  }
+}

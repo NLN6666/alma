@@ -631,6 +631,9 @@ func (a *App) cmpNewChatSkillIDs() (ids any, ok bool) {
 
 func (a *App) cmpSetTools(key string, s cmpSel) {
 	if !s.auto {
+		if g := a.collab.grant; g != nil && g.thread == key {
+			g.clearTurn()
+		}
 		var builtIn, mcp []string
 		for _, t := range s.ids {
 			if strings.Contains(t, "__") {

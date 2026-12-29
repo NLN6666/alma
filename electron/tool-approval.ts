@@ -3,7 +3,7 @@ import { channelMappingService } from './channels/channel-mapping';
 import { beginUserWait, userWaitState } from './user-wait';
 import { databaseService } from './database-sqlite';
 
-export type ToolApprovalSource = 'bash' | 'acp' | 'ptc';
+export type ToolApprovalSource = 'bash' | 'acp' | 'ptc' | 'mcp';
 export type ToolApprovalDecisionReason = 'approved' | 'rejected' | 'timeout' | 'no-window' | 'aborted';
 export type ToolApprovalAction = 'allow_once' | 'allow_always' | 'deny' | 'deny_with_reason';
 
@@ -465,7 +465,7 @@ function finalizeRequest(requestId: string, outcome: Omit<ToolApprovalDecision, 
  * (toolapproval.Dispatcher.ApproveWaiting).
  */
 export function approveWaitingRequests(): number {
-    const ids = [...activeRequests.keys()];
+    const ids = [...activeRequests.keys()].filter(id => activeRequests.get(id)?.request.source !== 'mcp');
     for (const id of ids) finalizeRequest(id, { approved: true, reason: 'approved', action: 'allow_once' });
     return ids.length;
 }
@@ -549,6 +549,7 @@ function shouldSkipApprovalGlobally(): boolean {
  * phrase a prompt (the Bash analyzer's model call) check this first.
  */
 export function approvalWithoutAsking(input: ToolApprovalRequestInput): ToolApprovalDecision | null {
+    if (input.source === 'mcp' && process.env.ALMA_TOOL_APPROVAL !== 'deny') return null;
     // In headless mode ALMA_TOOL_APPROVAL decides: 'auto' (default) approves,
     // 'deny' refuses, and 'ask' falls through to the normal flow, which asks
     // the paired phone and denies when no client is connected to answer.
@@ -602,6 +603,8 @@ export async function requestToolApproval(input: ToolApprovalRequestInput): Prom
 }
 
 async function askForToolApproval(input: ToolApprovalRequestInput): Promise<ToolApprovalDecision> {
+    if (input.source === 'mcp' && (goServer || process.env.ALMA_TOOL_APPROVAL === 'deny'))
+        return { requestId: createRequestId(), approved: false, reason: 'rejected', action: 'deny' };
     if (goServer) return requestFromGo(input);
     ensureToolApprovalHandler();
 

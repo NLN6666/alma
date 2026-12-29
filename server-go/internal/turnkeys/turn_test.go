@@ -108,11 +108,11 @@ func TestKeysAutoHistoryMCPArtifactsSearchSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantEff := []string{"PresentationCreate", "Grep", "Bash", "srv-b__one", "srv-a__echo", "srv-a__count", "Write", "Edit", "Read", "Glob", "Skill", "Task"}
+	wantEff := []string{"PresentationCreate", "Grep", "Bash", "Write", "Edit", "Read", "Glob", "Skill", "Task", "ToolSearch"}
 	if !reflect.DeepEqual(res.EffectiveToolKeys, wantEff) {
 		t.Fatalf("eff = %v\nwant %v", res.EffectiveToolKeys, wantEff)
 	}
-	wantActive := append(append([]string{}, wantEff...), "ToolSearch", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "run_script", "TaskOutput", "BashOutput", "KillShell")
+	wantActive := append(append([]string{}, wantEff...), "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "run_script", "TaskOutput", "BashOutput", "KillShell")
 	if !reflect.DeepEqual(res.InitialActiveTools, wantActive) {
 		t.Fatalf("active = %v\nwant %v", res.InitialActiveTools, wantActive)
 	}
@@ -150,10 +150,10 @@ func TestKeysLoadedToolsStayActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(res.EffectiveToolKeys, []string{"Grep"}) {
+	if !reflect.DeepEqual(res.EffectiveToolKeys, []string{"Grep", "Read", "Glob", "Bash", "ToolSearch"}) {
 		t.Fatalf("eff = %v", res.EffectiveToolKeys)
 	}
-	want := []string{"Grep", "ToolSearch", "WebFetch", "plugin_deploy", "Read", "Bash", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "BashOutput", "KillShell"}
+	want := []string{"Grep", "Read", "Glob", "Bash", "ToolSearch", "WebFetch", "plugin_deploy", "AskUserQuestion", "widgetReadme", "widgetRenderer", "pieChart", "barChart", "BashOutput", "KillShell"}
 	if !reflect.DeepEqual(res.InitialActiveTools, want) {
 		t.Fatalf("active = %v\nwant %v", res.InitialActiveTools, want)
 	}
@@ -312,10 +312,8 @@ func TestTurnChildEnv(t *testing.T) {
 	}
 }
 
-// A large MCP server sends only its picked tools; a small one comes whole;
-// a row that named a large server whole (the old rule) carries none of it
-// (Discord: kenton).
-func TestKeysLargeServerPicksOnly(t *testing.T) {
+// Neither a historical expansion nor a new analysis pick pins an MCP definition.
+func TestKeysLargeServerDefersUnpinnedPicks(t *testing.T) {
 	e := newTurnEnv(t)
 	e.exec(t, `INSERT INTO chat_threads VALUES ('t1', 0, '{}')`)
 	var big []*jsonx.Object
@@ -340,7 +338,7 @@ func TestKeysLargeServerPicksOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Bash", all[2], all[7], "small__a", "small__b"}
+	want := []string{"Bash", "ToolSearch"}
 	if !reflect.DeepEqual(res.EffectiveToolKeys, want) {
 		t.Fatalf("eff = %v\nwant %v", res.EffectiveToolKeys, want)
 	}
@@ -350,7 +348,7 @@ func TestKeysLargeServerPicksOnly(t *testing.T) {
 			n++
 		}
 	}
-	if n != 2 {
+	if n != 0 || contains(res.InitialActiveTools, "small__a") || contains(res.InitialActiveTools, "small__b") {
 		t.Fatalf("%d big tools active: %v", n, res.InitialActiveTools)
 	}
 }
@@ -393,7 +391,7 @@ func TestKeysLongThreadHoldsNewPicks(t *testing.T) {
 	quiet := func(r *KeysRequest) { r.AnalysisTools, r.AnalysisMcpTools = anys(), anys() }
 
 	res := keys(nil, `{`+long+`}`)
-	if want := []string{"BrowserOpen", bigTool(5), "small__a"}; !reflect.DeepEqual(res.LaterTools, want) {
+	if want := []string{"BrowserOpen"}; !reflect.DeepEqual(res.LaterTools, want) {
 		t.Fatalf("later = %v, want %v", res.LaterTools, want)
 	}
 	// The tool list is what a turn without any pick has.
@@ -428,14 +426,13 @@ func TestKeysLongThreadHoldsNewPicks(t *testing.T) {
 		}
 	}
 	// A row without usage (the user's own message) changes nothing.
-	if res := keys(nil, `{`+long+`}`, `{}`); len(res.LaterTools) != 3 {
+	if res := keys(nil, `{`+long+`}`, `{}`); len(res.LaterTools) != 1 {
 		t.Errorf("after a message: later = %v", res.LaterTools)
 	}
-	// A stopped reply has no usage either, but says which tools it ran with:
-	// they stay, and the thread is still a long one.
+	// A stopped reply cannot restore unpinned MCP tools.
 	res = keys(nil, `{`+long+`}`, `{"stopped":true,"turnEndReason":"abort","loadedTools":["ToolSearch","small__b","small__a"]}`)
-	if active := strings.Join(res.InitialActiveTools, " "); !strings.Contains(active, "small__a") || !strings.Contains(active, "small__b") ||
-		!reflect.DeepEqual(res.LaterTools, []string{"BrowserOpen", bigTool(5)}) {
+	if active := strings.Join(res.InitialActiveTools, " "); strings.Contains(active, "small__") || strings.Contains(active, "big__") ||
+		!reflect.DeepEqual(res.LaterTools, []string{"BrowserOpen"}) {
 		t.Errorf("after a stopped reply: later = %v, active = %s", res.LaterTools, active)
 	}
 }
@@ -467,23 +464,20 @@ func TestKeysLongThreadHoldsAutoSkillTools(t *testing.T) {
 	}
 
 	// Long thread: auto-picked skill needs Read (new) and Write (earlier auto pick).
-	// Neither joins InitialActiveTools; only the newly picked Read joins LaterTools,
-	// deduplicated with AnalysisTools. Eager PresentationCreate loads immediately.
+	// Coding core stays available. Only WebFetch should be deferred.
 	res := run(KeysRequest{
 		AnalysisTools:      anys("Read"),
 		SkillRequiredTools: anys("Bash", "Skill", "Write", "Read", "WebFetch", "PresentationCreate"),
 		SkillAutoTools:     anys("Write", "Read", "WebFetch"),
 		SkillPickedTools:   anys("Read", "WebFetch"),
 	}, longRow)
-	for _, held := range []string{"Read", "Write", "WebFetch"} {
-		if contains(res.InitialActiveTools, held) || contains(res.EffectiveToolKeys, held) {
-			t.Fatalf("%s leaked into long thread active=%v eff=%v", held, res.InitialActiveTools, res.EffectiveToolKeys)
-		}
+	if !contains(res.InitialActiveTools, "Read") || !contains(res.InitialActiveTools, "Write") || contains(res.InitialActiveTools, "WebFetch") || contains(res.EffectiveToolKeys, "WebFetch") {
+		t.Fatalf("wrong core or deferred skill: %+v", res)
 	}
 	if !contains(res.InitialActiveTools, "PresentationCreate") {
 		t.Fatalf("eager skill tool PresentationCreate missing: %v", res.InitialActiveTools)
 	}
-	if want := []string{"Read", "WebFetch"}; !reflect.DeepEqual(res.LaterTools, want) {
+	if want := []string{"WebFetch"}; !reflect.DeepEqual(res.LaterTools, want) {
 		t.Fatalf("later = %v, want %v", res.LaterTools, want)
 	}
 
@@ -495,7 +489,7 @@ func TestKeysLongThreadHoldsAutoSkillTools(t *testing.T) {
 		SkillAutoTools:     anys("Write", "WebFetch"),
 		SkillPickedTools:   anys("WebFetch"),
 	}, longRow, withLoaded)
-	if !contains(res.InitialActiveTools, "WebFetch") || contains(res.InitialActiveTools, "Write") || len(res.LaterTools) != 0 {
+	if !contains(res.InitialActiveTools, "WebFetch") || !contains(res.InitialActiveTools, "Write") || len(res.LaterTools) != 0 {
 		t.Fatalf("after mid-turn load: active=%v later=%v", res.InitialActiveTools, res.LaterTools)
 	}
 

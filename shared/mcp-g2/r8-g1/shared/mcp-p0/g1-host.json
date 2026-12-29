@@ -1,0 +1,2882 @@
+{
+  "catalogs": {
+    "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8": [
+      "AskUserQuestion",
+      "AttemptCompletion",
+      "Bash",
+      "BashOutput",
+      "BrowserBack",
+      "BrowserClick",
+      "BrowserClose",
+      "BrowserEval",
+      "BrowserForward",
+      "BrowserOpen",
+      "BrowserRead",
+      "BrowserReadDom",
+      "BrowserReload",
+      "BrowserScreenshot",
+      "BrowserType",
+      "ChromeRelayBack",
+      "ChromeRelayClick",
+      "ChromeRelayCloseTab",
+      "ChromeRelayEval",
+      "ChromeRelayForward",
+      "ChromeRelayListTabs",
+      "ChromeRelayNavigate",
+      "ChromeRelayRead",
+      "ChromeRelayReadDom",
+      "ChromeRelayScreenshot",
+      "ChromeRelayScroll",
+      "ChromeRelayType",
+      "ChromeRelayUpload",
+      "Edit",
+      "Glob",
+      "Grep",
+      "KillShell",
+      "PresentationCreate",
+      "PresentationExtractMaterial",
+      "PresentationInspectTemplate",
+      "PresentationListDesigns",
+      "PresentationListIcons",
+      "PresentationListLayouts",
+      "PresentationRender",
+      "PresentationReview",
+      "PresentationUpsertSlide",
+      "PresentationValidate",
+      "Read",
+      "Skill",
+      "SlashCommand",
+      "Task",
+      "TaskOutput",
+      "ToolSearch",
+      "WebFetch",
+      "WebSearch",
+      "Write",
+      "barChart",
+      "desk__claim_task",
+      "desk__get_checks",
+      "desk__get_task",
+      "desk__get_task_log",
+      "desk__get_task_status",
+      "desk__list_tasks",
+      "desk__merge_pr",
+      "desk__search_tasks",
+      "pieChart",
+      "widgetReadme",
+      "widgetRenderer"
+    ],
+    "c8ec340cf882c64632682085bcb3c53d3b5b67a572633d18ebcce52003cf23e8": [
+      "AskUserQuestion",
+      "AttemptCompletion",
+      "Bash",
+      "BashOutput",
+      "BrowserBack",
+      "BrowserClick",
+      "BrowserClose",
+      "BrowserEval",
+      "BrowserForward",
+      "BrowserOpen",
+      "BrowserRead",
+      "BrowserReadDom",
+      "BrowserReload",
+      "BrowserScreenshot",
+      "BrowserType",
+      "ChromeRelayBack",
+      "ChromeRelayClick",
+      "ChromeRelayCloseTab",
+      "ChromeRelayEval",
+      "ChromeRelayForward",
+      "ChromeRelayListTabs",
+      "ChromeRelayNavigate",
+      "ChromeRelayRead",
+      "ChromeRelayReadDom",
+      "ChromeRelayScreenshot",
+      "ChromeRelayScroll",
+      "ChromeRelayType",
+      "ChromeRelayUpload",
+      "Edit",
+      "Glob",
+      "Grep",
+      "KillShell",
+      "PresentationCreate",
+      "PresentationExtractMaterial",
+      "PresentationInspectTemplate",
+      "PresentationListDesigns",
+      "PresentationListIcons",
+      "PresentationListLayouts",
+      "PresentationRender",
+      "PresentationReview",
+      "PresentationUpsertSlide",
+      "PresentationValidate",
+      "Read",
+      "Skill",
+      "SlashCommand",
+      "Task",
+      "TaskOutput",
+      "ToolSearch",
+      "WebFetch",
+      "WebSearch",
+      "Write",
+      "barChart",
+      "pieChart",
+      "widgetReadme",
+      "widgetRenderer"
+    ],
+    "3d41fc50f997a564fbb186608d4816f529033828f6ce08ffd02e634a30a38b9f": [
+      "desk__merge_pr"
+    ],
+    "15a0c1d59f67a9d8648980ab82b5b4c4018518992cf56da6f52508ff64dbe20e": [
+      "desk__claim_task"
+    ],
+    "fd3226ebfe0637690c23e8d6b13336b1efc88897a7368308ba8903904ab7133d": [
+      "Read"
+    ],
+    "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b": null
+  },
+  "traces": [
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 1,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "deny",
+      "name": "legacy-restart",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"claim task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\",\"inputSchema\":{\"type\":\"object\"}}]}",
+        "APPROVAL_REQUIRED"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"claim task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "budget",
+      "name": "budget",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_task",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"task\",\"found\":5,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"},{\"id\":\"desk__get_task\",\"name\":\"get_task\",\"type\":\"mcp\",\"description\":\"get_task\",\"serverName\":\"desk\"}],\"candidates\":[{\"id\":\"desk__get_task_status\",\"summary\":\"get_task_status\",\"serverName\":\"desk\",\"operation\":\"READ\"},{\"id\":\"desk__list_tasks\",\"summary\":\"list_tasks\",\"serverName\":\"desk\",\"operation\":\"SEARCH\"},{\"id\":\"desk__search_tasks\",\"summary\":\"search_tasks\",\"serverName\":\"desk\",\"operation\":\"SEARCH\"}],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"task\",\"type\":\"mcp\",\"limit\":5}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "tiny",
+      "name": "tiny",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[],\"candidates\":[{\"id\":\"desk__claim_task\",\"summary\":\"claim_task\",\"serverName\":\"desk\",\"operation\":\"EXECUTE\"}],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OVER_BUDGET\"}"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "no-match",
+      "name": "no-match",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"查天气\",\"found\":0,\"tools\":[],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"NO_MATCH\"}"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"查天气\"}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "unavailable",
+      "name": "unavailable",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":0,\"tools\":[],\"error\":\"SEARCH_UNAVAILABLE\"}"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ]
+      ],
+      "visible": "c8ec340cf882c64632682085bcb3c53d3b5b67a572633d18ebcce52003cf23e8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "description",
+      "name": "refresh-description",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "schema",
+      "name": "refresh-schema",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "effect",
+      "name": "refresh-effect",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "removed",
+      "name": "refresh-removed",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "desk__merge_pr",
+          "merge.preflight",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__merge_pr",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__merge_pr",
+          "execMCP.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "desk__merge_pr": 1
+      },
+      "fallback": 0,
+      "getPR": 2,
+      "merge": 1,
+      "mode": "head-keep",
+      "name": "head-keep",
+      "requests": [
+        [
+          "desk__merge_pr"
+        ],
+        [
+          "desk__merge_pr"
+        ]
+      ],
+      "results": [
+        "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128,\"merged\":true}"
+      ],
+      "target": [
+        [
+          "desk__merge_pr",
+          "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128,\"head\":\"h1\"}"
+        ]
+      ],
+      "visible": "3d41fc50f997a564fbb186608d4816f529033828f6ce08ffd02e634a30a38b9f"
+    },
+    {
+      "audit": [
+        [
+          "desk__merge_pr",
+          "merge.preflight",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__merge_pr",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__merge_pr",
+          "execMCP.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 2,
+      "merge": 0,
+      "mode": "head-change",
+      "name": "head-change",
+      "requests": [
+        [
+          "desk__merge_pr"
+        ],
+        [
+          "desk__merge_pr"
+        ]
+      ],
+      "results": [
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "desk__merge_pr",
+          "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128,\"head\":\"h1\"}"
+        ]
+      ],
+      "visible": "3d41fc50f997a564fbb186608d4816f529033828f6ce08ffd02e634a30a38b9f"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__get_checks",
+          "execMCP",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 1,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1,
+        "desk__get_checks": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "ci-valid",
+      "name": "ci-valid",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__get_checks\",\"found\":1,\"tools\":[{\"id\":\"desk__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"description\":\"get_checks\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128,\"status\":\"success\"}"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__get_checks\"}"
+        ],
+        [
+          "desk__get_checks",
+          "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__get_checks",
+          "execMCP",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 1,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1,
+        "desk__get_checks": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "ci-foreign",
+      "name": "ci-foreign",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__get_checks\",\"found\":1,\"tools\":[{\"id\":\"desk__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"description\":\"get_checks\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "SCOPE_DENIED"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__get_checks\"}"
+        ],
+        [
+          "desk__get_checks",
+          "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "ci-extra",
+      "name": "ci-extra",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__get_checks\",\"found\":1,\"tools\":[{\"id\":\"desk__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"description\":\"get_checks\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "SCOPE_DENIED"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__get_checks\"}"
+        ],
+        [
+          "desk__get_checks",
+          "{\"projectId\":\"A\",\"repository\":\"repo\",\"pr\":128,\"text\":\"unapproved\"}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "ci-project",
+      "name": "ci-project",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__get_checks"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__get_checks\",\"found\":1,\"tools\":[{\"id\":\"desk__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"description\":\"get_checks\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "SCOPE_DENIED"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__get_checks\"}"
+        ],
+        [
+          "desk__get_checks",
+          "{\"projectId\":\"B\",\"repository\":\"repo\",\"pr\":128}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": null,
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "unversioned",
+      "name": "unversioned",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "AI_NoSuchToolError: Model tried to call unavailable tool 'other__hidden'. Available tools: Bash, BashOutput, KillShell, Read, Write, Edit, Glob, Grep, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion."
+      ],
+      "target": [
+        [
+          "other__hidden",
+          "{}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": null,
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "stage",
+      "name": "stage-missing",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "AI_NoSuchToolError: Model tried to call unavailable tool 'Advisor'. Available tools: Bash, BashOutput, KillShell, Read, Write, Edit, Glob, Grep, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion."
+      ],
+      "target": [
+        [
+          "Advisor",
+          "{}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": null,
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "stage",
+      "name": "stage-failed",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "AI_NoSuchToolError: Model tried to call unavailable tool 'Advisor'. Available tools: Bash, BashOutput, KillShell, Read, Write, Edit, Glob, Grep, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion."
+      ],
+      "target": [
+        [
+          "Advisor",
+          "{}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": null,
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "stage",
+      "name": "stage-mismatch",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "AI_NoSuchToolError: Model tried to call unavailable tool 'Advisor'. Available tools: Bash, BashOutput, KillShell, Read, Write, Edit, Glob, Grep, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion."
+      ],
+      "target": [
+        [
+          "Advisor",
+          "{}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": null,
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "stage",
+      "name": "stage-rollback",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "AI_NoSuchToolError: Model tried to call unavailable tool 'Advisor'. Available tools: Bash, BashOutput, KillShell, Read, Write, Edit, Glob, Grep, ToolSearch, widgetReadme, widgetRenderer, pieChart, barChart, AskUserQuestion."
+      ],
+      "target": [
+        [
+          "Advisor",
+          "{}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "project",
+      "name": "legacy",
+      "requests": [
+        [
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "15a0c1d59f67a9d8648980ab82b5b4c4018518992cf56da6f52508ff64dbe20e"
+    },
+    {
+      "audit": [
+        [
+          "Read",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__claim_task",
+          "execMCP.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          true
+        ],
+        [
+          "Write",
+          "tool.Execute",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "Write",
+          "tool.Execute.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 2,
+      "checks": 0,
+      "claim": 1,
+      "dispatch": {
+        "Read": 1,
+        "ToolSearch": 1,
+        "Write": 1,
+        "desk__claim_task": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "wire",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "seed-marker",
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "[{\"type\":\"text\",\"text\":\"ok\"}]",
+        "{\"file_path\":\"out.txt\",\"bytes_written\":5,\"updatedAt\":\"2026-12-29T11:03:39.639Z\"}"
+      ],
+      "target": [
+        [
+          "Read",
+          "{\"file_path\":\"seed.txt\"}"
+        ],
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ],
+        [
+          "Write",
+          "{\"file_path\":\"out.txt\",\"content\":\"saved\"}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "Read",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "Read": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "wire",
+      "requests": [
+        [
+          "Read"
+        ],
+        [
+          "Read"
+        ]
+      ],
+      "results": [
+        "seed-marker"
+      ],
+      "target": [
+        [
+          "Read",
+          "{\"file_path\":\"seed.txt\"}"
+        ]
+      ],
+      "visible": "fd3226ebfe0637690c23e8d6b13336b1efc88897a7368308ba8903904ab7133d"
+    },
+    {
+      "audit": null,
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "wire",
+      "requests": [
+        []
+      ],
+      "results": null,
+      "target": null,
+      "visible": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "audit": [
+        [
+          "Write",
+          "tool.Execute",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "deny",
+      "name": "write-deny",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "{\"__policy_denied\":true,\"decision\":\"ASK\",\"reason\":\"APPROVAL_REQUIRED\",\"error\":\"APPROVAL_REQUIRED\"}"
+      ],
+      "target": [
+        [
+          "Write",
+          "{\"file_path\":\"out.txt\",\"content\":\"saved\"}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "Write",
+          "tool.Execute",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "expire",
+      "name": "write-expire",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ]
+      ],
+      "results": [
+        "{\"__policy_denied\":true,\"decision\":\"ASK\",\"reason\":\"APPROVAL_REQUIRED\",\"error\":\"APPROVAL_REQUIRED\"}"
+      ],
+      "target": [
+        [
+          "Write",
+          "{\"file_path\":\"out.txt\",\"content\":\"saved\"}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "deny",
+      "name": "deny",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "APPROVAL_REQUIRED"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "expire",
+      "name": "expire",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "APPROVAL_REQUIRED"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "account",
+      "name": "account",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "project",
+      "name": "project",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__claim_task",
+          "execMCP.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "remote",
+      "name": "remote",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "revoke",
+      "name": "revoke",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        []
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__claim_task",
+          "execMCP.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          true
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 1,
+      "dispatch": {
+        "ToolSearch": 1,
+        "desk__claim_task": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "readback",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "OUTCOME_UNKNOWN"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "desk__claim_task",
+          "reconcile",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {},
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "readback",
+      "requests": [
+        [
+          "desk__claim_task"
+        ],
+        [
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "OUTCOME_UNKNOWN"
+      ],
+      "target": [
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":2}"
+        ]
+      ],
+      "visible": "15a0c1d59f67a9d8648980ab82b5b4c4018518992cf56da6f52508ff64dbe20e"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "reconcile",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 0,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "readback",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "{\"projectId\":\"A\",\"taskId\":\"T\",\"ownerId\":\"U1\",\"verifiedBy\":\"get_task\"}"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":2}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    },
+    {
+      "audit": [
+        [
+          "ToolSearch",
+          "tool.Execute",
+          "ALLOW",
+          "OK",
+          true
+        ],
+        [
+          "desk__claim_task",
+          "execMCP",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ],
+        [
+          "desk__claim_task",
+          "execMCP.approved",
+          "ASK",
+          "APPROVAL_REQUIRED",
+          false
+        ]
+      ],
+      "aux": 0,
+      "cards": 1,
+      "checks": 0,
+      "claim": 0,
+      "dispatch": {
+        "ToolSearch": 1
+      },
+      "fallback": 0,
+      "getPR": 0,
+      "merge": 0,
+      "mode": "allow",
+      "name": "readback",
+      "requests": [
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ],
+        [
+          "Bash",
+          "BashOutput",
+          "KillShell",
+          "Read",
+          "Write",
+          "Edit",
+          "Glob",
+          "Grep",
+          "ToolSearch",
+          "widgetReadme",
+          "widgetRenderer",
+          "pieChart",
+          "barChart",
+          "AskUserQuestion",
+          "desk__claim_task"
+        ]
+      ],
+      "results": [
+        "{\"query\":\"desk__claim_task\",\"found\":1,\"tools\":[{\"id\":\"desk__claim_task\",\"name\":\"claim_task\",\"type\":\"mcp\",\"description\":\"claim_task\",\"serverName\":\"desk\"}],\"candidates\":[],\"catalogRevision\":\"c4f01304b2b0c\",\"tokenizer\":\"bm25-v1\",\"status\":\"OK\"}",
+        "STALE_CONTEXT"
+      ],
+      "target": [
+        [
+          "ToolSearch",
+          "{\"query\":\"desk__claim_task\"}"
+        ],
+        [
+          "desk__claim_task",
+          "{\"projectId\":\"A\",\"taskId\":\"T\",\"version\":1}"
+        ]
+      ],
+      "visible": "68109da2e0313ff38f61842bf8fe2a4d04635e1f658f8bfdd5fede3f78dbe8d8"
+    }
+  ]
+}

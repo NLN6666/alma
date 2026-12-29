@@ -29,6 +29,16 @@ afterEach(() => {
 });
 const request = () => requestToolApproval({ source: 'bash', title: 'Fixture', message: 'printf fixture', threadId: 'fixture-thread' });
 describe('one host approval state across IPC and authenticated handoff', () => {
+    it('never turns a scoped MCP request into a standing or bulk approval', async () => {
+        cleanup.push(subscribeToolApprovals(() => {}));
+        for (let i = 0; i < 2; i++) {
+            const request = requestToolApproval({ source: 'mcp', title: 'MCP', message: 'test', threadId: 'fixture-thread' });
+            expect(approveWaitingRequests()).toBe(0);
+            const [pending] = getPendingToolApprovals();
+            expect(respondToToolApproval(pending.requestId, { action: 'allow_always' })).toBe(true);
+            expect((await request).approved).toBe(true);
+        }
+    });
     it('registers before a synchronous transport response', async () => {
         cleanup.push(
             subscribeToolApprovals(event => {

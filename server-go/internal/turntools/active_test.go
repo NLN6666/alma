@@ -5,24 +5,22 @@ import (
 	"testing"
 )
 
-// TestGateChosenTools: turn-tool-gate.ts gateChosenTools — the picked tools,
-// the always-on ones, the skills' and the artifact tools with companions, in
-// the catalog's order; the active list keeps its own order first; never
-// ToolSearch.
+// TestGateChosenTools verifies the strict manual-selection boundary:
+// manually picked tools are intersected with catalog (never ToolSearch) and
+// are NOT widened by AlwaysActive, Skill requirements, Artifact tools, or
+// companion tools.
 func TestGateChosenTools(t *testing.T) {
 	catalog := []string{"ToolSearch", "Bash", "BashOutput", "KillShell", "Task", "TaskOutput", "WebFetch", "Read", "pieChart", "Grep"}
 	gated, active := GateChosenTools(catalog, []string{"WebFetch", "ToolSearch", "Grep"}, []string{"WebFetch", "Task"}, []string{"Grep"}, false)
-	if want := []string{"Task", "TaskOutput", "WebFetch", "pieChart", "Grep"}; !reflect.DeepEqual(gated, want) {
+	if want := []string{"Task", "WebFetch"}; !reflect.DeepEqual(gated, want) {
 		t.Fatalf("gated %v, want %v", gated, want)
 	}
-	if want := []string{"WebFetch", "Grep", "Task", "pieChart", "TaskOutput"}; !reflect.DeepEqual(active, want) {
+	if want := []string{"WebFetch", "Task"}; !reflect.DeepEqual(active, want) {
 		t.Fatalf("active %v, want %v", active, want)
 	}
+	// Explicit empty manual selection stays empty even in artifact mode.
 	gated, active = GateChosenTools(catalog, []string{}, []string{}, []string{}, true)
-	if want := []string{"Bash", "BashOutput", "KillShell", "Read", "pieChart"}; !reflect.DeepEqual(gated, want) {
-		t.Fatalf("artifacts gated %v, want %v", gated, want)
-	}
-	if want := []string{"pieChart", "Read", "Bash", "BashOutput", "KillShell"}; !reflect.DeepEqual(active, want) {
-		t.Fatalf("artifacts active %v, want %v", active, want)
+	if len(gated) != 0 || len(active) != 0 {
+		t.Fatalf("empty manual selection widened: gated=%v active=%v", gated, active)
 	}
 }

@@ -17,6 +17,7 @@ import crypto from 'crypto';
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientMetadata, OAuthTokens, OAuthClientInformationMixed } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { loadMcpSdk } from './mcp-sdk';
+import { invalidateMcpCredentials } from './mcp-policy';
 import { databaseService as db } from './database-sqlite';
 
 // Constants
@@ -205,6 +206,7 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
     }
 
     async saveTokens(tokens: OAuthTokens): Promise<void> {
+        invalidateMcpCredentials(this.serverId);
         const now = Math.floor(Date.now() / 1000);
         db.saveMCPOAuthToken(this.serverId, {
             accessToken: encryptString(tokens.access_token),
@@ -258,6 +260,7 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
     }
 
     async invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier'): Promise<void> {
+        if(scope!=='verifier')invalidateMcpCredentials(this.serverId);
         console.log(`[MCP OAuth:${this.serverId}] Invalidating credentials:`, scope);
 
         switch (scope) {
@@ -699,6 +702,9 @@ class MCPOAuthManager {
      * Revoke OAuth for a server
      */
     revokeOAuth(serverId: string): void {
+        invalidateMcpCredentials(serverId);
+        const server = db.getMCPServerById(serverId);
+        if (server && server.name !== serverId) invalidateMcpCredentials(server.name);
         const provider = this.providers.get(serverId);
         if (provider) {
             provider.invalidateCredentials('all');

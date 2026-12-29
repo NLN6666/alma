@@ -1,0 +1,12 @@
+{
+  "decision": "passed",
+  "authority": "Commander, TASKS v2 L198-199, 2026-12-29",
+  "commit": "a16471f18bcc25a519df1567ba18db12ae9da07f",
+  "policy": "synthetic-u1-v1",
+  "scope": "B3 loopback fixture only",
+  "B4": false,
+  "rolledBack": false,
+  "G1": {"passed": 19, "total": 19, "version": "p0-v1", "sha256": "ed003d5dae2a5946519a2774d852bcb977e46118453cefc0498c8548a09a9dc1"},
+  "G2": {"passed": 17, "total": 17, "version": "TASKS-v2-R8", "sha256": "598da4ea12518bdaba69897906121cf394584b7a68e765995edf6656bebc275b", "artifacts": 77},
+  "limitations": "G2-R8.md and r8/g2-record.json retain all failures including model omissions. No G3 or release approval."
+}

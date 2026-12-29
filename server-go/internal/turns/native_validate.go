@@ -42,6 +42,7 @@ const (
 )
 
 type nvField struct {
+	trim     bool
 	name     string
 	kind     nvKind
 	optional bool
@@ -50,9 +51,9 @@ type nvField struct {
 	maxLen   int  // z.string().max(n) (0: none)
 	digits   bool // nvNumber: taskSchema's preprocess, a digits-only string read as a number
 	enum     []string
-	positive bool // .positive(); otherwise .nonnegative() for ints
-	atLeast1 bool // with positive: the schema says .min(1), which zod words differently
-	nonneg   bool // nvNumber's .min(0)
+	positive bool    // .positive(); otherwise .nonnegative() for ints
+	atLeast1 bool    // with positive: the schema says .min(1), which zod words differently
+	nonneg   bool    // nvNumber's .min(0)
 	min      float64 // .min(n, minMsg)
 	minMsg   string
 	max      float64
@@ -181,9 +182,12 @@ var nativeSchemas = map[string][]nvField{
 		nvDef(nvField{name: "include_markdown", kind: nvPlainBool}, false),
 	},
 	"ToolSearch": {
-		{name: "query", kind: nvString, minLen: 1},
+		{name: "query", kind: nvString, minLen: 1, maxLen: 2048, trim: true},
+		nvOpt(nvField{name: "server", kind: nvStrArray, minItems: 1, minLen: 1, trim: true}),
+		nvOpt(nvField{name: "resource", kind: nvStrArray, minLen: 1, trim: true}),
+		nvOpt(nvField{name: "operation", kind: nvStrArray, enum: []string{"SEARCH", "READ", "CREATE", "UPDATE", "DELETE", "EXECUTE", "UNKNOWN"}}),
 		nvDef(nvField{name: "type", kind: nvString, enum: []string{"builtin", "mcp", "plugin", "all"}}, "all"),
-		nvDef(nvField{name: "limit", kind: nvInt, positive: true, max: 50}, float64(20)),
+		nvOpt(nvField{name: "limit", kind: nvInt, positive: true, max: 50}),
 	},
 	"SlashCommand": {{name: "command", kind: nvString, minLen: 1}},
 	// taskSchema.ts taskInputSchema, with the superRefine in nativeRefine.
@@ -230,9 +234,9 @@ var nativeSchemas = map[string][]nvField{
 	"ChromeRelayBack":     {{name: "tabId", kind: nvNumber}},
 	"ChromeRelayForward":  {{name: "tabId", kind: nvNumber}},
 	"ChromeRelayCloseTab": {{name: "tabId", kind: nvNumber}},
-	"BrowserOpen":        {{name: "url", kind: nvURL}},
-	"BrowserClick":       {nvStr("selector")},
-	"BrowserEval":        {nvStr("code")},
+	"BrowserOpen":         {{name: "url", kind: nvURL}},
+	"BrowserClick":        {nvStr("selector")},
+	"BrowserEval":         {nvStr("code")},
 	"BrowserType": {
 		nvStr("selector"),
 		nvStr("text"),
@@ -346,6 +350,9 @@ func (f nvField) check(x any) (any, bool) {
 	switch f.kind {
 	case nvString:
 		s, ok := x.(string)
+		if f.trim {
+			s = strings.Trim(s, nvJSSpace)
+		}
 		if !ok || htmlmd.UTF16Len(s) < f.minLen || f.maxLen != 0 && htmlmd.UTF16Len(s) > f.maxLen {
 			return nil, false
 		}
@@ -419,12 +426,15 @@ func (f nvField) check(x any) (any, bool) {
 		return n, true
 	case nvStrArray:
 		a, ok := x.([]any)
-		if !ok {
+		if !ok || len(a) < f.minItems {
 			return nil, false
 		}
 		out := make([]any, len(a))
 		for i, e := range a {
 			s, ok := e.(string)
+			if f.trim {
+				s = strings.Trim(s, nvJSSpace)
+			}
 			if !ok || (f.enum != nil && !slices.Contains(f.enum, s)) || htmlmd.UTF16Len(s) < f.minLen {
 				return nil, false
 			}

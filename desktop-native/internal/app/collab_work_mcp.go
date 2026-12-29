@@ -5,19 +5,30 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // Credentials live outside workspace settings and never cross the WebView or model boundary.
-type workAgent struct{ Panel, Project, User, Token string }
+type workAgent struct {
+	Panel, Project, User, Token   string
+	credentialFile, credentialEnv string
+	hostGrant                     func(workAgent, string, any) bool
+}
 
 var errWorkAgent = errors.New("只读 MCP 身份、项目范围或任务版本未通过核验。请重新授权。")
 
 func workAgentFor(panel string, i linkIdentity) (workAgent, error) {
-	return panelAgentFor(os.Getenv("ALMA_COLLAB_MCP_FILE"), panel, i)
+	return panelAgentFromEnv("ALMA_COLLAB_MCP_FILE", panel, i)
+}
+
+func panelAgentFromEnv(key, panel string, i linkIdentity) (workAgent, error) {
+	ag, err := panelAgentFor(os.Getenv(key), panel, i)
+	ag.credentialEnv = key
+	return ag, err
 }
 
 func panelAgentFor(path, panel string, i linkIdentity) (workAgent, error) {
@@ -28,6 +39,7 @@ func panelAgentFor(path, panel string, i linkIdentity) (workAgent, error) {
 	}
 	for _, r := range rows {
 		if r.Panel == panel && r.Project == i.Project && r.User == i.User && strings.HasPrefix(r.Token, "cpat_") {
+			r.credentialFile = path
 			return r, nil
 		}
 	}
@@ -38,47 +50,71 @@ type panelRefusal string
 
 func (e panelRefusal) Error() string { return "协作服务拒绝了操作：" + string(e) }
 
-func (ag workAgent) call(ctx context.Context, name string, args any, out any) error {
-	client := http.Client{
-		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: x3CustomTLS()},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+// A changed token requires a fresh scope check. Never silently upgrade an
+// already checked identity to the replacement credentials.
+func (ag workAgent) currentToken(name string, args any) (string, error) {
+	if ag.credentialFile == "" {
+		// Host-issued, request-scoped credentials are owned by the caller.
+		if ag.Token == "" || ag.hostGrant == nil || !ag.hostGrant(ag, name, args) {
+			return "", errWorkAgent
+		}
+		return ag.Token, nil
 	}
-	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+	if ag.credentialEnv != "" && os.Getenv(ag.credentialEnv) != ag.credentialFile {
+		return "", errWorkAgent
+	}
+	fresh, err := panelAgentFor(ag.credentialFile, ag.Panel, linkIdentity{User: ag.User, Project: ag.Project})
+	if err != nil || fresh.Token != ag.Token {
+		return "", errWorkAgent
+	}
+	return fresh.Token, nil
+}
+
+var panelRequestID atomic.Uint64
+
+func (ag workAgent) call(ctx context.Context, name string, args any, out any) error {
+	if ag.Panel == "" || collabBase(ag.Panel) != ag.Panel {
+		return errWorkAgent
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	id := panelRequestID.Add(1)
+	data, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+	if err != nil {
+		return errWorkAgent
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", ag.Panel+"mcp", bytes.NewReader(data))
 	if err != nil {
 		return errWorkAgent
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+ag.Token)
-	resp, err := client.Do(req)
+	req.GetBody = nil // no transparent replay, including writes with a lost receipt
+	client, err := panelClients.client(req.URL)
 	if err != nil {
 		return errWorkAgent
+	}
+	token, err := ag.currentToken(name, args)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return panelCallFailure(ctx)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return errWorkAgent
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	reply, err := readPanelResponse(resp, id)
 	if err != nil {
-		return errWorkAgent
+		return panelCallFailure(ctx)
 	}
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		for _, line := range bytes.Split(raw, []byte("\n")) {
-			if bytes.HasPrefix(line, []byte("data:")) {
-				raw = bytes.TrimSpace(line[5:])
-				break
-			}
-		}
+	if _, err := ag.currentToken(name, args); err != nil || ctx.Err() != nil {
+		return panelCallFailure(ctx)
 	}
-	var reply struct {
-		ID     int
-		Result struct {
-			IsError bool
-			Content []struct{ Type, Text string }
-		}
-	}
-	if json.Unmarshal(raw, &reply) != nil || reply.ID != 1 || len(reply.Result.Content) != 1 || reply.Result.Content[0].Type != "text" {
+	if len(reply.Result.Content) != 1 || reply.Result.Content[0].Type != "text" {
 		return errWorkAgent
 	}
 	text := reply.Result.Content[0].Text
@@ -89,10 +125,37 @@ func (ag workAgent) call(ctx context.Context, name string, args any, out any) er
 		}
 		return panelRefusal(code)
 	}
+	switch name {
+	case "start_task", "comment_task", "set_checklist_item", "submit_task":
+		// A successful JSON-RPC envelope is not a business receipt.
+		var receipt map[string]json.RawMessage
+		if strings.TrimSpace(text) != "true" {
+			if json.Unmarshal([]byte(text), &receipt) != nil {
+				return errWorkAgent
+			}
+			switch string(receipt["ok"]) {
+			case "false":
+				return panelRefusal("OPERATION_FAILED")
+			case "true":
+				if e := receipt["error"]; e != nil && string(e) != "null" {
+					return errWorkAgent
+				}
+			default:
+				return errWorkAgent
+			}
+		}
+	}
 	if json.Unmarshal([]byte(text), out) != nil {
 		return errWorkAgent
 	}
 	return nil
+}
+
+func panelCallFailure(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return errors.Join(errWorkAgent, ctx.Err())
+	}
+	return errWorkAgent
 }
 
 func (ag workAgent) check(ctx context.Context, i linkIdentity) error {

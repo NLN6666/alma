@@ -15,6 +15,7 @@
  * carries its own definition.
  */
 import { createHash } from 'crypto';
+import { requireP3Tool } from './mcp-stage';
 import { toolSchemas } from './go-turn-bridge';
 import { builtInEditTools, builtInTools } from './tools/builtInTools';
 
@@ -24,6 +25,7 @@ export type BuiltInCatalog = { tools: Array<Record<string, unknown>>; hashlineEd
 
 /** The catalog: every builtInTools entry in order, plus the hashline Edit. */
 export async function builtInCatalogEntries(tools: Record<string, any>, hashlineEdit: any): Promise<BuiltInCatalog> {
+    for (const name of Object.keys(tools)) requireP3Tool(name);
     const [edit] = await toolSchemas({ Edit: hashlineEdit });
     return { tools: await toolSchemas(tools), hashlineEdit: edit };
 }

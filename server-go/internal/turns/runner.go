@@ -51,6 +51,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/snapshots"
 	"github.com/yetone/alma/server-go/internal/tasks"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/userquestion"
 	"github.com/yetone/alma/server-go/internal/userwait"
@@ -79,9 +80,10 @@ type ModelFunc func(p *nodebridge.TurnPrepareResponse, fetch providerutils.Fetch
 
 // Runner runs the turns Node hands to Go; it implements threads.TurnRunner.
 type Runner struct {
-	Bridge  Bridge
-	Threads Broadcaster
-	DB      func() *sql.DB
+	AdmitTool func(string) bool
+	Bridge    Bridge
+	Threads   Broadcaster
+	DB        func() *sql.DB
 	// RowReindex (go-bridge(row-reindex)) is msgindex.Reindex, which turns
 	// cannot import (msgindex → refs → threadshttp → toolgen → turns):
 	// the settle-time search reindex of row id; inGo=false hands it to
@@ -264,6 +266,11 @@ type Runner struct {
 	// background turn, whose Task and run_script stay in Node (the tools
 	// they run inside are held to the gate there).
 	PersonalHeld func(ctx context.Context, threadID, source string) bool
+	// ToolPolicy (P1-P3) enforces visible sets, Effect-based dispatch checks,
+	// audit events, and local BM25 ToolSearch when set. In production,
+	// BuildToolPolicy assembles an isolated per-turn policy from host state.
+	ToolPolicy      *toolpolicy.Session
+	BuildToolPolicy func(ctx context.Context, p *nodebridge.TurnPrepareResponse, mcpHost MCPHost) *toolpolicy.Session
 	// ToolsList (PM-502) is every tool a thread may call (GET
 	// /api/tools/list's body), for a script's listTools(); ok false: Node's.
 	ToolsList func(ctx context.Context, threadID string) (body []byte, ok bool)
@@ -786,6 +793,7 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 		toolStartTS: map[string]float64{}, toolStart: map[string]time.Time{}, toolDur: map[string]float64{},
 		reasonStart: map[int]float64{}, reasonDur: map[int]float64{}, preTailSystemPrompt: preTailSystemPrompt,
 		firstRow: make(chan struct{})}
+	t.initTurnPolicy(ctx)
 	if len(p.InsertOptions) > 0 && string(p.InsertOptions) != "null" {
 		t.insertOpts = append([]byte(nil), p.InsertOptions...) // rowlocal.go's shadow
 	}
@@ -844,6 +852,9 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 				}()
 			}
 		}()
+		if t.policy != nil {
+			defer t.policy.Revoke()
+		}
 		t.run()
 	}()
 	return true
@@ -994,6 +1005,8 @@ type turn struct {
 	// personalGated (G178): the tool calls whose personal ack and gate Go
 	// ran (personalPreGate), so /turn/tool tells Node to skip them.
 	personalGated sync.Map
+	// policy (P1-P3): isolated per-turn policy assembled by Runner.BuildToolPolicy.
+	policy *toolpolicy.Session
 	// nodeWhys (G415): why a tool call went to Node, by call id.
 	nodeWhys sync.Map
 
@@ -3139,6 +3152,9 @@ func (t *turn) toolSet() *ai.ToolSet {
 	}
 	ts := &ai.ToolSet{}
 	for _, def := range t.p.Tools {
+		if def.MCP == nil && t.r.AdmitTool != nil && !t.r.AdmitTool(def.Name) {
+			continue
+		}
 		ts.Add(def.Name, t.tool(def))
 	}
 	return ts
@@ -3183,6 +3199,12 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		mcpZod, _ = compileMCPSchema(schema)
 	}
 	tool.InputSchema = &ai.Schema{JSONSchema: schema, Validate: func(v any) (any, error) {
+		if def.Panel != nil {
+			if !def.Panel.Valid(name, v) {
+				return nil, errors.New("SCOPE_DENIED")
+			}
+			return v, nil
+		}
 		if nativeKind != "" {
 			if out, ok := nativeValidate(nativeKind, v); ok {
 				return out, nil
@@ -3210,6 +3232,44 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		}
 	}
 	tool.Execute = func(input any, opts ai.ToolExecutionOptions) (any, error) {
+		// Reserve the target before the approval gate. A denied or uncertain
+		// native action cannot be retried via the project's MCP descriptor.
+		var reserved *atomic.Int32
+		if def.Panel != nil && def.Panel.Denied != nil {
+			b := def.Panel
+			target := b.Target(name, inputToArgsMap(input))
+			if target[0] != "" {
+				v, _ := b.Denied.LoadOrStore(target, new(atomic.Int32))
+				reserved = v.(*atomic.Int32)
+				reserved.Add(1)
+			}
+		}
+		if b := def.PanelAlternative; b != nil && b.Denied != nil && def.MCP != nil {
+			args := inputToArgsMap(input)
+			project, _ := args["projectId"].(string)
+			task, _ := args["taskId"].(string)
+			if task == "" {
+				task, _ = args["nodeId"].(string)
+			}
+			if v, found := b.Denied.Load([3]string{def.MCP.Tool, project, task}); found && v.(*atomic.Int32).Load() > 0 {
+				return policyDenied(toolpolicy.ReasonScopeDenied), nil
+			}
+		}
+		if def.Panel != nil && !def.Panel.Valid(name, input) {
+			return policyDenied(toolpolicy.ReasonScopeDenied), nil
+		}
+		if def.MCP == nil && t.r.AdmitTool != nil && !t.r.AdmitTool(def.Name) {
+			return policyDenied(toolpolicy.ReasonScopeDenied), nil
+		}
+		// Direct MCP approves the final healed input in execMCP.
+		direct := def.MCP != nil && t.mcpHost() != nil
+		sess := t.activePolicy()
+		lookup := def.Panel != nil && sess != nil && (name == "CollabWorkspaceComment" || name == "CollabWorkspaceSubmit") && sess.IsWriteUncertain(name, inputToArgsMap(input))
+		if !direct && !lookup {
+			if block, blocked := t.checkToolDispatch(def.Name, input, "tool.Execute"); blocked {
+				return block, nil
+			}
+		}
 		if block, blocked := t.personalPreGate(def, input, opts); blocked {
 			return block, nil
 		}
@@ -3217,9 +3277,50 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 			return nil, err
 		}
 		defer t.personalGated.Delete(opts.ToolCallID)
+		if def.Panel != nil {
+			if t.r.IAB == nil || t.activePolicy() == nil || t.staleAfterApproval() {
+				return policyDenied(toolpolicy.ReasonScopeDenied), nil
+			}
+			started := time.Now()
+			args := inputToArgsMap(input)
+			var out any
+			if lookup {
+				if sess != t.activePolicy() || !sess.MatchesBoundWrite(name, args, def.Panel.WriteBinding()) || sess.CheckDispatch(name, args, "native.result").Decision == toolpolicy.DecisionDeny {
+					return policyDenied(toolpolicy.ReasonScopeDenied), nil
+				}
+				out = def.Panel.Reconcile(opts.Ctx, t.r.IAB(), name, args)
+			} else {
+				binding := *def.Panel
+				if name == "CollabReview" && (sess == nil || !sess.ConsumeReview()) {
+					return policyDenied(toolpolicy.ReasonScopeDenied), nil
+				}
+				binding.ReviewCurrent = func() bool { return sess != nil && sess == t.activePolicy() && !t.staleAfterApproval() }
+				out = binding.Invoke(opts.Ctx, t.r.IAB(), name, input)
+			}
+			t.recordToolDispatched(name, "native", time.Since(started).Milliseconds())
+			if status, ok := out.(string); ok && status == "OUTCOME_UNKNOWN" {
+				if !lookup {
+					t.activePolicy().MarkBoundWrite(name, args, def.Panel.WriteBinding())
+				}
+				return out, nil
+			}
+			if t.staleAfterApproval() {
+				return policyDenied(toolpolicy.ReasonStaleContext), nil
+			}
+			if _, status := out.(string); lookup && !status && out != nil && sess == t.activePolicy() {
+				sess.ClearWriteUncertain(name, args)
+			}
+			if _, status := out.(string); !status && out != nil && reserved != nil {
+				reserved.Add(-1)
+			}
+			return out, nil
+		}
 		if def.MCP != nil {
 			if out, handled, err := t.execMCP(def, input, opts); handled {
 				return out, err
+			}
+			if direct || t.activePolicy() != nil {
+				return policyDenied(toolpolicy.ReasonScopeDenied), nil
 			}
 		}
 		if def.Native == nil {
@@ -3230,7 +3331,7 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		} else if out, handled, err := t.execNative(def, input, opts); handled {
 			return out, err
 		}
-		return t.execInNode(name, input, opts)
+		return t.execApprovedInNode(name, input, opts)
 	}
 	tool.ToModelOutput = func(o ai.ToModelOutputOptions) (provider.ToolResultOutput, error) {
 		t.mu.Lock()
@@ -3249,6 +3350,16 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 
 // execInNode runs one tool call in Node (/turn/tool).
 func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) (any, error) {
+	if block, blocked := t.checkToolDispatch(name, input, "execInNode"); blocked {
+		return block, nil
+	}
+	return t.execApprovedInNode(name, input, opts)
+}
+
+func (t *turn) execApprovedInNode(name string, input any, opts ai.ToolExecutionOptions) (any, error) {
+	if sess := t.activePolicy(); sess != nil && sess.Revalidate() != toolpolicy.ReasonOK {
+		return policyDenied(toolpolicy.ReasonStaleContext), nil
+	}
 	_, gated := t.personalGated.Load(opts.ToolCallID)
 	ctx := opts.Ctx
 	if ctx == nil {
@@ -3665,6 +3776,20 @@ func (t *turn) widenActiveTools(o ai.PrepareStepOptions) ([]string, []deferredCa
 	for _, d := range p.Tools {
 		available[d.Name] = true
 	}
+	var visNames map[string]bool
+	if sess := t.activePolicy(); sess != nil {
+		if sess.Revalidate() != toolpolicy.ReasonOK {
+			// An approval may have waited through a reconnect. Do not put
+			// stale definitions on the next provider request.
+			return []string{}, nil
+		}
+		visNames = sess.VisibleNames()
+		for n := range available {
+			if !visNames[n] {
+				delete(available, n)
+			}
+		}
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	isActivated := func(n string) bool {
@@ -3676,6 +3801,9 @@ func (t *turn) widenActiveTools(o ai.PrepareStepOptions) ([]string, []deferredCa
 		return false
 	}
 	add := func(n string) {
+		if visNames != nil && !visNames[n] {
+			return
+		}
 		if !isActivated(n) {
 			t.activated = append(t.activated, n)
 		}
@@ -3726,11 +3854,23 @@ func (t *turn) widenActiveTools(o ai.PrepareStepOptions) ([]string, []deferredCa
 			}
 		}
 	}
-	if len(t.activated) == 0 {
+	if len(t.activated) == 0 && !(visNames != nil && slices.Contains(initial, "CollabReview") && !visNames["CollabReview"]) {
 		return nil, loaded
 	}
 	set := append([]string{}, initial...)
+	if visNames != nil {
+		filtered := make([]string, 0, len(set))
+		for _, n := range set {
+			if visNames[n] {
+				filtered = append(filtered, n)
+			}
+		}
+		set = filtered
+	}
 	for _, a := range t.activated {
+		if visNames != nil && !visNames[a] {
+			continue
+		}
 		if !slices.Contains(set, a) {
 			set = append(set, a)
 		}

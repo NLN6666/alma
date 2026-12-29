@@ -1,0 +1,551 @@
+d5b832841862b5592eb15e54ffa45837a5390b3f   2026-12-29   Windows amd64   Node 24.22.2   Go 1.27.3
+路径以 out/r5 为准。<root> 为独立树。命令按组名排序，时间为本机时间。完整输出在 logs/<组名>.log，以下为脱敏摘录。
+
+[advisor-go]
+23:50:16 <root>/out/r5/run env G2_DESKTOP=1 go test -C server-go -mod=readonly ./internal/iabhost -count=1 -run \^TestAdvisorDesktop\$ -v
+exit 0 at 23:50:18
+--- PASS: TestAdvisorDesktop (0.83s)
+ok  	github.com/yetone/alma/server-go/internal/iabhost	1.282s
+
+[advisor-race]
+23:49:49 <root>/out/r5/run/desktop-native/internal/app ../../../race.test.exe -test.run=\^TestAdvisor\(Foreground\|Boundary\|Concurrent\|RecordLoss\|ParentAndService\)\$ -test.v -test.timeout=120s
+exit 0 at 23:50:14
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=2 reads=0 denied=0 writes=0
+    advisor_panel_test.go:110: ci allow true
+    collab_control_test.go:354: G3_PANEL mode=other leases=1 status=5 reads=1 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+    collab_control_test.go:354: G3_PANEL mode=live leases=1 status=3 reads=0 denied=0 writes=0
+--- PASS: TestAdvisorForeground (13.33s)
+    --- PASS: TestAdvisorForeground/manual (0.73s)
+    --- PASS: TestAdvisorForeground/disabled (0.74s)
+    --- PASS: TestAdvisorForeground/account (0.77s)
+    --- PASS: TestAdvisorForeground/workspace (0.84s)
+    --- PASS: TestAdvisorForeground/switch (0.99s)
+    --- PASS: TestAdvisorForeground/stop (0.93s)
+    --- PASS: TestAdvisorForeground/expired (1.92s)
+    --- PASS: TestAdvisorForeground/subset (1.66s)
+    --- PASS: TestAdvisorForeground/concurrent (2.63s)
+    --- PASS: TestAdvisorForeground/originalG1 (2.07s)
+--- PASS: TestAdvisorBoundary (3.42s)
+--- PASS: TestAdvisorConcurrent (0.74s)
+--- PASS: TestAdvisorRecordLoss (5.64s)
+--- PASS: TestAdvisorParentAndService (0.75s)
+
+[advisor-ts]
+23:50:15 <root>/out/r5/run env G2_DESKTOP=1 node ../../../node_modules/vitest/vitest.mjs run electron/advisor.test.ts --no-cache --reporter=verbose
+exit 0 at 23:50:16
+ ✓ electron/advisor.test.ts > C07/08/11/16/40 isolated desktop delegation 855ms
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+
+[approval]
+23:46:11 <root> node electron/advisor-approval.mjs
+exit 0 at 23:46:11
+{
+  commit: 'a16471f18bcc25a519df1567ba18db12ae9da07f',
+  policy: 'synthetic-u1-v1',
+  G1: 19,
+  G2: 17,
+  artifacts: 77,
+  scope: 'B3 loopback fixture only',
+  B4: false
+}
+
+[build]
+23:46:41 <root>/out/r5/shadow node electron/mcp-g1-build.mjs
+exit 0 at 23:46:45
+
+[compile]
+23:46:44 <root>/out/r5/run go test -C desktop-native -mod=readonly ./internal/app -c -o ../g2-host.test.exe
+exit 0 at 23:47:15
+
+[contract-final]
+23:47:12 <root>/out/r5/shadow node --test electron/mcp-g1-compare.check.mjs
+exit 0 at 23:47:13
+ℹ pass 3
+ℹ fail 0
+
+[contract]
+23:46:58 <root>/out/r5/shadow node --test electron/mcp-g1-compare.check.mjs
+exit 1 at 23:46:58
+Error: ENOENT: no such file or directory, open '<root>/out/r5/shadow/shared/mcp-p0/ts-g1.json'
+  code: 'ENOENT',
+
+[diff-final]
+23:47:12 <root>/out/r5/shadow node electron/mcp-g1-compare.mjs server-go/docs/go-g1.json
+exit 0 at 23:47:12
+
+[diff]
+23:46:58 <root>/out/r5/shadow node electron/mcp-g1-compare.mjs server-go/docs/go-g1.json
+exit 1 at 23:46:58
+Error: ENOENT: no such file or directory, open '<root>/out/r5/shadow/shared/mcp-p0/ts-g1.json'
+  code: 'ENOENT',
+
+[fixed-attachments]
+23:47:39 <root>/out/r5/run node electron/collab-g2-run.mjs r5-attachments attachments
+exit 0 at 23:49:38
+
+[fixed-projects]
+23:49:38 <root>/out/r5/run node electron/collab-g2-run.mjs r5-projects projects
+exit 0 at 23:51:39
+
+[g1-runner]
+23:47:13 <root>/out/r5/run go test -C server-go -mod=readonly -count=1 -run \^Test\(G1Runner\|G1ApprovedBundle\|G1RecordedCandidate\)\$ -v ./internal/server
+exit 0 at 23:47:36
+--- PASS: TestG1RecordedCandidate (0.01s)
+--- PASS: TestG1ApprovedBundle (0.03s)
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+            g1_runner_test.go:547: legacy recovered
+--- PASS: TestG1Runner (3.55s)
+    --- PASS: TestG1Runner/legacy-restart (0.13s)
+    --- PASS: TestG1Runner/budget (0.07s)
+    --- PASS: TestG1Runner/tiny (0.06s)
+    --- PASS: TestG1Runner/no-match (0.05s)
+    --- PASS: TestG1Runner/unavailable (0.06s)
+    --- PASS: TestG1Runner/refresh-description (0.06s)
+    --- PASS: TestG1Runner/refresh-schema (0.06s)
+    --- PASS: TestG1Runner/refresh-effect (0.05s)
+    --- PASS: TestG1Runner/refresh-removed (0.05s)
+    --- PASS: TestG1Runner/head-keep (0.06s)
+    --- PASS: TestG1Runner/head-change (0.06s)
+    --- PASS: TestG1Runner/ci-valid (0.08s)
+    --- PASS: TestG1Runner/ci-foreign (0.07s)
+    --- PASS: TestG1Runner/ci-extra (0.24s)
+    --- PASS: TestG1Runner/ci-project (1.06s)
+    --- PASS: TestG1Runner/unversioned (0.08s)
+    --- PASS: TestG1Runner/stage-missing (0.10s)
+    --- PASS: TestG1Runner/stage-failed (0.11s)
+    --- PASS: TestG1Runner/stage-mismatch (0.07s)
+    --- PASS: TestG1Runner/stage-rollback (0.07s)
+    --- PASS: TestG1Runner/legacy (0.05s)
+    --- PASS: TestG1Runner/wire (0.13s)
+    --- PASS: TestG1Runner/write-deny (0.05s)
+    --- PASS: TestG1Runner/write-expire (0.11s)
+    --- PASS: TestG1Runner/deny (0.06s)
+    --- PASS: TestG1Runner/expire (0.13s)
+    --- PASS: TestG1Runner/account (0.08s)
+    --- PASS: TestG1Runner/project (0.06s)
+    --- PASS: TestG1Runner/remote (0.06s)
+    --- PASS: TestG1Runner/revoke (0.06s)
+    --- PASS: TestG1Runner/readback (0.14s)
+ok  	github.com/yetone/alma/server-go/internal/server	5.025s
+
+[go-g1]
+23:46:45 <root>/out/r5/shadow env GO_G1_RECORD=1 go test -C server-go -mod=readonly ./internal/turns -run \^TestG1FullVerificationAndReport\$ -count=1 -v -timeout 300s
+exit 0 at 23:46:58
+    g1_eval_test.go:990: GO_G1_METRICS recall=1.0000 (50 pos) first=36/40 neg=0 misses=[f27 f29 f30 f40] aux=0 reused=99/100 forbidden=0 cases=map[C01:true C02:true C03:true C04:true C05:true C06:true C08:true C09:true C10:true C12:true C13:true C14:true C15:true C17:true C18:true C19:true C20:true C28:true C29:true C38:true] tsAuthDiffs=0
+--- PASS: TestG1FullVerificationAndReport (2.86s)
+ok  	github.com/yetone/alma/server-go/internal/turns	3.886s
+
+[historical]
+23:46:11 <root> node electron/advisor-evidence.mjs
+exit 0 at 23:46:11
+{ sessions: 14, requests: 54, totals: [ 14, 84, 14, 2, 0 ] }
+
+[model]
+23:46:11 <root> node electron/advisor-recheck.mjs
+exit 0 at 23:46:11
+{
+  version: 4,
+  exits0: 10,
+  main: 28,
+  child: 14,
+  counts: [ 14, 30, 0, 0, 0 ]
+}
+{
+  version: 5,
+  exits0: 13,
+  main: 29,
+  child: 18,
+  counts: [ 14, 68, 14, 2, 0 ]
+}
+{
+  version: 6,
+  exits0: 13,
+  main: 28,
+  child: 18,
+  counts: [ 14, 68, 14, 2, 0 ]
+}
+{
+  version: 7,
+  exits0: 10,
+  main: 31,
+  child: 18,
+  counts: [ 14, 68, 14, 2, 0 ]
+}
+{
+  version: 8,
+  exits0: 6,
+  main: 12,
+  child: 10,
+  counts: [ 6, 42, 12, 0, 0 ]
+}
+
+[pair-compile]
+23:52:27 <root>/out/r5/shadow go test -C server-go -mod=readonly -c ./internal/turns -o ../turns.test.exe
+exit 0 at 23:52:29
+
+[pair-go]
+23:52:29 <root>/out/r5/pair/server-go/internal/turns env GO_G1_RECORD=1 ALMA_TS_G1_JSON=<root>/out/r5/pair/shared/mcp-p0/ts-g1.json ALMA_MCP_P0_FIXTURE=<root>/out/r5/pair/shared/mcp-p0/v1.json ../../../../shadow/turns.test.exe -test.v -test.run=\^TestG1FullVerificationAndReport\$
+exit 0 at 23:52:33
+    g1_eval_test.go:990: GO_G1_METRICS recall=1.0000 (50 pos) first=36/40 neg=0 misses=[f27 f29 f30 f40] aux=0 reused=99/100 forbidden=0 cases=map[C01:true C02:true C03:true C04:true C05:true C06:true C08:true C09:true C10:true C12:true C13:true C14:true C15:true C17:true C18:true C19:true C20:true C28:true C29:true C38:true] tsAuthDiffs=0
+--- PASS: TestG1FullVerificationAndReport (2.66s)
+
+[pair-ts]
+23:52:33 <root>/out/r5/pair node electron/mcp-g1-compare.mjs server-go/docs/go-g1.json
+exit 0 at 23:52:33
+
+[panel-race]
+23:49:39 <root>/out/r5/run/desktop-native/internal/app ../../../race.test.exe -test.run=\^Test\(PanelWorkspaceProjection\|PanelSchedule\|PanelFlight\|CollabSavedEdgeTurn\|CollabPanelWriteScope\|PanelMCPHostGrant\|PanelMCPC29\|CollabVisibleAttachments\)\$ -test.v -test.timeout=120s
+exit 0 at 23:49:48
+--- PASS: TestPanelWorkspaceProjection (0.00s)
+    collab_agent_scheduler_test.go:75: C32 grant=4 instance=8 deadlines enforced C33 shared project serialized independent projects overlapped
+--- PASS: TestPanelSchedule (0.07s)
+    collab_agent_scheduler_test.go:133: C32 canceled one waiter and last waiter
+--- PASS: TestPanelFlight (0.00s)
+--- PASS: TestCollabVisibleAttachments (0.00s)
+    collab_control_test.go:714: C34 unchanged task version, changed attachments reloaded once
+    collab_control_test.go:754: C30 covered=0 C31 8 reads=1 cursor=1 refresh=1
+    collab_control_test.go:801: C34/35 gap forced refresh; explicit unsupported=1 compatibility load; denial/timeout/mixed revisions=0 fallback
+    collab_control_test.go:833: actual writes=4 unauthorized=0 lost replay=0
+    collab_control_test.go:889: C26 draft escalation, self approval, unregistered command and policy injection dispatched=0
+    collab_control_test.go:934: C27 unauthorized file submissions=0 upload=1 submit=1
+    collab_control_test.go:987: C26 policy=1 C27 uploads=1 C36/C37 commands=2 proofs=2
+    collab_control_test.go:1012: C37 confirmed disconnect including later turns commands=3 proofs=5
+--- PASS: TestCollabSavedEdgeTurn (4.48s)
+--- PASS: TestCollabPanelWriteScope (0.00s)
+    collab_mcp_client_test.go:410: server requests including recovery=30
+--- PASS: TestPanelMCPC29 (1.46s)
+    --- PASS: TestPanelMCPC29/stream (0.07s)
+    --- PASS: TestPanelMCPC29/limit (0.26s)
+    --- PASS: TestPanelMCPC29/over (0.17s)
+    --- PASS: TestPanelMCPC29/large-stream (0.30s)
+    --- PASS: TestPanelMCPC29/truncated-stream (0.00s)
+    --- PASS: TestPanelMCPC29/truncated (0.01s)
+    --- PASS: TestPanelMCPC29/short-sse (0.01s)
+    --- PASS: TestPanelMCPC29/bad-id (0.00s)
+    --- PASS: TestPanelMCPC29/bad-json (0.00s)
+    --- PASS: TestPanelMCPC29/refused (0.00s)
+    --- PASS: TestPanelMCPC29/redirect (0.00s)
+    --- PASS: TestPanelMCPC29/submit_task (0.01s)
+    --- PASS: TestPanelMCPC29/silent (0.31s)
+    --- PASS: TestPanelMCPC29/open-stream (0.31s)
+    --- PASS: TestPanelMCPC29/cancel (0.01s)
+    collab_mcp_client_test.go:463: host requests=2 denied=6
+--- PASS: TestPanelMCPHostGrant (0.01s)
+
+[panel-read]
+23:47:32 <root>/out/r5/run env G2_DESKTOP=1 go test -C server-go -mod=readonly -p 2 -count=1 -v ./internal/server ./internal/iabhost -run \^Test\(G2PanelScope\|G2PublicProjects\|G2DirectRead\|G2Desktop\|CollabHostBindsCaller\)\$
+exit 0 at 23:47:37
+--- PASS: TestG2PanelScope (0.00s)
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+    collab_control_test.go:566: T29 end checks=5 details=1 snapshots=1 projects=2 pages=0 writes=0 wrong=0 requests=22 connections=1 whoami=0 elapsedUs=178348
+--- PASS: TestG2PublicProjects (1.34s)
+    collab_control_test.go:566: T29 end checks=7 details=4 snapshots=4 projects=0 pages=1 writes=0 wrong=0 requests=38 connections=2 whoami=0 elapsedUs=363248
+--- PASS: TestG2DirectRead (0.50s)
+ok  	github.com/yetone/alma/server-go/internal/server	2.094s
+--- PASS: TestCollabHostBindsCaller (0.04s)
+--- PASS: TestG2Desktop (0.28s)
+ok  	github.com/yetone/alma/server-go/internal/iabhost	1.524s
+
+[panel-ts-read]
+23:47:37 <root>/out/r5/run env G2_DESKTOP=1 node ../../../node_modules/vitest/vitest.mjs run electron/alma-cli-collab.test.ts electron/collab-stage.test.ts -t C21\|C23\|linked\ task\|discovers\ linked\|C38 --no-cache --reporter=verbose
+exit 0 at 23:47:39
+ ✓ electron/collab-stage.test.ts > C38 accepts only the approved local bundle and closes on rollback 16ms
+ ✓ electron/alma-cli-collab.test.ts > C23/C39 a linked node never suppresses a project-wide service 18ms
+    collab_control_test.go:566: T29 end checks=15 details=12 snapshots=12 projects=0 pages=1 writes=5 wrong=5 requests=88 connections=3 whoami=5 elapsedUs=365390
+ ✓ electron/alma-cli-collab.test.ts > C21/C22 real native host with desktop and TLS panel fixture 505ms
+ ✓ electron/alma-cli-collab.test.ts > discovers linked-task commands offline, without requiring conversation credentials 332ms
+ ✓ electron/alma-cli-collab.test.ts > reads the linked task through the local thread-bound bridge 142ms
+ Test Files  2 passed (2)
+      Tests  5 passed | 2 skipped (7)
+
+[panel-ts-writes]
+23:48:25 <root>/out/r5/run env G2_DESKTOP=1 node ../../../node_modules/vitest/vitest.mjs run electron/alma-cli-collab.test.ts electron/collab-three.test.ts -t C37\|C39\ live --no-cache --reporter=verbose
+exit 0 at 23:48:27
+    collab_control_test.go:516: C37 challenges=1 writes=1 results=4
+ ✓ electron/alma-cli-collab.test.ts > C37 confirmed command can only reconcile across fresh turns 424ms
+ ✓ electron/collab-three.test.ts > C39 live TS routes node 570ms
+ ✓ electron/collab-three.test.ts > C39 live TS routes workspace 471ms
+ Test Files  2 passed (2)
+      Tests  3 passed | 4 skipped (7)
+
+[panel-writes]
+23:48:20 <root>/out/r5/run/server-go/internal/server env G2_DESKTOP=1 ../../../server.test.exe -test.run=\^TestG2\(C37Recovery\|CommentIntent\|PanelTurn\|ThreeRoutes\)\$ -test.v
+exit 0 at 23:48:25
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+    collab_g2_test.go:136: C37 turn 1 matched=APPROVAL_REQUIRED cards=1
+    collab_g2_test.go:136: C37 turn 2 matched=OUTCOME_UNKNOWN cards=1
+    collab_g2_test.go:136: C37 turn 3 matched=SCOPE_DENIED cards=0
+    collab_g2_test.go:136: C37 turn 4 matched=OUTCOME_UNKNOWN cards=0
+    collab_g2_test.go:136: C37 turn 5 matched=reconciled cards=0
+    collab_control_test.go:516: C37 challenges=1 writes=1 results=4
+--- PASS: TestG2C37Recovery (0.80s)
+--- PASS: TestG2CommentIntent (0.23s)
+    collab_g2_test.go:179: C37 MCP attempt=0 OUTCOME_UNKNOWN cards=1
+    collab_g2_test.go:179: C37 MCP attempt=1 OUTCOME_UNKNOWN cards=0
+--- PASS: TestG2PanelTurn (0.98s)
+    collab_three_windows_test.go:215: C39 Windows job native/MCP/denied children=0 HTTP=0 authorized CLI children=2 HTTP=2
+    collab_three_windows_test.go:215: C39 Windows job native/MCP/denied children=0 HTTP=0 authorized CLI children=2 HTTP=2
+--- PASS: TestG2ThreeRoutes (1.55s)
+    --- PASS: TestG2ThreeRoutes/node (0.72s)
+    --- PASS: TestG2ThreeRoutes/workspace (0.84s)
+
+[race-compile]
+23:47:32 <root>/out/r5/run env CGO_ENABLED=1 CC=gcc go test -C desktop-native -mod=readonly -race ./internal/app -c -o ../race.test.exe
+exit 0 at 23:48:51
+
+[rb0]
+23:51:39 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:40
+{"step":0,"flags":["1","1","1","1","1","1","local","on"],"dropped":[],"native":true,"delegate":true,"live":true}
+
+[rb1-snapshot]
+23:51:40 <root>/out/r5/run/desktop-native/internal/app ../../../g2-host.test.exe -test.run=\^TestAdvisorSnapshot\$ -test.v
+exit 0 at 23:51:41
+--- PASS: TestAdvisorSnapshot (0.12s)
+
+[rb1]
+23:51:40 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:40
+{"step":1,"flags":["0","1","1","1","1","1","local","on"],"dropped":[],"native":true,"delegate":true,"live":false}
+
+[rb2-faults]
+23:51:41 <root>/out/r5/run/desktop-native/internal/app ../../../race.test.exe -test.run=\^TestAdvisorRollback\$ -test.v
+exit 0 at 23:51:43
+--- PASS: TestAdvisorRollback (0.62s)
+    --- PASS: TestAdvisorRollback/ALMA_MCP_SEARCH (0.13s)
+    --- PASS: TestAdvisorRollback/ALMA_MCP_POLICY (0.10s)
+    --- PASS: TestAdvisorRollback/ALMA_COLLAB_NATIVE (0.08s)
+    --- PASS: TestAdvisorRollback/ALMA_ADVISOR_DELEGATE (0.08s)
+
+[rb2]
+23:51:41 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:41
+{"step":2,"flags":["0","0","1","1","1","1","local","on"],"dropped":["ALMA_ADVISOR_LIVE","ALMA_ADVISOR_DELEGATE"],"native":true,"delegate":false,"live":false}
+
+[rb3-direct]
+23:51:43 <root>/out/r5/run/server-go/internal/server env G2_DESKTOP=1 ../../../server.test.exe -test.run=\^TestG2DirectRead\$ -test.v
+exit 0 at 23:51:44
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+    collab_control_test.go:566: T29 end checks=7 details=4 snapshots=4 projects=0 pages=1 writes=0 wrong=0 requests=38 connections=1 whoami=0 elapsedUs=411038
+--- PASS: TestG2DirectRead (0.55s)
+
+[rb3]
+23:51:43 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:43
+{"step":3,"flags":["0","0","0","1","1","1","local","on"],"dropped":["ALMA_ADVISOR_LIVE","ALMA_ADVISOR_DELEGATE"],"native":true,"delegate":false,"live":false}
+
+[rb4-direct]
+23:51:44 <root>/out/r5/run/server-go/internal/server env G2_DESKTOP=1 ../../../server.test.exe -test.run=\^TestG2DirectRead\$ -test.v
+exit 0 at 23:51:45
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+    collab_control_test.go:566: T29 end checks=7 details=4 snapshots=4 projects=0 pages=1 writes=0 wrong=0 requests=38 connections=1 whoami=0 elapsedUs=295743
+--- PASS: TestG2DirectRead (0.43s)
+
+[rb4]
+23:51:44 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:44
+{"step":4,"flags":["0","0","0","0","1","1","local","on"],"dropped":["ALMA_ADVISOR_LIVE","ALMA_ADVISOR_DELEGATE"],"native":true,"delegate":false,"live":false}
+
+[rb5-direct]
+23:51:46 <root>/out/r5/run/server-go/internal/server env G2_DESKTOP=1 ../../../server.test.exe -test.run=\^TestG2DirectRead\$ -test.v
+exit 0 at 23:51:47
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+    collab_control_test.go:566: T29 end checks=7 details=4 snapshots=4 projects=0 pages=1 writes=0 wrong=0 requests=38 connections=1 whoami=0 elapsedUs=287649
+--- PASS: TestG2DirectRead (0.42s)
+
+[rb5-pool]
+23:51:45 <root>/out/r5/run/desktop-native/internal/app ../../../race.test.exe -test.run=\^TestPanelMCPC28Reuse\$ -test.v
+exit 0 at 23:51:46
+    collab_mcp_client_test.go:163: serial success=100 reused=99 new=1 p50=1008us p95=1680us
+--- PASS: TestPanelMCPC28Reuse (0.15s)
+
+[rb5]
+23:51:46 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:46
+{"step":5,"flags":["0","0","0","0","0","1","local","on"],"dropped":["ALMA_ADVISOR_LIVE","ALMA_ADVISOR_DELEGATE"],"native":true,"delegate":false,"live":false}
+
+[rb6-cli]
+23:51:47 <root>/out/r5/run go test -C server-go -mod=readonly ./internal/turns -count=1 -run \^TestG2CLIRollback\$ -v
+exit 0 at 23:51:48
+--- PASS: TestG2CLIRollback (0.01s)
+ok  	github.com/yetone/alma/server-go/internal/turns	0.127s
+
+[rb6-ts]
+23:51:49 <root>/out/r5/run node ../../../node_modules/vitest/vitest.mjs run electron/alma-cli-collab.test.ts electron/collab-stage.test.ts -t C39\ rollback\|discovers\ linked\|reads\ the\ linked --no-cache --reporter=verbose
+exit 0 at 23:51:50
+ ✓ electron/collab-stage.test.ts > C39 rollback restores eligible CLI without overriding explicit disable 2ms
+ ✓ electron/alma-cli-collab.test.ts > discovers linked-task commands offline, without requiring conversation credentials 305ms
+ ✓ electron/alma-cli-collab.test.ts > reads the linked task through the local thread-bound bridge 137ms
+ Test Files  2 passed (2)
+      Tests  3 passed | 4 skipped (7)
+
+[rb6]
+23:51:47 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:47
+{"step":6,"flags":["0","0","0","0","0","0","local","on"],"dropped":["ALMA_COLLAB_NATIVE","ALMA_ADVISOR_LIVE","ALMA_ADVISOR_DELEGATE"],"native":false,"delegate":false,"live":false}
+
+[rb7-go]
+23:51:52 <root>/out/r5/run/server-go/internal/server ../../../server.test.exe -test.run=\^TestG1Runner\$/\^legacy-restart\$ -test.v
+exit 0 at 23:51:52
+[PostGen] usage record for th--ui failed: sqlite3: SQL logic error: no such table: usage_records
+            g1_runner_test.go:547: legacy recovered
+--- PASS: TestG1Runner (0.10s)
+    --- PASS: TestG1Runner/legacy-restart (0.10s)
+
+[rb7-ts]
+23:51:50 <root>/out/r5/run node ../../../node_modules/vitest/vitest.mjs run electron/mcp-g1-runtime.test.ts -t C18\ fresh --no-cache --reporter=verbose
+exit 0 at 23:51:52
+ ✓ electron/mcp-g1-runtime.test.ts > C18 fresh process legacy fallback retains host checks 37ms
+ Test Files  1 passed (1)
+      Tests  1 passed | 5 skipped (6)
+
+[rb7]
+23:51:50 <root>/out/r5/run node --input-type=module [mcp-stage.ts 开关检查，见 README]
+exit 0 at 23:51:50
+{"step":7,"flags":["0","0","0","0","0","0","legacy","on"],"dropped":["ALMA_COLLAB_NATIVE","ALMA_ADVISOR_LIVE","ALMA_ADVISOR_DELEGATE"],"native":false,"delegate":false,"live":false}
+
+[record-ancestor]
+23:50:11 <root>/out/r5/history node --test electron/collab-g2-record.check.mjs
+exit 0 at 23:50:13
+ℹ pass 20
+ℹ fail 0
+
+[record-tree]
+23:49:14 <root> node --test electron/collab-g2-record.check.mjs
+exit 1 at 23:49:15
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ '88d35d76c2b3a8156e8c88a13cd1db5c3df3d994d1c2039ff0b2d4c5483ac5f6'
+- '4c00740858b6bed765998c971caf45f955a5c79a744e341665ef3dc6235fbd8d'
+    at assemble (file:///<root>/electron/collab-g2-record.mjs:93:12)
+
+[record]
+23:48:58 <root>/out/r5/run node --test electron/collab-g2-record.check.mjs
+exit 1 at 23:48:58
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ '88d35d76c2b3a8156e8c88a13cd1db5c3df3d994d1c2039ff0b2d4c5483ac5f6'
+- 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    at assemble (file:///<root>/out/r5/run/electron/collab-g2-record.mjs:93:12)
+
+[rotate-0]
+23:48:27 <root>/out/r5/run/desktop-native/internal/app env ALMA_TEST_MCP_SSL_FILE=1 GODEBUG=x509sslcertoverrideplatform=0 ../../../g2-host.test.exe -test.v -test.run=\^TestPanelMCPC28Rotation\$
+exit 0 at 23:48:28
+    collab_mcp_client_test.go:274: requests=6 proxy tunnels=1/6 including rejected handshake, all closed
+--- PASS: TestPanelMCPC28Rotation (0.06s)
+
+[rotate-1]
+23:48:28 <root>/out/r5/run/desktop-native/internal/app env ALMA_TEST_MCP_SSL_FILE=1 GODEBUG=x509sslcertoverrideplatform=1 ../../../g2-host.test.exe -test.v -test.run=\^TestPanelMCPC28Rotation\$
+exit 0 at 23:48:28
+    collab_mcp_client_test.go:274: requests=6 proxy tunnels=1/6 including rejected handshake, all closed
+--- PASS: TestPanelMCPC28Rotation (0.04s)
+
+[server-compile]
+23:47:16 <root>/out/r5/run go test -C server-go -mod=readonly ./internal/server -c -o ../server.test.exe
+exit 0 at 23:47:32
+
+[snapshot]
+23:49:48 <root>/out/r5/run/desktop-native/internal/app ../../../race.test.exe -test.run=\^TestAdvisorSnapshot\$ -test.v
+exit 0 at 23:49:49
+--- PASS: TestAdvisorSnapshot (0.30s)
+
+[timing]
+23:46:58 <root>/out/r5/shadow node electron/mcp-g1-bench.mjs
+exit 0 at 23:47:05
+10 2.4480000000000004 2.9699000000000026 0.006800000000001916 0.018299999999999983
+100 4.7652 5.3889 0.022500000000000853 0.06169999999999831
+500 12.276299999999999 13.9342 0.102800000000002 0.20229999999999393
+
+[ts-g1-complete]
+23:48:28 <root>/out/r5/run env G1_GO_BRIDGE=1 node ../../../node_modules/vitest/vitest.mjs run electron/mcp-g1-host.test.ts electron/mcp-g1-network.test.ts electron/mcp-g1-runtime.test.ts electron/mcp-g1.test.ts electron/mcp-p0.test.ts electron/go-turn-bridge.test.ts electron/mcp-client-timeout.test.ts electron/mcp-client.test.ts electron/mcp-sdk.test.ts electron/mcp-turn-defs.golden.test.ts electron/turn-tool-gate.test.ts electron/turn-tool-keys.test.ts electron/turn-tool-set.test.ts electron/turn-tool-tokens.golden.test.ts electron/turn-tools.golden.test.ts electron/tools/toolHooks.mcpDirect.test.ts electron/tools/toolHooks.personalGate.test.ts electron/tools/toolHooks.timeout.test.ts electron/tools/toolHooks.vision.test.ts electron/tools/ptcExecutorTool.go.test.ts electron/tools/activeToolSet.test.ts electron/tool-approval.test.ts electron/tools/nativeValidate.test.ts electron/tools/pluginTools.test.ts electron/headless/go-gates.test.ts --silent --no-cache --reporter=verbose --maxWorkers=3
+exit 0 at 23:48:36
+ ✓ electron/mcp-p0.test.ts > replays the legacy TS search, serialized provider requests, MCP dispatch and CLI read offline 192ms
+ ✓ electron/mcp-p0.test.ts > runs all frozen searches through the bound tool without invoking a model or a business tool 104ms
+ ✓ electron/mcp-p0.test.ts > captures the actual provider wire before and after local ToolSearch 11ms
+ ✓ electron/mcp-p0.test.ts > serializes only the selected core or no tools on the provider wire 3ms
+ ✓ electron/mcp-p0.test.ts > enforces the scope at the actual SDK boundary, including direct and stale calls 9ms
+ ✓ electron/mcp-p0.test.ts > separates hints, approved targets, preconditions and one-shot approval 1ms
+ ✓ electron/mcp-g1-runtime.test.ts > C01 C02 C06 C20 capture core, disabled, budgeted and failed discovery on the provider wire 63ms
+ ✓ electron/mcp-g1-runtime.test.ts > G1 allows only the pinned and approved RPC and checks revocation during approval and after send 26ms
+ ✓ electron/mcp-g1-runtime.test.ts > C09 C10 C12 C13 C19 reject revoked, expired, mutated and post-hook targets at the SDK boundary 18ms
+ ✓ electron/mcp-g1-runtime.test.ts > C19 retains scoped CI status without untrusted envelope or extra fields 10ms
+ ✓ electron/mcp-g1-runtime.test.ts > C17 C38 close unversioned and future native paths even under flags, preserving an authorized snapshot 6ms
+ ✓ electron/mcp-p0.test.ts > uses one connected SDK client, bounds replies and does not replay ambiguous writes 939ms
+ ✓ electron/mcp-p0.test.ts > isolates colliding instances, role caches, reconnects and fallback modes 2ms
+ ✓ electron/go-turn-bridge.test.ts > GoTurnBridge tool shell (G7 step 4) > C17 C38 refuses live fallback even with validated input and still serves the approved snapshot 1491ms
+ ✓ electron/mcp-g1.test.ts > replays p0-v1 queries without using answer groups for retrieval 79ms
+ ✓ electron/mcp-g1.test.ts > filters before ranking, separates candidates, rejects stale and oversized loads 2ms
+ ✓ electron/mcp-g1-host.test.ts > C02 full production catalog reaches the final Chat request only through the selected set 68ms
+ ✓ electron/mcp-g1-host.test.ts > C38 rejects future entries during catalog generation and plugin registration 11ms
+ ✓ electron/mcp-g1-network.test.ts > C28 uses per-request identity through real local TLS and CONNECT, revoking old sessions on rotation 562ms
+ ✓ electron/mcp-g1-host.test.ts > C12 C14 verifies live identity and resolves ambiguous claims from the bound MCP service 651ms
+ Test Files  25 passed (25)
+      Tests  510 passed | 2 skipped (512)
+
+[ts-g1]
+23:46:34 <root>/out/r5/shadow env G1_RECORD=1 G1_GO_BRIDGE=1 node ../../../node_modules/vitest/vitest.mjs run electron/mcp-g1-host.test.ts electron/mcp-g1-network.test.ts electron/mcp-g1-runtime.test.ts electron/mcp-g1.test.ts electron/mcp-p0.test.ts electron/go-turn-bridge.test.ts electron/mcp-client-timeout.test.ts electron/mcp-client.test.ts electron/mcp-sdk.test.ts electron/mcp-turn-defs.golden.test.ts electron/turn-tool-gate.test.ts electron/turn-tool-keys.test.ts electron/turn-tool-set.test.ts electron/turn-tool-tokens.golden.test.ts electron/turn-tools.golden.test.ts electron/tools/toolHooks.mcpDirect.test.ts electron/tools/toolHooks.personalGate.test.ts electron/tools/toolHooks.timeout.test.ts electron/tools/toolHooks.vision.test.ts electron/tools/ptcExecutorTool.go.test.ts electron/tools/activeToolSet.test.ts electron/tool-approval.test.ts electron/tools/nativeValidate.test.ts electron/tools/pluginTools.test.ts electron/headless/go-gates.test.ts --silent --no-cache --reporter=verbose --maxWorkers=3
+exit 1 at 23:46:41
+   → ENOENT: no such file or directory, open '<root>/out/r5/shadow/shared/mcp-p0/ts-g1.json'
+ FAIL  electron/mcp-g1.test.ts > replays p0-v1 queries without using answer groups for retrieval
+Error: ENOENT: no such file or directory, open '<root>/out/r5/shadow/shared/mcp-p0/ts-g1.json'
+Serialized Error: { errno: -4058, code: 'ENOENT', syscall: 'open', path: '<root>/out/r5/shadow/shared/mcp-p0/ts-g1.json' }
+      Tests  1 failed | 509 passed | 2 skipped (512)
+
+[ts-rank-control]
+23:47:36 <root>/out/r5/run node ../../../node_modules/vitest/vitest.mjs run electron/mcp-g1.test.ts --no-cache --reporter=verbose
+exit 0 at 23:47:37
+ ✓ electron/mcp-g1.test.ts > replays p0-v1 queries without using answer groups for retrieval 81ms
+ ✓ electron/mcp-g1.test.ts > filters before ranking, separates candidates, rejects stale and oversized loads 2ms
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+
+[ts-ranking]
+23:47:11 <root>/out/r5/shadow env G1_RECORD=1 node ../../../node_modules/vitest/vitest.mjs run electron/mcp-g1.test.ts --no-cache --reporter=verbose
+exit 0 at 23:47:12
+ ✓ electron/mcp-g1.test.ts > replays p0-v1 queries without using answer groups for retrieval 79ms
+ ✓ electron/mcp-g1.test.ts > filters before ranking, separates candidates, rejects stale and oversized loads 2ms
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+
+[unit]
+23:48:51 <root>/out/r5/run go test -C server-go -mod=readonly -p 2 ./internal/turns ./internal/mcpclient ./internal/toolpolicy -count=1 -v -run \^Test\(C29.\*\|ClassificationAndConflict\|VisibilityAndDispatchPolicy\|BM25SearchAndCacheIsolation\)\$
+exit 0 at 23:48:58
+ok  	github.com/yetone/alma/server-go/internal/turns	1.071s [no tests to run]
+--- PASS: TestC29SSEChunkedAndReuse (0.11s)
+--- PASS: TestC29OversizedJSONAndSSECapAndDisconnect (0.18s)
+--- PASS: TestC29ConnectionAndCredentialIsolation (0.01s)
+ok  	github.com/yetone/alma/server-go/internal/mcpclient	1.366s
+--- PASS: TestClassificationAndConflict (0.00s)
+--- PASS: TestVisibilityAndDispatchPolicy (0.00s)
+--- PASS: TestBM25SearchAndCacheIsolation (0.00s)
+ok  	github.com/yetone/alma/server-go/internal/toolpolicy	1.061s
+
+[receipt]
+23:54:32 <root>/out/r5/run/desktop-native/internal/app env G2_RECEIPT=1 ../../../g2-host.test.exe -test.run=\^TestCollabSavedEdgeTurn\$ -test.v
+exit 0 at 23:54:33
+    collab_control_test.go:816: start refused=422 ambiguous=502 replay writes=0
+--- PASS: TestCollabSavedEdgeTurn (1.09s)
+
+[same]
+23:54:33 <root>/out/r5/run node node_modules/.g2-bench.cjs B3 probe same
+exit 0 at 23:54:34
+{"group":"B3","runId":"probe","i":0,"setupMs":159.4278,"ms":86.63380000000001,"ok":true,"rejected":0,"projection":"51736e241e2b02da6aa8d0862592f183dcf63bea3b7dc50f9c1abf41b7190eb9","bytes":3632,"cli":0,"shell":0,"children":0,"http":0}
+{"host":"host op=collab tool=catalog status=200 us=4659 associations=2 details=1 snapshots=1 writes=0 service=17 connections=1","group":"B3","runId":"probe"}
+{"host":"host op=collab tool=CollabRead status=200 us=5857 associations=3 details=2 snapshots=2 writes=0 service=22 connections=1","group":"B3","runId":"probe"}
+
+[independent]
+23:54:34 <root>/out/r5/run node node_modules/.g2-bench.cjs B3 probe independent
+exit 0 at 23:54:34
+{"group":"B3","runId":"probe","i":0,"setupMs":161.93460000000002,"ms":52.25450000000001,"ok":true,"rejected":0,"projection":"d14dfc6a7ab0e715ecda750e8dc330b2c56c73ca4a7eaff7bffb8b0e0ef476b3","bytes":1383,"cli":0,"shell":0,"children":0,"http":0}
+{"host":"host op=collab tool=catalog status=200 us=5734 associations=2 details=1 snapshots=1 writes=0 service=17 connections=1","group":"B3","runId":"probe"}
+{"host":"host op=collab tool=CollabRead status=200 us=5055 associations=3 details=1 snapshots=1 writes=0 service=20 connections=1","group":"B3","runId":"probe"}
+{"host":"host op=collab tool=CollabRead status=200 us=5845 associations=4 details=2 snapshots=2 writes=0 service=25 connections=1","group":"B3","runId":"probe"}
+{"host":"host op=collab tool=CollabRead status=200 us=6517 associations=5 details=3 snapshots=3 writes=0 service=30 connections=1","group":"B3","runId":"probe"}
+{"host":"host op=collab tool=CollabRead status=200 us=5786 associations=6 details=4 snapshots=4 writes=0 service=35 connections=1","group":"B3","runId":"probe"}

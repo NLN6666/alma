@@ -124,12 +124,12 @@ func TestMeasureSkillsCacheStability(t *testing.T) {
 		}
 		turns := []step{
 			{"turn1-baseline", nil, nil, false, 48000, nil},
-			{"turn2-browser", []string{"browser"}, []string{"Read"}, false, 52000, []string{"Read"}},
+			{"turn2-browser", []string{"browser"}, []string{"Read"}, false, 52000, nil},
 			{"turn3-web-fetch", []string{"web-fetch"}, []string{"WebFetch"}, false, 56000, []string{"WebFetch"}},
 			{"turn4-web-search", []string{"web-search"}, []string{"WebSearch"}, false, 60000, []string{"WebSearch", "WebFetch"}},
-			{"turn5-file-manager", []string{"file-manager"}, []string{"Write", "Glob", "Grep"}, false, 64000, []string{"Write", "Glob", "Grep", "Read"}},
-			{"turn6-plan-weave", []string{"plan-weave"}, []string{"Task"}, false, 68000, []string{"Read", "Write"}},
-			{"turn7-plugin-creator", []string{"plugin-creator"}, []string{"Edit"}, false, 72000, []string{"Edit", "Read", "Write", "Glob", "Grep"}},
+			{"turn5-file-manager", []string{"file-manager"}, []string{"Write", "Glob", "Grep"}, false, 64000, nil},
+			{"turn6-plan-weave", []string{"plan-weave"}, []string{"Task"}, false, 68000, nil},
+			{"turn7-plugin-creator", []string{"plugin-creator"}, []string{"Edit"}, false, 72000, nil},
 			{"turn8-unrelated", nil, nil, false, 76000, nil},
 		}
 
@@ -226,6 +226,11 @@ func TestMeasureSkillsCacheStability(t *testing.T) {
 
 		for i, tr := range turns {
 			head, kRes, ids := runTurnStep(i, tr)
+			for _, core := range []string{"Read", "Glob", "Grep", "Edit", "Write", "Bash", "ToolSearch"} {
+				if !slices.Contains(kRes.InitialActiveTools, core) {
+					t.Fatalf("[%s] %s: coding core %s missing", label, tr.name, core)
+				}
+			}
 			fit := fitHash("gemini-4-neon", catalog, kRes.InitialActiveTools)
 			if i > 0 {
 				totalPrefixTokens += turns[i-1].tokens

@@ -1,0 +1,454 @@
+{
+  "attempts": [
+    {
+      "gate": "ALMA_G1",
+      "state": "absent",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "absent",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "absent",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "absent",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "absent",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "failed",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "failed",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "failed",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "failed",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "failed",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "wrong-version",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "wrong-version",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "wrong-version",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "wrong-version",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "wrong-version",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "rollback",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "rollback",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "rollback",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "rollback",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G1",
+      "state": "rollback",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "absent",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "absent",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "absent",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "absent",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "absent",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "failed",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "failed",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "failed",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "failed",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "failed",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "wrong-version",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "wrong-version",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "wrong-version",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "wrong-version",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "wrong-version",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "rollback",
+      "name": "CollabContext",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "rollback",
+      "name": "CollabSubmit",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "rollback",
+      "name": "DelegateAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "rollback",
+      "name": "Advisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    },
+    {
+      "gate": "ALMA_G2",
+      "state": "rollback",
+      "name": "AskAdvisor",
+      "blocked": [
+        "ALMA_COLLAB_NATIVE",
+        "ALMA_ADVISOR",
+        "ALMA_ADVISOR_LIVE",
+        "ALMA_ADVISOR_DELEGATE"
+      ]
+    }
+  ],
+  "calls": [
+    "Snapshot",
+    "Snapshot",
+    "Snapshot",
+    "Snapshot",
+    "Snapshot",
+    "Snapshot",
+    "Snapshot",
+    "Snapshot"
+  ]
+}

@@ -1,0 +1,1407 @@
+{
+  "visible": [
+    "ToolSearch",
+    "Read",
+    "gitea__get_pr_diff",
+    "gitea__get_checks",
+    "gitea__rerun_ci",
+    "gitea__merge_pr",
+    "gitea__list_prs",
+    "gitea__get_pr",
+    "gitea__get_logs",
+    "gitea__create_issue",
+    "gitea__delete_branch",
+    "gitea__get_commit",
+    "gitea__list_tags",
+    "gitea__get_file",
+    "gitea__list_reviewers",
+    "gitea__list_runs",
+    "gitea__list_branches",
+    "gitea__close_issue",
+    "gitea__create_pr",
+    "gitea__approve_pr",
+    "gitea__get_tree",
+    "gitea__list_issues",
+    "gitea__get_issue",
+    "gitea__get_release",
+    "gitea__get_blame",
+    "gitea__list_forks",
+    "gitea__get_license",
+    "gitea__get_patch",
+    "gitea__list_milestones",
+    "gitea__get_repo"
+  ],
+  "read": {
+    "tools": [
+      [
+        "ToolSearch",
+        "Read"
+      ],
+      [
+        "ToolSearch",
+        "Read"
+      ]
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ pull_request check EXECUTE ci SEARCH log CREATE issue DELETE branch commit tag file reviewer run tree release blame fork license patch milestone repo"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "Read",
+              "description": "Read a file. Text files: output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit 1600px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (`alma send photo <path>`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string",
+                    "description": "Path to the file to read (relative to workspace or absolute)"
+                  },
+                  "offset": {
+                    "default": 1,
+                    "description": "Line number to start reading from (1-indexed). Default: 1",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Maximum number of lines to read. Default/max: 2000",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "file_path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ pull_request check EXECUTE ci SEARCH log CREATE issue DELETE branch commit tag file reviewer run tree release blame fork license patch milestone repo"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "Read",
+                  "arguments": "{\"file_path\":\"shared/mcp-p0/protocol.json\",\"offset\":1,\"limit\":3}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\n  \"version\": \"p0-v1\",\n  \"fixture\": \"v1.json\",\n\n[Showing lines 1-3 of 20. Use offset=4 to continue.]"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "Read",
+              "description": "Read a file. Text files: output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit 1600px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (`alma send photo <path>`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string",
+                    "description": "Path to the file to read (relative to workspace or absolute)"
+                  },
+                  "offset": {
+                    "default": 1,
+                    "description": "Line number to start reading from (1-indexed). Default: 1",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Maximum number of lines to read. Default/max: 2000",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "file_path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "selected": {
+    "tools": [
+      [
+        "Read"
+      ]
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "Read",
+              "description": "Read a file. Text files: output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit 1600px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (`alma send photo <path>`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string",
+                    "description": "Path to the file to read (relative to workspace or absolute)"
+                  },
+                  "offset": {
+                    "default": 1,
+                    "description": "Line number to start reading from (1-indexed). Default: 1",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Maximum number of lines to read. Default/max: 2000",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "file_path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "disabled": {
+    "tools": [
+      []
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "limited": {
+    "tools": [
+      [
+        "ToolSearch"
+      ],
+      [
+        "ToolSearch"
+      ],
+      [
+        "ToolSearch",
+        "gitea__merge_pr",
+        "gitea__approve_pr"
+      ]
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ pull_request check EXECUTE ci SEARCH log CREATE issue DELETE branch commit tag file reviewer run tree release blame fork license patch milestone repo"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ pull_request check EXECUTE ci SEARCH log CREATE issue DELETE branch commit tag file reviewer run tree release blame fork license patch milestone repo"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"get\",\"resource\":[\"check\"],\"type\":\"mcp\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"get\",\"found\":5,\"tools\":[],\"candidates\":[{\"id\":\"gitea__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get checks / check\"},{\"id\":\"gitea__get_commit\",\"name\":\"get_commit\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get commit / commit\"},{\"id\":\"gitea__get_file\",\"name\":\"get_file\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get file / file\"},{\"id\":\"gitea__get_logs\",\"name\":\"get_logs\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get logs / log\"},{\"id\":\"gitea__get_patch\",\"name\":\"get_patch\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get patch / patch\"}],\"catalogRevision\":\"ca385de3b440d461b8fa7655abd340d7b921047af092cf59a02447fecbae115f\",\"status\":\"WEAK_MATCH\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "\"gitea\" READ pull_request check EXECUTE ci SEARCH log CREATE issue DELETE branch commit tag file reviewer run tree release blame fork license patch milestone repo"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"get\",\"resource\":[\"check\"],\"type\":\"mcp\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"get\",\"found\":5,\"tools\":[],\"candidates\":[{\"id\":\"gitea__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get checks / check\"},{\"id\":\"gitea__get_commit\",\"name\":\"get_commit\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get commit / commit\"},{\"id\":\"gitea__get_file\",\"name\":\"get_file\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get file / file\"},{\"id\":\"gitea__get_logs\",\"name\":\"get_logs\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get logs / log\"},{\"id\":\"gitea__get_patch\",\"name\":\"get_patch\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get patch / patch\"}],\"catalogRevision\":\"ca385de3b440d461b8fa7655abd340d7b921047af092cf59a02447fecbae115f\",\"status\":\"WEAK_MATCH\"}"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c2",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"pr\",\"type\":\"mcp\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c2",
+            "content": "{\"query\":\"pr\",\"found\":5,\"tools\":[{\"id\":\"gitea__approve_pr\",\"name\":\"approve_pr\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"approve pr / review\"},{\"id\":\"gitea__merge_pr\",\"name\":\"merge_pr\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"merge pr / pull_request\"}],\"candidates\":[{\"id\":\"gitea__create_pr\",\"name\":\"create_pr\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"create pr / pull_request\"},{\"id\":\"gitea__get_pr\",\"name\":\"get_pr\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get pr / pull_request\"},{\"id\":\"gitea__get_pr_diff\",\"name\":\"get_pr_diff\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get pr diff / pull_request\"}],\"catalogRevision\":\"ca385de3b440d461b8fa7655abd340d7b921047af092cf59a02447fecbae115f\",\"status\":\"OK\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "gitea__merge_pr",
+              "description": "merge pr / pull_request",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "head": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project",
+                  "pr",
+                  "head"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "gitea__approve_pr",
+              "description": "approve pr / review",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string"
+                  },
+                  "pr": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "project",
+                  "pr"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "failed": {
+    "tools": [
+      [
+        "ToolSearch"
+      ],
+      [
+        "ToolSearch"
+      ],
+      [
+        "ToolSearch"
+      ]
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"gitea__get_checks\",\"type\":\"all\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"gitea__get_checks\",\"found\":1,\"tools\":[],\"candidates\":[{\"id\":\"gitea__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get checks / check\"}],\"catalogRevision\":\"ca385de3b440d461b8fa7655abd340d7b921047af092cf59a02447fecbae115f\",\"status\":\"OVER_BUDGET\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"gitea__get_checks\",\"type\":\"all\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"gitea__get_checks\",\"found\":1,\"tools\":[],\"candidates\":[{\"id\":\"gitea__get_checks\",\"name\":\"get_checks\",\"type\":\"mcp\",\"serverName\":\"gitea\",\"description\":\"get checks / check\"}],\"catalogRevision\":\"ca385de3b440d461b8fa7655abd340d7b921047af092cf59a02447fecbae115f\",\"status\":\"OVER_BUDGET\"}"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c2",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"查天气\",\"type\":\"all\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c2",
+            "content": "{\"query\":\"查天气\",\"found\":0,\"tools\":[],\"candidates\":[],\"status\":\"NO_MATCH\",\"catalogRevision\":\"ca385de3b440d461b8fa7655abd340d7b921047af092cf59a02447fecbae115f\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "unavailable": {
+    "tools": [
+      [
+        "ToolSearch",
+        "Read"
+      ],
+      [
+        "ToolSearch",
+        "Read"
+      ]
+    ],
+    "bodies": [
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "Read",
+              "description": "Read a file. Text files: output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit 1600px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (`alma send photo <path>`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string",
+                    "description": "Path to the file to read (relative to workspace or absolute)"
+                  },
+                  "offset": {
+                    "default": 1,
+                    "description": "Line number to start reading from (1-indexed). Default: 1",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Maximum number of lines to read. Default/max: 2000",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "file_path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      },
+      {
+        "model": "main",
+        "messages": [
+          {
+            "role": "system",
+            "content": "fixture"
+          },
+          {
+            "role": "user",
+            "content": "inspect"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "ToolSearch",
+                  "arguments": "{\"query\":\"checks\",\"type\":\"all\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "{\"query\":\"checks\",\"found\":0,\"tools\":[],\"candidates\":[],\"status\":\"SEARCH_UNAVAILABLE\",\"error\":\"SEARCH_UNAVAILABLE\"}"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "ToolSearch",
+              "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "server": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "resource": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "operation": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "SEARCH",
+                        "READ",
+                        "CREATE",
+                        "UPDATE",
+                        "DELETE",
+                        "EXECUTE",
+                        "UNKNOWN"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "default": "all",
+                    "description": "Filter by tool type: \"builtin\" for built-in tools, \"mcp\" for MCP server tools, \"plugin\" for plugin-registered tools, or \"all\" for all",
+                    "type": "string",
+                    "enum": [
+                      "builtin",
+                      "mcp",
+                      "plugin",
+                      "all"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "Read",
+              "description": "Read a file. Text files: output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit 1600px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (`alma send photo <path>`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)",
+              "parameters": {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": "object",
+                "properties": {
+                  "file_path": {
+                    "type": "string",
+                    "description": "Path to the file to read (relative to workspace or absolute)"
+                  },
+                  "offset": {
+                    "default": 1,
+                    "description": "Line number to start reading from (1-indexed). Default: 1",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "limit": {
+                    "description": "Maximum number of lines to read. Default/max: 2000",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "file_path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        }
+      }
+    ]
+  },
+  "calls": [],
+  "auxiliary": 0
+}

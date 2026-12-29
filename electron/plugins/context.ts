@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { requireP3Tool } from '../mcp-stage';
 import * as path from 'path';
 import * as http from 'http';
 import { isDeepStrictEqual } from 'util';
@@ -1365,6 +1366,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     throw new Error(`Plugin ${plugin.id} does not have permission to register tools`);
                 }
 
+                requireP3Tool(id);
                 const fullId = `${plugin.id}.${id}`;
 
                 // Register to local registry (for backward compatibility)

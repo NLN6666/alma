@@ -1,6 +1,8 @@
 package mcpclient
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -40,6 +42,55 @@ func SanitizeToolName(name string) string {
 // ToolID is buildMCPToolId.
 func ToolID(server, tool string) string {
 	return ToDNSFormat(server) + "__" + SanitizeToolName(tool)
+}
+
+// CanonicalToolKey returns a lossless, collision-free internal key for an MCP
+// tool using the raw server instance ID and raw tool name.
+func CanonicalToolKey(server, tool string) string {
+	return "mcp\x00" + server + "\x00" + tool
+}
+
+// StableAliasSuffix returns a deterministic 6-hex-char suffix for disambiguating
+// colliding sanitized server/tool names.
+func StableAliasSuffix(server, tool string) string {
+	sum := sha256.Sum256([]byte(server + "\x00" + tool))
+	return hex.EncodeToString(sum[:3])
+}
+
+// UniqueToolIDs assigns deterministic, collision-free API names for the given
+// (server, tool) pairs. When no collision exists, the legacy ToolID is kept;
+// when two distinct (server, tool) pairs normalize to the same ToolID, each
+// colliding entry receives a deterministic "-<hash>" suffix so resolution
+// remains unambiguous and reversible.
+func UniqueToolIDs(pairs [][2]string) map[string]string {
+	type item struct {
+		key  string
+		base string
+		srv  string
+		tool string
+	}
+	items := make([]item, 0, len(pairs))
+	counts := make(map[string]int, len(pairs))
+	seenKey := make(map[string]bool, len(pairs))
+	for _, p := range pairs {
+		k := CanonicalToolKey(p[0], p[1])
+		if seenKey[k] {
+			continue
+		}
+		seenKey[k] = true
+		base := ToolID(p[0], p[1])
+		counts[base]++
+		items = append(items, item{key: k, base: base, srv: p[0], tool: p[1]})
+	}
+	out := make(map[string]string, len(items))
+	for _, it := range items {
+		if counts[it.base] == 1 {
+			out[it.key] = it.base
+			continue
+		}
+		out[it.key] = ToDNSFormat(it.srv) + "-" + StableAliasSuffix(it.srv, "") + "__" + SanitizeToolName(it.tool)
+	}
+	return out
 }
 
 // EncodeURIComponent is encodeURIComponent.

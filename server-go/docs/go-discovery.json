@@ -1,0 +1,231 @@
+{
+  "C03": {
+    "query": "这个 PR 的检查过了吗",
+    "found": 5,
+    "tools": [
+      {
+        "id": "gitea__get_checks",
+        "key": "[\"mcp\",\"gitea\",\"get_checks\"]",
+        "name": "get_checks",
+        "type": "mcp",
+        "serverName": "gitea",
+        "description": "get checks / check"
+      },
+      {
+        "id": "gitea__approve_pr",
+        "key": "[\"mcp\",\"gitea\",\"approve_pr\"]",
+        "name": "approve_pr",
+        "type": "mcp",
+        "serverName": "gitea",
+        "description": "approve pr / review"
+      },
+      {
+        "id": "gitea__merge_pr",
+        "key": "[\"mcp\",\"gitea\",\"merge_pr\"]",
+        "name": "merge_pr",
+        "type": "mcp",
+        "serverName": "gitea",
+        "description": "merge pr / pull_request"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "gitea__create_pr",
+        "key": "[\"mcp\",\"gitea\",\"create_pr\"]",
+        "serverName": "gitea",
+        "summary": "create pr / pull_request",
+        "operation": "CREATE"
+      },
+      {
+        "id": "gitea__get_pr",
+        "key": "[\"mcp\",\"gitea\",\"get_pr\"]",
+        "serverName": "gitea",
+        "summary": "get pr / pull_request",
+        "operation": "READ"
+      }
+    ],
+    "catalogRevision": "c9747b5fdfa69",
+    "tokenizer": "bm25-v1",
+    "status": "OK"
+  },
+  "C04": {
+    "query": "领取任务",
+    "found": 5,
+    "tools": [
+      {
+        "id": "collabpanel__claim_task",
+        "key": "[\"mcp\",\"collabpanel\",\"claim_task\"]",
+        "name": "claim_task",
+        "type": "mcp",
+        "serverName": "collabpanel",
+        "description": "claim task / task"
+      },
+      {
+        "id": "collabpanel__get_task",
+        "key": "[\"mcp\",\"collabpanel\",\"get_task\"]",
+        "name": "get_task",
+        "type": "mcp",
+        "serverName": "collabpanel",
+        "description": "get task / task"
+      },
+      {
+        "id": "collabpanel__list_tasks",
+        "key": "[\"mcp\",\"collabpanel\",\"list_tasks\"]",
+        "name": "list_tasks",
+        "type": "mcp",
+        "serverName": "collabpanel",
+        "description": "list tasks / task"
+      }
+    ],
+    "candidates": [
+      {
+        "id": "collabpanel__search_tasks",
+        "key": "[\"mcp\",\"collabpanel\",\"search_tasks\"]",
+        "serverName": "collabpanel",
+        "summary": "search tasks / task",
+        "operation": "SEARCH"
+      },
+      {
+        "id": "collabpanel__start_task",
+        "key": "[\"mcp\",\"collabpanel\",\"start_task\"]",
+        "serverName": "collabpanel",
+        "summary": "start task / task",
+        "operation": "EXECUTE"
+      }
+    ],
+    "catalogRevision": "c9747b5fdfa69",
+    "tokenizer": "bm25-v1",
+    "status": "OK"
+  },
+  "C05": [
+    {
+      "query": "get_pr_diff",
+      "found": 5,
+      "tools": [],
+      "candidates": [
+        {
+          "id": "gitea__get_pr_diff",
+          "key": "[\"mcp\",\"gitea\",\"get_pr_diff\"]",
+          "serverName": "gitea",
+          "summary": "get pr diff / pull_request",
+          "operation": "READ"
+        },
+        {
+          "id": "other__get_pr_diff",
+          "key": "[\"mcp\",\"other\",\"get_pr_diff\"]",
+          "serverName": "other",
+          "summary": "get pr diff / pull_request",
+          "operation": "READ"
+        },
+        {
+          "id": "gitea__get_pr",
+          "key": "[\"mcp\",\"gitea\",\"get_pr\"]",
+          "serverName": "gitea",
+          "summary": "get pr / pull_request",
+          "operation": "READ"
+        },
+        {
+          "id": "gitea__approve_pr",
+          "key": "[\"mcp\",\"gitea\",\"approve_pr\"]",
+          "serverName": "gitea",
+          "summary": "approve pr / review",
+          "operation": "EXECUTE"
+        },
+        {
+          "id": "gitea__merge_pr",
+          "key": "[\"mcp\",\"gitea\",\"merge_pr\"]",
+          "serverName": "gitea",
+          "summary": "merge pr / pull_request",
+          "operation": "EXECUTE"
+        }
+      ],
+      "catalogRevision": "c9747b5fdfa69",
+      "tokenizer": "bm25-v1",
+      "status": "AMBIGUOUS_TOOL"
+    },
+    {
+      "query": "get_pr_diff",
+      "found": 1,
+      "tools": [
+        {
+          "id": "gitea__get_pr_diff",
+          "key": "[\"mcp\",\"gitea\",\"get_pr_diff\"]",
+          "name": "get_pr_diff",
+          "type": "mcp",
+          "serverName": "gitea",
+          "description": "get pr diff / pull_request"
+        }
+      ],
+      "candidates": [],
+      "catalogRevision": "c9747b5fdfa69",
+      "tokenizer": "bm25-v1",
+      "status": "OK"
+    }
+  ],
+  "dispatches": 0,
+  "visible": {
+    "collabpanel__claim_task": true,
+    "collabpanel__create_delivery": true,
+    "collabpanel__get_activity": true,
+    "collabpanel__get_attachments": true,
+    "collabpanel__get_board": true,
+    "collabpanel__get_budget": true,
+    "collabpanel__get_calendar": true,
+    "collabpanel__get_comments": true,
+    "collabpanel__get_delivery": true,
+    "collabpanel__get_estimate": true,
+    "collabpanel__get_owner": true,
+    "collabpanel__get_policy": true,
+    "collabpanel__get_priority": true,
+    "collabpanel__get_progress": true,
+    "collabpanel__get_project": true,
+    "collabpanel__get_risk": true,
+    "collabpanel__get_sprint": true,
+    "collabpanel__get_task": true,
+    "collabpanel__list_dependencies": true,
+    "collabpanel__list_events": true,
+    "collabpanel__list_labels": true,
+    "collabpanel__list_projects": true,
+    "collabpanel__list_tasks": true,
+    "collabpanel__list_teams": true,
+    "collabpanel__post_comment": true,
+    "collabpanel__search_people": true,
+    "collabpanel__search_tasks": true,
+    "collabpanel__set_due_date": true,
+    "collabpanel__set_title": true,
+    "collabpanel__start_task": true,
+    "collabpanel__submit_task": true,
+    "collabpanel__toggle_item": true,
+    "gitea__approve_pr": true,
+    "gitea__close_issue": true,
+    "gitea__create_issue": true,
+    "gitea__create_pr": true,
+    "gitea__delete_branch": true,
+    "gitea__get_blame": true,
+    "gitea__get_checks": true,
+    "gitea__get_commit": true,
+    "gitea__get_file": true,
+    "gitea__get_issue": true,
+    "gitea__get_license": true,
+    "gitea__get_logs": true,
+    "gitea__get_patch": true,
+    "gitea__get_pr": true,
+    "gitea__get_pr_diff": true,
+    "gitea__get_release": true,
+    "gitea__get_repo": true,
+    "gitea__get_tree": true,
+    "gitea__list_branches": true,
+    "gitea__list_forks": true,
+    "gitea__list_issues": true,
+    "gitea__list_milestones": true,
+    "gitea__list_prs": true,
+    "gitea__list_reviewers": true,
+    "gitea__list_runs": true,
+    "gitea__list_tags": true,
+    "gitea__merge_pr": true,
+    "gitea__rerun_ci": true,
+    "mixed__query": true,
+    "other__get_pr_diff": true,
+    "unknown__get_preview": true
+  }
+}

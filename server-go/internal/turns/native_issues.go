@@ -216,6 +216,9 @@ func (l *nvIssues) field(f nvField, path []any, x any) {
 	}
 	switch f.kind {
 	case nvString:
+		if s, ok := x.(string); ok && f.trim {
+			x = strings.Trim(s, nvJSSpace)
+		}
 		if f.enum != nil {
 			if s, ok := x.(string); !ok || !slices.Contains(f.enum, s) {
 				l.invalidValue(path, f.enum)
@@ -303,8 +306,12 @@ func (l *nvIssues) field(f nvField, path []any, x any) {
 			l.invalidType(path, "array", x)
 			return
 		}
+		l.lengths(path, x, f.minItems, f.maxItems)
 		for i, e := range a {
 			p := append(slices.Clone(path), float64(i))
+			if s, ok := e.(string); ok && f.trim {
+				e = strings.Trim(s, nvJSSpace)
+			}
 			if f.enum != nil {
 				if s, ok := e.(string); !ok || !slices.Contains(f.enum, s) {
 					l.invalidValue(p, f.enum)

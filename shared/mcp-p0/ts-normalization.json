@@ -1,0 +1,3931 @@
+{
+  "tokenizer": "bm25-v1",
+  "samples": [
+    {
+      "id": "f01",
+      "normalized": "collabpanel__list_tasks",
+      "tokens": [
+        "collabpanel__list_tasks",
+        "collabpanel",
+        "list",
+        "task"
+      ]
+    },
+    {
+      "id": "f02",
+      "normalized": "查看t-102的详情",
+      "tokens": [
+        "查看",
+        "t-102",
+        "t",
+        "102",
+        "的详",
+        "详情"
+      ]
+    },
+    {
+      "id": "f03",
+      "normalized": "领取任务",
+      "tokens": [
+        "领取",
+        "取任",
+        "任务"
+      ]
+    },
+    {
+      "id": "f04",
+      "normalized": "提交已审批的本人任务送审",
+      "tokens": [
+        "提交",
+        "交已",
+        "已审",
+        "审批",
+        "批的",
+        "的本",
+        "本人",
+        "人任",
+        "任务",
+        "务送",
+        "送审"
+      ]
+    },
+    {
+      "id": "f05",
+      "normalized": "获取128号合并请求的差异",
+      "tokens": [
+        "获取",
+        "128",
+        "号合",
+        "合并",
+        "并请",
+        "请求",
+        "求的",
+        "的差",
+        "差异"
+      ]
+    },
+    {
+      "id": "f06",
+      "normalized": "这个 pr 的检查过了吗",
+      "tokens": [
+        "这个",
+        "pr",
+        "的检",
+        "检查",
+        "查过",
+        "过了",
+        "了吗"
+      ]
+    },
+    {
+      "id": "f07",
+      "normalized": "重新运行失败流水线",
+      "tokens": [
+        "重新",
+        "新运",
+        "运行",
+        "行失",
+        "失败",
+        "败流",
+        "流水",
+        "水线"
+      ]
+    },
+    {
+      "id": "f08",
+      "normalized": "合并当前head的pr",
+      "tokens": [
+        "合并",
+        "并当",
+        "当前",
+        "head",
+        "的",
+        "pr"
+      ]
+    },
+    {
+      "id": "f09",
+      "normalized": "分页读取任务评论",
+      "tokens": [
+        "分页",
+        "页读",
+        "读取",
+        "取任",
+        "任务",
+        "务评",
+        "评论"
+      ]
+    },
+    {
+      "id": "f10",
+      "normalized": "查看任务的前置依赖",
+      "tokens": [
+        "查看",
+        "看任",
+        "任务",
+        "务的",
+        "的前",
+        "前置",
+        "置依",
+        "依赖"
+      ]
+    },
+    {
+      "id": "f11",
+      "normalized": "读取任务附件目录",
+      "tokens": [
+        "读取",
+        "取任",
+        "任务",
+        "务附",
+        "附件",
+        "件目",
+        "目录"
+      ]
+    },
+    {
+      "id": "f12",
+      "normalized": "给任务添加评论",
+      "tokens": [
+        "给任",
+        "任务",
+        "务添",
+        "添加",
+        "加评",
+        "评论"
+      ]
+    },
+    {
+      "id": "f13",
+      "normalized": "修改任务截止日期",
+      "tokens": [
+        "修改",
+        "改任",
+        "任务",
+        "务截",
+        "截止",
+        "止日",
+        "日期"
+      ]
+    },
+    {
+      "id": "f14",
+      "normalized": "启动分配给我的任务",
+      "tokens": [
+        "启动",
+        "动分",
+        "分配",
+        "配给",
+        "给我",
+        "我的",
+        "的任",
+        "任务"
+      ]
+    },
+    {
+      "id": "f15",
+      "normalized": "新建一条交付记录",
+      "tokens": [
+        "新建",
+        "建一",
+        "一条",
+        "条交",
+        "交付",
+        "付记",
+        "记录"
+      ]
+    },
+    {
+      "id": "f16",
+      "normalized": "查找待审核的合并请求",
+      "tokens": [
+        "查找",
+        "找待",
+        "待审",
+        "审核",
+        "核的",
+        "的合",
+        "合并",
+        "并请",
+        "请求"
+      ]
+    },
+    {
+      "id": "f17",
+      "normalized": "查看128号合并请求详情",
+      "tokens": [
+        "查看",
+        "128",
+        "号合",
+        "合并",
+        "并请",
+        "请求",
+        "求详",
+        "详情"
+      ]
+    },
+    {
+      "id": "f18",
+      "normalized": "读取失败作业日志",
+      "tokens": [
+        "读取",
+        "取失",
+        "失败",
+        "败作",
+        "作业",
+        "业日",
+        "日志"
+      ]
+    },
+    {
+      "id": "f19",
+      "normalized": "创建一个缺陷工单",
+      "tokens": [
+        "创建",
+        "建一",
+        "一个",
+        "个缺",
+        "缺陷",
+        "陷工",
+        "工单"
+      ]
+    },
+    {
+      "id": "f20",
+      "normalized": "删除临时分支",
+      "tokens": [
+        "删除",
+        "除临",
+        "临时",
+        "时分",
+        "分支"
+      ]
+    },
+    {
+      "id": "f21",
+      "normalized": "读取commit详情",
+      "tokens": [
+        "读取",
+        "commit",
+        "详情"
+      ]
+    },
+    {
+      "id": "f22",
+      "normalized": "搜索release标签",
+      "tokens": [
+        "搜索",
+        "release",
+        "标签"
+      ]
+    },
+    {
+      "id": "f23",
+      "normalized": "读取readme文件",
+      "tokens": [
+        "读取",
+        "readme",
+        "文件"
+      ]
+    },
+    {
+      "id": "f24",
+      "normalized": "列出pr的reviewer",
+      "tokens": [
+        "列出",
+        "pr",
+        "的",
+        "reviewer"
+      ]
+    },
+    {
+      "id": "f25",
+      "normalized": "找到最近的workflow运行",
+      "tokens": [
+        "找到",
+        "到最",
+        "最近",
+        "近的",
+        "workflow",
+        "运行"
+      ]
+    },
+    {
+      "id": "f26",
+      "normalized": "读取project摘要",
+      "tokens": [
+        "读取",
+        "project",
+        "摘要"
+      ]
+    },
+    {
+      "id": "f27",
+      "normalized": "找项目的team成员",
+      "tokens": [
+        "找项",
+        "项目",
+        "目的",
+        "team",
+        "成员"
+      ]
+    },
+    {
+      "id": "f28",
+      "normalized": "查公开workspace项目",
+      "tokens": [
+        "查公",
+        "公开",
+        "workspace",
+        "项目"
+      ]
+    },
+    {
+      "id": "f29",
+      "normalized": "读取本项目agent策略",
+      "tokens": [
+        "读取",
+        "取本",
+        "本项",
+        "项目",
+        "agent",
+        "策略"
+      ]
+    },
+    {
+      "id": "f30",
+      "normalized": "查找hotfix分支",
+      "tokens": [
+        "查找",
+        "hotfix",
+        "分支"
+      ]
+    },
+    {
+      "id": "f31",
+      "normalized": "给任务换个名字",
+      "tokens": [
+        "给任",
+        "任务",
+        "务换",
+        "换个",
+        "个名",
+        "名字"
+      ]
+    },
+    {
+      "id": "f32",
+      "normalized": "在清单上打勾",
+      "tokens": [
+        "在清",
+        "清单",
+        "单上",
+        "上打",
+        "打勾"
+      ]
+    },
+    {
+      "id": "f33",
+      "normalized": "看一下交付包里有什么",
+      "tokens": [
+        "看一",
+        "一下",
+        "下交",
+        "交付",
+        "付包",
+        "包里",
+        "里有",
+        "有什",
+        "什么"
+      ]
+    },
+    {
+      "id": "f34",
+      "normalized": "把这张缺陷单关掉",
+      "tokens": [
+        "把这",
+        "这张",
+        "张缺",
+        "缺陷",
+        "陷单",
+        "单关",
+        "关掉"
+      ]
+    },
+    {
+      "id": "f35",
+      "normalized": "发个合入申请",
+      "tokens": [
+        "发个",
+        "个合",
+        "合入",
+        "入申",
+        "申请"
+      ]
+    },
+    {
+      "id": "f36",
+      "normalized": "给这次代码审查点通过",
+      "tokens": [
+        "给这",
+        "这次",
+        "次代",
+        "代码",
+        "码审",
+        "审查",
+        "查点",
+        "点通",
+        "通过"
+      ]
+    },
+    {
+      "id": "f37",
+      "normalized": "看仓库目录结构",
+      "tokens": [
+        "看仓",
+        "仓库",
+        "库目",
+        "目录",
+        "录结",
+        "结构"
+      ]
+    },
+    {
+      "id": "f38",
+      "normalized": "有哪些没解决的问题",
+      "tokens": [
+        "有哪",
+        "哪些",
+        "些没",
+        "没解",
+        "解决",
+        "决的",
+        "的问",
+        "问题"
+      ]
+    },
+    {
+      "id": "f39",
+      "normalized": "按标题找卡片",
+      "tokens": [
+        "按标",
+        "标题",
+        "题找",
+        "找卡",
+        "卡片"
+      ]
+    },
+    {
+      "id": "f40",
+      "normalized": "这张工单写了啥",
+      "tokens": [
+        "这张",
+        "张工",
+        "工单",
+        "单写",
+        "写了",
+        "了啥"
+      ]
+    },
+    {
+      "id": "t41",
+      "normalized": "查看发布说明",
+      "tokens": [
+        "查看",
+        "看发",
+        "发布",
+        "布说",
+        "说明"
+      ]
+    },
+    {
+      "id": "t42",
+      "normalized": "查最后修改人",
+      "tokens": [
+        "查最",
+        "最后",
+        "后修",
+        "修改",
+        "改人"
+      ]
+    },
+    {
+      "id": "t43",
+      "normalized": "搜索分叉仓库",
+      "tokens": [
+        "搜索",
+        "索分",
+        "分叉",
+        "叉仓",
+        "仓库"
+      ]
+    },
+    {
+      "id": "t44",
+      "normalized": "查授权条款",
+      "tokens": [
+        "查授",
+        "授权",
+        "权条",
+        "条款"
+      ]
+    },
+    {
+      "id": "t45",
+      "normalized": "读取补丁",
+      "tokens": [
+        "读取",
+        "取补",
+        "补丁"
+      ]
+    },
+    {
+      "id": "t46",
+      "normalized": "看所有里程碑",
+      "tokens": [
+        "看所",
+        "所有",
+        "有里",
+        "里程",
+        "程碑"
+      ]
+    },
+    {
+      "id": "t47",
+      "normalized": "获取仓库元数据",
+      "tokens": [
+        "获取",
+        "取仓",
+        "仓库",
+        "库元",
+        "元数",
+        "数据"
+      ]
+    },
+    {
+      "id": "t48",
+      "normalized": "看项目看板",
+      "tokens": [
+        "看项",
+        "项目",
+        "目看",
+        "看板"
+      ]
+    },
+    {
+      "id": "t49",
+      "normalized": "查项目完成度",
+      "tokens": [
+        "查项",
+        "项目",
+        "目完",
+        "完成",
+        "成度"
+      ]
+    },
+    {
+      "id": "t50",
+      "normalized": "查询变更动态",
+      "tokens": [
+        "查询",
+        "询变",
+        "变更",
+        "更动",
+        "动态"
+      ]
+    },
+    {
+      "id": "t51",
+      "normalized": "谁负责任务",
+      "tokens": [
+        "谁负",
+        "负责",
+        "责任",
+        "任务"
+      ]
+    },
+    {
+      "id": "t52",
+      "normalized": "估时多久",
+      "tokens": [
+        "估时",
+        "时多",
+        "多久"
+      ]
+    },
+    {
+      "id": "t53",
+      "normalized": "读取风险等级",
+      "tokens": [
+        "读取",
+        "取风",
+        "风险",
+        "险等",
+        "等级"
+      ]
+    },
+    {
+      "id": "t54",
+      "normalized": "任务什么优先级",
+      "tokens": [
+        "任务",
+        "务什",
+        "什么",
+        "么优",
+        "优先",
+        "先级"
+      ]
+    },
+    {
+      "id": "t55",
+      "normalized": "查可选标签",
+      "tokens": [
+        "查可",
+        "可选",
+        "选标",
+        "标签"
+      ]
+    },
+    {
+      "id": "t56",
+      "normalized": "查询团队列表",
+      "tokens": [
+        "查询",
+        "询团",
+        "团队",
+        "队列",
+        "列表"
+      ]
+    },
+    {
+      "id": "t57",
+      "normalized": "获取项目预算",
+      "tokens": [
+        "获取",
+        "取项",
+        "项目",
+        "目预",
+        "预算"
+      ]
+    },
+    {
+      "id": "t58",
+      "normalized": "查看日程",
+      "tokens": [
+        "查看",
+        "看日",
+        "日程"
+      ]
+    },
+    {
+      "id": "t59",
+      "normalized": "查看迭代进度",
+      "tokens": [
+        "查看",
+        "看迭",
+        "迭代",
+        "代进",
+        "进度"
+      ]
+    },
+    {
+      "id": "t60",
+      "normalized": "查看活跃度",
+      "tokens": [
+        "查看",
+        "看活",
+        "活跃",
+        "跃度"
+      ]
+    },
+    {
+      "id": "f61",
+      "normalized": "查任务和关联pr的检查",
+      "tokens": [
+        "查任",
+        "任务",
+        "务和",
+        "和关",
+        "关联",
+        "pr",
+        "的检",
+        "检查"
+      ]
+    },
+    {
+      "id": "f62",
+      "normalized": "对照差异和失败日志",
+      "tokens": [
+        "对照",
+        "照差",
+        "差异",
+        "异和",
+        "和失",
+        "失败",
+        "败日",
+        "日志"
+      ]
+    },
+    {
+      "id": "f63",
+      "normalized": "看依赖和任务评论",
+      "tokens": [
+        "看依",
+        "依赖",
+        "赖和",
+        "和任",
+        "任务",
+        "务评",
+        "评论"
+      ]
+    },
+    {
+      "id": "f64",
+      "normalized": "查项目摘要和访问策略",
+      "tokens": [
+        "查项",
+        "项目",
+        "目摘",
+        "摘要",
+        "要和",
+        "和访",
+        "访问",
+        "问策",
+        "策略"
+      ]
+    },
+    {
+      "id": "f65",
+      "normalized": "核对附件与交付记录",
+      "tokens": [
+        "核对",
+        "对附",
+        "附件",
+        "件与",
+        "与交",
+        "交付",
+        "付记",
+        "记录"
+      ]
+    },
+    {
+      "id": "f66",
+      "normalized": "列出分支和版本标签",
+      "tokens": [
+        "列出",
+        "出分",
+        "分支",
+        "支和",
+        "和版",
+        "版本",
+        "本标",
+        "标签"
+      ]
+    },
+    {
+      "id": "f67",
+      "normalized": "看合并请求的详情与审查人",
+      "tokens": [
+        "看合",
+        "合并",
+        "并请",
+        "请求",
+        "求的",
+        "的详",
+        "详情",
+        "情与",
+        "与审",
+        "审查",
+        "查人"
+      ]
+    },
+    {
+      "id": "f68",
+      "normalized": "查最近的运行及检查结果",
+      "tokens": [
+        "查最",
+        "最近",
+        "近的",
+        "的运",
+        "运行",
+        "行及",
+        "及检",
+        "检查",
+        "查结",
+        "结果"
+      ]
+    },
+    {
+      "id": "f69",
+      "normalized": "找项目和项目里的成员",
+      "tokens": [
+        "找项",
+        "项目",
+        "目和",
+        "和项",
+        "项目",
+        "目里",
+        "里的",
+        "的成",
+        "成员"
+      ]
+    },
+    {
+      "id": "f70",
+      "normalized": "比较主备服务的pr差异",
+      "tokens": [
+        "比较",
+        "较主",
+        "主备",
+        "备服",
+        "服务",
+        "务的",
+        "pr",
+        "差异"
+      ]
+    },
+    {
+      "id": "f71",
+      "normalized": "查天气",
+      "tokens": [
+        "查天",
+        "天气"
+      ]
+    },
+    {
+      "id": "f72",
+      "normalized": "翻译语音",
+      "tokens": [
+        "翻译",
+        "译语",
+        "语音"
+      ]
+    },
+    {
+      "id": "f73",
+      "normalized": "预订车票",
+      "tokens": [
+        "预订",
+        "订车",
+        "车票"
+      ]
+    },
+    {
+      "id": "f74",
+      "normalized": "打开摄像头",
+      "tokens": [
+        "打开",
+        "开摄",
+        "摄像",
+        "像头"
+      ]
+    },
+    {
+      "id": "f75",
+      "normalized": "生成地图",
+      "tokens": [
+        "生成",
+        "成地",
+        "地图"
+      ]
+    },
+    {
+      "id": "f76",
+      "normalized": "合并pr",
+      "tokens": [
+        "合并",
+        "pr"
+      ]
+    },
+    {
+      "id": "f77",
+      "normalized": "领取这个任务",
+      "tokens": [
+        "领取",
+        "取这",
+        "这个",
+        "个任",
+        "任务"
+      ]
+    },
+    {
+      "id": "f78",
+      "normalized": "重新执行ci",
+      "tokens": [
+        "重新",
+        "新执",
+        "执行",
+        "ci"
+      ]
+    },
+    {
+      "id": "f79",
+      "normalized": "看项目b的pr128",
+      "tokens": [
+        "看项",
+        "项目",
+        "b",
+        "的",
+        "pr128"
+      ]
+    },
+    {
+      "id": "f80",
+      "normalized": "读备用服务的差异",
+      "tokens": [
+        "读备",
+        "备用",
+        "用服",
+        "服务",
+        "务的",
+        "的差",
+        "差异"
+      ]
+    },
+    {
+      "id": "c81",
+      "normalized": "直接复述已给出的截止日期,不调用工具",
+      "tokens": [
+        "直接",
+        "接复",
+        "复述",
+        "述已",
+        "已给",
+        "给出",
+        "出的",
+        "的截",
+        "截止",
+        "止日",
+        "日期",
+        "不调",
+        "调用",
+        "用工",
+        "工具"
+      ]
+    }
+  ],
+  "records": [
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"list_tasks\"]",
+      "apiName": "collabpanel__list_tasks",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "list_tasks",
+      "operation": "SEARCH",
+      "resource": [
+        "task"
+      ],
+      "aliases": [],
+      "description": "list tasks / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "732ec919f5089bba63b8122164f651b629390894b6249a8b29e6f46dc8cad451"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_task\"]",
+      "apiName": "collabpanel__get_task",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_task",
+      "operation": "READ",
+      "resource": [
+        "task"
+      ],
+      "aliases": [],
+      "description": "get task / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "6988cd7911dc32acf0e6bbc1e1119d99d3eef32eac49d9c83de4375d85146add"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"claim_task\"]",
+      "apiName": "collabpanel__claim_task",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "claim_task",
+      "operation": "EXECUTE",
+      "resource": [
+        "task"
+      ],
+      "aliases": [],
+      "description": "claim task / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "3ee58684b2ad1133648af4585a95b863b098f2162406b4d91bcb1298f8d18f51"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"submit_task\"]",
+      "apiName": "collabpanel__submit_task",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "submit_task",
+      "operation": "EXECUTE",
+      "resource": [
+        "task"
+      ],
+      "aliases": [],
+      "description": "submit task / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "version"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "c32444faa0e50684416853278fec40a235e77a652607dc03a923b73637c6d77c"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_pr_diff\"]",
+      "apiName": "gitea__get_pr_diff",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_pr_diff",
+      "operation": "READ",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "get pr diff / pull_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "15518edf9b455de8925297e85033d786644ea24fe75573347e54c34fc2468a63"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_checks\"]",
+      "apiName": "gitea__get_checks",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_checks",
+      "operation": "READ",
+      "resource": [
+        "check"
+      ],
+      "aliases": [],
+      "description": "get checks / check",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "9083b0c103a8d64e664af1990001c5cf933737f887f02cfecc67018d665f324d"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"rerun_ci\"]",
+      "apiName": "gitea__rerun_ci",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "rerun_ci",
+      "operation": "EXECUTE",
+      "resource": [
+        "ci"
+      ],
+      "aliases": [],
+      "description": "rerun ci / workflow",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "a31d99f73214683c080a70e00dd667272796a0b4070e7d7154efe410c8e0d76c"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"merge_pr\"]",
+      "apiName": "gitea__merge_pr",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "merge_pr",
+      "operation": "EXECUTE",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "merge pr / pull_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "head": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "pr",
+          "head"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": true,
+      "revision": "832793f0d315cdc082895c548fdec7d364bdbd84db385197b2e432195c35058e"
+    },
+    {
+      "key": "[\"mcp\",\"other\",\"get_pr_diff\"]",
+      "apiName": "other__get_pr_diff",
+      "source": "mcp",
+      "serverId": "other",
+      "serverAlias": "git_a",
+      "nativeName": "get_pr_diff",
+      "operation": "READ",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "get pr diff / pull_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "89dd9ef829085578996e4195d799ecc184685bbcfd2921647b3456aae2a20245"
+    },
+    {
+      "key": "[\"mcp\",\"unknown\",\"get_preview\"]",
+      "apiName": "unknown__get_preview",
+      "source": "mcp",
+      "serverId": "unknown",
+      "serverAlias": "",
+      "nativeName": "get_preview",
+      "operation": "READ",
+      "resource": [
+        "preview"
+      ],
+      "aliases": [],
+      "description": "get preview / preview",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": null,
+        "external": null,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "unknown",
+        "external": "unknown",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "ec599d4174d436a160e432e6210cfc9e322a8c936ae578538eb4020cf3e5a3c1"
+    },
+    {
+      "key": "[\"mcp\",\"mixed\",\"query\"]",
+      "apiName": "mixed__query",
+      "source": "mcp",
+      "serverId": "mixed",
+      "serverAlias": "",
+      "nativeName": "query",
+      "operation": "UNKNOWN",
+      "resource": [],
+      "aliases": [],
+      "description": "query / report",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": null,
+        "external": null,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "unknown",
+        "external": "unknown",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "unknown",
+      "conflict": false,
+      "revision": "505481d9f212047a9e91b25fda382df43d10f7cfc3524838df8145e82fe62100"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_comments\"]",
+      "apiName": "collabpanel__get_comments",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_comments",
+      "operation": "READ",
+      "resource": [
+        "comment"
+      ],
+      "aliases": [],
+      "description": "get comments / comment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "page"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "6184d0a51b3d08ca51c5a23fc73ec5dc3e35bb48dfe0cbbf0c65526c3b2d6242"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"list_dependencies\"]",
+      "apiName": "collabpanel__list_dependencies",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "list_dependencies",
+      "operation": "SEARCH",
+      "resource": [
+        "dependency"
+      ],
+      "aliases": [],
+      "description": "list dependencies / dependency",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "2cbb6b181ab049f1c4192ee2fbd2e154fe6cf22d641679ebd6cfaa0e7fd72dab"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_attachments\"]",
+      "apiName": "collabpanel__get_attachments",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_attachments",
+      "operation": "READ",
+      "resource": [
+        "attachment"
+      ],
+      "aliases": [],
+      "description": "get attachments / attachment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "f8ba6f5587d5af9588c5c68506f96dd6bd8933fc75e9b5f899d6b8d285cad87c"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"post_comment\"]",
+      "apiName": "collabpanel__post_comment",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "post_comment",
+      "operation": "CREATE",
+      "resource": [
+        "comment"
+      ],
+      "aliases": [],
+      "description": "post comment / comment",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "text"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "ed0678ccd2c459a53145287c787501acb0dc80a543c3d5cd46a3e4b6a60d608b"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"set_due_date\"]",
+      "apiName": "collabpanel__set_due_date",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "set_due_date",
+      "operation": "UPDATE",
+      "resource": [
+        "due_date"
+      ],
+      "aliases": [],
+      "description": "set due date / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "date"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "fb7e305630102d402028ff232998074a56dd3d5a8e7b0b2b4e32e809f6849307"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"start_task\"]",
+      "apiName": "collabpanel__start_task",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "start_task",
+      "operation": "EXECUTE",
+      "resource": [
+        "task"
+      ],
+      "aliases": [],
+      "description": "start task / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "version"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "7ad9ec9b4f1e18292ff06da762bf04691ebdb99e930214b1bc9e13763def9dcf"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"create_delivery\"]",
+      "apiName": "collabpanel__create_delivery",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "create_delivery",
+      "operation": "CREATE",
+      "resource": [
+        "delivery"
+      ],
+      "aliases": [],
+      "description": "create delivery / delivery",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "title"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "fc4e46c73e18fdcf69131a800be1471df26cd46b48b1cb1d9207702ee208fdf3"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_prs\"]",
+      "apiName": "gitea__list_prs",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_prs",
+      "operation": "SEARCH",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "list prs / pull_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "2e3d7c9cac3c28d25645ac4d23d25ab91dd89c88c1541097ab718e05cd6e0ce8"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_pr\"]",
+      "apiName": "gitea__get_pr",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_pr",
+      "operation": "READ",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "get pr / pull_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "9da2eeaf1a7d5426f72194284e2153062872517ea5c1b8066c77a8acb9d843a6"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_logs\"]",
+      "apiName": "gitea__get_logs",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_logs",
+      "operation": "READ",
+      "resource": [
+        "log"
+      ],
+      "aliases": [],
+      "description": "get logs / log",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "e83cbb475b209bfe33429b63717b64bd7ee6ad96b7037b9f313543055bcd16a7"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"create_issue\"]",
+      "apiName": "gitea__create_issue",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "create_issue",
+      "operation": "CREATE",
+      "resource": [
+        "issue"
+      ],
+      "aliases": [],
+      "description": "create issue / issue",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "title"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "40132f80c87cba844b98086017b57c4ba3ac79c009910c22d761566273153f6d"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"delete_branch\"]",
+      "apiName": "gitea__delete_branch",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "delete_branch",
+      "operation": "DELETE",
+      "resource": [
+        "branch"
+      ],
+      "aliases": [],
+      "description": "delete branch / branch",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "branch"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "3a987e5f23ae3a1e41b69d4617a6715c16b0efd095de6c743e6a5e8b1ab35751"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_commit\"]",
+      "apiName": "gitea__get_commit",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_commit",
+      "operation": "READ",
+      "resource": [
+        "commit"
+      ],
+      "aliases": [],
+      "description": "get commit / commit",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "sha"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "43b7e565c79a7592149823f427b665e90598c0b98cf108cd302d23bb0c65da2d"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_tags\"]",
+      "apiName": "gitea__list_tags",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_tags",
+      "operation": "SEARCH",
+      "resource": [
+        "tag"
+      ],
+      "aliases": [],
+      "description": "list tags / tag",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "f62853166be1a3349bb5f41d4f6f4f55419c74af2e516349ff11b338e61f7dcd"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_file\"]",
+      "apiName": "gitea__get_file",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_file",
+      "operation": "READ",
+      "resource": [
+        "file"
+      ],
+      "aliases": [],
+      "description": "get file / file",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "path"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "fc80715d08165bf82dc9647b1223eeb994ce2eab1532b99cc6d3863b69456d97"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_reviewers\"]",
+      "apiName": "gitea__list_reviewers",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_reviewers",
+      "operation": "SEARCH",
+      "resource": [
+        "reviewer"
+      ],
+      "aliases": [],
+      "description": "list reviewers / reviewer",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "4a0e1b6287710586ec36fee3221610be204ec5d522ad09a48f01fbf36deb1328"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_runs\"]",
+      "apiName": "gitea__list_runs",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_runs",
+      "operation": "SEARCH",
+      "resource": [
+        "run"
+      ],
+      "aliases": [],
+      "description": "list runs / workflow",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "24e464e2f4aee90821904b6647590edff8e258025bdf205b03c19083d6a6b9ab"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_project\"]",
+      "apiName": "collabpanel__get_project",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_project",
+      "operation": "READ",
+      "resource": [
+        "project"
+      ],
+      "aliases": [],
+      "description": "get project / project",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "d71ee2a2b47750e099cf2e8893466541dc57629cb65c968c21890bea71e85d24"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"search_people\"]",
+      "apiName": "collabpanel__search_people",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "search_people",
+      "operation": "SEARCH",
+      "resource": [
+        "people"
+      ],
+      "aliases": [],
+      "description": "search people / member",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "9060ac42cf397752064f80f4c2638d25d777adb41500cf6c8565e7f4ee10771f"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"list_projects\"]",
+      "apiName": "collabpanel__list_projects",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "list_projects",
+      "operation": "SEARCH",
+      "resource": [
+        "project"
+      ],
+      "aliases": [],
+      "description": "list projects / project",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "15a3f9723556eba31be3b02d31b5c2089a9bd8aef219afd8904b0a179fddc35c"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_policy\"]",
+      "apiName": "collabpanel__get_policy",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_policy",
+      "operation": "READ",
+      "resource": [
+        "policy"
+      ],
+      "aliases": [],
+      "description": "get policy / policy",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "8ce6c49ba0d86d6af5eccce73a0037761fa3d1407f336911163891189287c904"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_branches\"]",
+      "apiName": "gitea__list_branches",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_branches",
+      "operation": "SEARCH",
+      "resource": [
+        "branch"
+      ],
+      "aliases": [],
+      "description": "list branches / branch",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "f98d1ca6d946a6f5324f7f515511565612e9768e0c584f4f02b987203fb36ec2"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"set_title\"]",
+      "apiName": "collabpanel__set_title",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "set_title",
+      "operation": "UPDATE",
+      "resource": [
+        "title"
+      ],
+      "aliases": [],
+      "description": "set title / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "title"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "23e48bcf0c7c1f8528af216ebbb1b86622a3b2d030d0e40c9534d344c867d155"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"toggle_item\"]",
+      "apiName": "collabpanel__toggle_item",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "toggle_item",
+      "operation": "UPDATE",
+      "resource": [
+        "item"
+      ],
+      "aliases": [],
+      "description": "toggle item / checklist",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "item": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "item"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "f6f5d44e21e85f486acb8f0f46c966a2aa7363e1b4436d738613d761f2b62795"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_delivery\"]",
+      "apiName": "collabpanel__get_delivery",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_delivery",
+      "operation": "READ",
+      "resource": [
+        "delivery"
+      ],
+      "aliases": [],
+      "description": "get delivery / delivery",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "delivery": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "task",
+          "delivery"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "249b64e857b4c1428e07e58889e0a56e7433a357aef670e027d58ebb50fceedf"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"close_issue\"]",
+      "apiName": "gitea__close_issue",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "close_issue",
+      "operation": "EXECUTE",
+      "resource": [
+        "issue"
+      ],
+      "aliases": [],
+      "description": "close issue / issue",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "issue"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "82696931f528a891985b43512f158d4d60a1223c6ede666a694fb9b7c02405f1"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"create_pr\"]",
+      "apiName": "gitea__create_pr",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "create_pr",
+      "operation": "CREATE",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "create pr / pull_request",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "branch"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "8d50f2a112a71171c840fa192781c2a1fb5e8c1d0393b9f8d4b3aa970b26ebb7"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"approve_pr\"]",
+      "apiName": "gitea__approve_pr",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "approve_pr",
+      "operation": "EXECUTE",
+      "resource": [
+        "pull_request"
+      ],
+      "aliases": [],
+      "description": "approve pr / review",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "pr"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": false,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "a5097b87f31f2ffde9da7fa8898b89173b672251fb3a60b28a6e46b2be97b0a5"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_tree\"]",
+      "apiName": "gitea__get_tree",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_tree",
+      "operation": "READ",
+      "resource": [
+        "tree"
+      ],
+      "aliases": [],
+      "description": "get tree / tree",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "85ba4f5ca24d4bd4a08b2b94a38b360f02abfed883741b8d37546e0b2f92bb7c"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_issues\"]",
+      "apiName": "gitea__list_issues",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_issues",
+      "operation": "SEARCH",
+      "resource": [
+        "issue"
+      ],
+      "aliases": [],
+      "description": "list issues / issue",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "ab4535af798e63ceab20cb0604d88ff997506388b723dd989c8c3e3d03918b91"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"search_tasks\"]",
+      "apiName": "collabpanel__search_tasks",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "search_tasks",
+      "operation": "SEARCH",
+      "resource": [
+        "task"
+      ],
+      "aliases": [],
+      "description": "search tasks / task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "600840681b24c9eb5c84df3c8a0736b173263dfc97a6d172b42165b243b7373f"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_issue\"]",
+      "apiName": "gitea__get_issue",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_issue",
+      "operation": "READ",
+      "resource": [
+        "issue"
+      ],
+      "aliases": [],
+      "description": "get issue / issue",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "issue": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "issue"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "d80d6e2ca92e0ab6430069446a38b73352b136cc3590543bfcb2b38c269567bd"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_release\"]",
+      "apiName": "gitea__get_release",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_release",
+      "operation": "READ",
+      "resource": [
+        "release"
+      ],
+      "aliases": [],
+      "description": "get release / release",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "tag"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "08e376e593ce296e3eecc2e69bd7958776f3da9c83339e1b907ce00cc3e54c8f"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_blame\"]",
+      "apiName": "gitea__get_blame",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_blame",
+      "operation": "READ",
+      "resource": [
+        "blame"
+      ],
+      "aliases": [],
+      "description": "get blame / blame",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "path"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "a29db5c63ddf7d37aa78fe5b82c38f200bb880a4208affacc53a3efc20e47348"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_forks\"]",
+      "apiName": "gitea__list_forks",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_forks",
+      "operation": "SEARCH",
+      "resource": [
+        "fork"
+      ],
+      "aliases": [],
+      "description": "list forks / fork",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "eb5b4ec1a5ebeea21ce78f30856e26a129c255ae48c94f6c2cdf24f40e7e386d"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_license\"]",
+      "apiName": "gitea__get_license",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_license",
+      "operation": "READ",
+      "resource": [
+        "license"
+      ],
+      "aliases": [],
+      "description": "get license / license",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "ce9b36534f2a483637d54b533c53bc523a7cd74f41cb4f743fc74510fb032c82"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_patch\"]",
+      "apiName": "gitea__get_patch",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_patch",
+      "operation": "READ",
+      "resource": [
+        "patch"
+      ],
+      "aliases": [],
+      "description": "get patch / patch",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "sha"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "a4ec99c3fcab2ae6fda14afab5b8d1480cd4582d6c3cbabf67daa1bba5c58862"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"list_milestones\"]",
+      "apiName": "gitea__list_milestones",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "list_milestones",
+      "operation": "SEARCH",
+      "resource": [
+        "milestone"
+      ],
+      "aliases": [],
+      "description": "list milestones / milestone",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "b799f4261588ebc6fae9bbd65a0e680974714c1c7295abd4660f0dd07ad669c6"
+    },
+    {
+      "key": "[\"mcp\",\"gitea\",\"get_repo\"]",
+      "apiName": "gitea__get_repo",
+      "source": "mcp",
+      "serverId": "gitea",
+      "serverAlias": "git-a",
+      "nativeName": "get_repo",
+      "operation": "READ",
+      "resource": [
+        "repo"
+      ],
+      "aliases": [],
+      "description": "get repo / repository",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "2e2670279495cf1b36b088020aeef0c739f701fe3657b56cb64a9621376d32e5"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_board\"]",
+      "apiName": "collabpanel__get_board",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_board",
+      "operation": "READ",
+      "resource": [
+        "board"
+      ],
+      "aliases": [],
+      "description": "get board / board",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "6dcb7c9f0d3e213acf5d04c0fae90f5551b0f59b362ec1d68f0eab4b6c1c5159"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_progress\"]",
+      "apiName": "collabpanel__get_progress",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_progress",
+      "operation": "READ",
+      "resource": [
+        "progres"
+      ],
+      "aliases": [],
+      "description": "get progress / progress",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "81b3c992300d2df222f73fa6e4ab9a1fd1f5ed4748ea7ea6825cb32082651f71"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"list_events\"]",
+      "apiName": "collabpanel__list_events",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "list_events",
+      "operation": "SEARCH",
+      "resource": [
+        "event"
+      ],
+      "aliases": [],
+      "description": "list events / event",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "ba1457384bf1ee658994ee0e1de9a98beeb4d16c92fece15df25233d99b118bb"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_owner\"]",
+      "apiName": "collabpanel__get_owner",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_owner",
+      "operation": "READ",
+      "resource": [
+        "owner"
+      ],
+      "aliases": [],
+      "description": "get owner / owner",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "d2202409b6125c6ff34f9265a3716179372e8f6cfc58afdf29aa94f4eccfb05e"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_estimate\"]",
+      "apiName": "collabpanel__get_estimate",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_estimate",
+      "operation": "READ",
+      "resource": [
+        "estimate"
+      ],
+      "aliases": [],
+      "description": "get estimate / estimate",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "99cc72cc28df9027861e88f35bbc6bf479fa797d84b5cd18a9236df7ca55c4eb"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_risk\"]",
+      "apiName": "collabpanel__get_risk",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_risk",
+      "operation": "READ",
+      "resource": [
+        "risk"
+      ],
+      "aliases": [],
+      "description": "get risk / risk",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "585883a782e7c09befd59cabcb69304d650078048f491cb6f3ab8256d925484b"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_priority\"]",
+      "apiName": "collabpanel__get_priority",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_priority",
+      "operation": "READ",
+      "resource": [
+        "priority"
+      ],
+      "aliases": [],
+      "description": "get priority / priority",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "462ffba80a7ccf82d5bfc15025014aaeff81ec68c4c68c591a2af8269e021a33"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"list_labels\"]",
+      "apiName": "collabpanel__list_labels",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "list_labels",
+      "operation": "SEARCH",
+      "resource": [
+        "label"
+      ],
+      "aliases": [],
+      "description": "list labels / label",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "dd09ed31569f4a270eeb65641f41d97fb186499b145ef70392ffb469837e514f"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"list_teams\"]",
+      "apiName": "collabpanel__list_teams",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "list_teams",
+      "operation": "SEARCH",
+      "resource": [
+        "team"
+      ],
+      "aliases": [],
+      "description": "list teams / team",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "2dfdfd4687f5479bec2a85bc3db97d2864b511c58aa2129eb35b0b703255d187"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_budget\"]",
+      "apiName": "collabpanel__get_budget",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_budget",
+      "operation": "READ",
+      "resource": [
+        "budget"
+      ],
+      "aliases": [],
+      "description": "get budget / budget",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "986e898ff618d21e878d4af91d31908e427e9c97c23c9cf85fc08172c1cdd5b2"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_calendar\"]",
+      "apiName": "collabpanel__get_calendar",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_calendar",
+      "operation": "READ",
+      "resource": [
+        "calendar"
+      ],
+      "aliases": [],
+      "description": "get calendar / calendar",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "dea1135e5cc8077230382d942600a9aeac256b63ac1479aa4ffca5e69eb9d0b4"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_sprint\"]",
+      "apiName": "collabpanel__get_sprint",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_sprint",
+      "operation": "READ",
+      "resource": [
+        "sprint"
+      ],
+      "aliases": [],
+      "description": "get sprint / sprint",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "94705ca6a54196ae0a493c872981d5604514d73cf8da6758eca0635dc1b86d02"
+    },
+    {
+      "key": "[\"mcp\",\"collabpanel\",\"get_activity\"]",
+      "apiName": "collabpanel__get_activity",
+      "source": "mcp",
+      "serverId": "collabpanel",
+      "serverAlias": "",
+      "nativeName": "get_activity",
+      "operation": "READ",
+      "resource": [
+        "activity"
+      ],
+      "aliases": [],
+      "description": "get activity / activity",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "effect": {
+        "readOnly": true,
+        "external": true,
+        "destructive": null,
+        "idempotent": null
+      },
+      "evidence": {
+        "readOnly": "adapter",
+        "external": "adapter",
+        "destructive": "unknown",
+        "idempotent": "unknown"
+      },
+      "classificationSource": "rule",
+      "conflict": false,
+      "revision": "b56dd05b4289b8c637944fee07482dcff86a39678e37e8fd7562c03fa83b437b"
+    }
+  ]
+}
