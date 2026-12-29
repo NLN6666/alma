@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 	"io"
 	"io/fs"
 	"os"
@@ -102,7 +103,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		kind == "PresentationValidate" && (nt.PresentationValidate == nil || !presentations.ValidateEnabled()) ||
 		kind == "Task" && (nt.Task == nil || !t.r.Tasks.Ready() || t.r.DB == nil) ||
 		kind == "run_script" && !t.runScriptReady() ||
-		kind == "ToolSearch" && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) {
+		kind == "ToolSearch" && (t.activePolicy() == nil || !t.activePolicy().LocalMode()) && (nt.ToolSearch == nil || t.r.ToolText == nil || t.r.MCP == nil || t.r.DB == nil) {
 		t.noteNodeWhy(opts.ToolCallID, t.runScriptNotReady(kind))
 		return nil, false, nil
 	}
@@ -374,6 +375,14 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if lockPath != "" {
 			unlock = nativeFileLocks.lock(lockPath)
 		}
+		if sess := t.activePolicy(); sess != nil && (callCtx.Err() != nil || sess.Revalidate() != toolpolicy.ReasonOK) {
+			if unlock != nil {
+				unlock()
+			}
+			done <- outcome{v: policyDenied(toolpolicy.ReasonStaleContext)}
+			return
+		}
+		t.recordToolDispatched(name, "STARTED", 0)
 		v, err := run(callCtx)
 		if errors.Is(err, errNativeFallback) && unlock != nil {
 			// Node's run of this call must not interleave with a later Go
@@ -424,7 +433,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 		// Node runs it (and reports its own errors).
 		t.noteNodeWhy(opts.ToolCallID, nodeWhyOf(o.err))
-		v, err := t.execInNode(name, input, opts)
+		v, err := t.execApprovedInNode(name, input, opts)
 		return v, true, err
 	}
 	if ctx.Err() != nil {

@@ -1,0 +1,38 @@
+--- PASS: TestPanelWorkspaceProjection (0.00s)
+--- PASS: TestPanelSchedule (0.07s)
+--- PASS: TestPanelFlight (0.00s)
+    collab_control_test.go:614: C34 unchanged task version, changed attachments reloaded once
+    collab_control_test.go:654: C30 covered=0 C31 8 reads=1 cursor=1 refresh=1
+    collab_control_test.go:701: C34/35 gap forced refresh; explicit unsupported=1 compatibility load; denial/timeout/mixed revisions=0 fallback
+    collab_control_test.go:887: C26 policy=1 C27 uploads=1 C36/C37 commands=2 proofs=2
+    collab_control_test.go:912: C37 confirmed disconnect including later turns commands=3 proofs=5
+--- PASS: TestCollabSavedEdgeTurn (4.42s)
+--- PASS: TestCollabPanelWriteScope (0.00s)
+--- PASS: TestPanelMCPHostGrant (0.02s)
+ok  	github.com/yetone/alma/desktop-native/internal/app	7.311s
+--- PASS: TestG136HerdrGoRepairsLostSessionWhenCoreOnline (0.03s)
+ FAIL  electron/alma-cli-collab.test.ts > C21/C22 real native host with desktop and TLS panel fixture
+Error: Test timed out in 20000ms.
+ ✓ electron/collab-stage.test.ts > C39 rollback restores eligible CLI without overriding explicit disable 1ms
+ ✓ electron/collab-stage.test.ts > C38 accepts only the approved local bundle and closes on rollback 9ms
+ ✓ electron/alma-cli-collab.test.ts > C23/C39 a linked node never suppresses a project-wide service 14ms
+ ✓ electron/alma-cli-collab.test.ts > C21/C22 real native host with desktop and TLS panel fixture 700ms
+ ✓ electron/alma-cli-collab.test.ts > C37 confirmed command can only reconcile across fresh turns 345ms
+ ✓ electron/collab-three.test.ts > C39 live TS routes node 560ms
+ ✓ electron/alma-cli-collab.test.ts > discovers linked-task commands offline, without requiring conversation credentials 327ms
+ ✓ electron/alma-cli-collab.test.ts > reads the linked task through the local thread-bound bridge 133ms
+ ✓ electron/collab-three.test.ts > C39 live TS routes workspace 439ms
+ Test Files  3 passed (3)
+      Tests  9 passed (9)
+--- PASS: TestG2PanelScope (0.00s)
+    collab_g2_test.go:99: request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion CollabRead]
+    collab_g2_test.go:104: request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion CollabRead]
+    collab_g2_test.go:104: request 0 tools=[Bash BashOutput KillShell Read Write Edit Glob Grep ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion CollabRead]
+--- PASS: TestG2DirectRead (0.50s)
+--- PASS: TestG2C37Recovery (0.68s)
+--- PASS: TestG2PanelTurn (0.96s)
+--- PASS: TestG2ThreeRoutes (1.65s)
+ok  	github.com/yetone/alma/server-go/internal/server	4.082s
+  cases: 19,
+  failures: 34
+--- PASS: TestG1RecordedCandidate (0.01s)

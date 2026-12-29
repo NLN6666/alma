@@ -24,44 +24,22 @@ var (
 var artifactTools = []string{"Write", "Edit", "Read", "Glob", "Bash", "Skill"}
 
 // GateChosenTools is gateChosenTools over the catalog's names (in order):
-// the gated catalog and the active list Node hands the model.
+// a chat that picked its tools by hand gets strictly those picked tools
+// (intersected with catalog, never ToolSearch) and is never widened by
+// Skill, Artifact, AlwaysActive, or companion tools (PRD R1 / TASKS T08).
 func GateChosenTools(catalog, active, toolKeys, skillRequired []string, artifacts bool) (gated, activeOut []string) {
+	_ = skillRequired
+	_ = artifacts
 	want := newNameSet()
-	for _, group := range [][]string{toolKeys, skillRequired, AlwaysActive} {
-		for _, k := range group {
-			want.add(k)
-		}
-	}
-	if artifacts {
-		for _, k := range artifactTools {
-			want.add(k)
-		}
-	}
-	available := map[string]bool{}
-	for _, n := range catalog {
-		available[n] = true
-	}
-	// want.delete('ToolSearch'), then expandActiveToolCompanions.
-	allow := newNameSet()
-	for _, k := range want.list {
+	for _, k := range toolKeys {
 		if k != "ToolSearch" {
-			allow.add(k)
-		}
-	}
-	for _, c := range Companions {
-		if !allow.has[c.Parent] {
-			continue
-		}
-		for _, k := range c.With {
-			if available[k] {
-				allow.add(k)
-			}
+			want.add(k)
 		}
 	}
 	in := map[string]bool{}
 	gated = []string{}
 	for _, n := range catalog {
-		if allow.has[n] && !in[n] {
+		if want.has[n] && !in[n] {
 			in[n] = true
 			gated = append(gated, n)
 		}
@@ -72,7 +50,7 @@ func GateChosenTools(catalog, active, toolKeys, skillRequired []string, artifact
 			out.add(n)
 		}
 	}
-	for _, n := range allow.list {
+	for _, n := range want.list {
 		if in[n] {
 			out.add(n)
 		}

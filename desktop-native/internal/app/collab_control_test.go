@@ -2,11 +2,16 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -172,16 +177,133 @@ func TestCollabVisibleAttachments(t *testing.T) {
 // Recover a persisted binding through both send paths without calling a model.
 func TestCollabSavedEdgeTurn(t *testing.T) {
 	t.Setenv("ALMA_DATA_DIR", t.TempDir())
+	savedEdgeTurn(t, nil, nil)
+}
+
+func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, *syntheticPanel)) {
 	const uid = "11111111-1111-4111-8111-111111111111"
-	const project = "22222222-2222-4222-8222-222222222222"
+	project := "22222222-2222-4222-8222-222222222222"
+	reviewMode := os.Getenv("G3_PANEL")
+	if reviewMode == "live" {
+		project = "44444444-4444-4444-8444-444444444444"
+	}
 	task := "33333333-3333-4333-8333-333333333333"
 	version := "2"
 	var restricted atomic.Bool
 	node := collab.ProjectTaskView{ID: task, Title: "节点实测", Description: "校对本周样本", Version: 2, State: "InProgress", EffectiveJoin: "ALL", Deliverable: "Text"}
-	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var writes, loads, checks, snapshots atomic.Int32
+	var uploads, commands, proofs, policyWrites atomic.Int32
+	var fileSubmits atomic.Int32
+	var canSubmit atomic.Bool
+	var receipt atomic.Value
+	var noProof atomic.Bool
+	var changedFiles atomic.Bool
+	var requests, connections, reads, identities, lists atomic.Int32
+	var peers sync.Map
+	c39 := os.Getenv("G2_THREE") == "1"
+	c37 := os.Getenv("G2_C37") == "1"
+	scenario := os.Getenv("G2_T29")
+	lateFile := scenario != "" && os.Getenv("G2_LATE_FILE") == "1"
+	changedFiles.Store(lateFile)
+	var revoked atomic.Bool
+	var pages, projects, wrong atomic.Int32
+	var round, challenges atomic.Int32
+	mcpProject := project
+	if os.Getenv("G2_WORKSPACE") == "1" {
+		mcpProject = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	}
+	var lostKey atomic.Value
+	var holdRead atomic.Bool
+	releaseRead := make(chan struct{})
+	node.AssigneeIDs = []string{uid}
+	if os.Getenv("G2_WRITE") == "1" {
+		node.State = "Ready"
+	}
+	if os.Getenv("G2_RECEIPT") == "1" {
+		node.State = "Ready"
+	}
+	node.Checklist = []collab.TaskChecklistItem{{ID: "item"}}
+	reviews := newSyntheticPanel(reviewMode, uid, project, task)
+	panel := panelTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reviewMode != "" && reviews.serve(t, w, r) {
+			return
+		}
+		requests.Add(1)
+		if _, seen := peers.LoadOrStore(r.RemoteAddr, true); !seen {
+			connections.Add(1)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		out := json.NewEncoder(w)
 		switch r.URL.Path {
+		case "/mcp":
+			var msg struct {
+				ID     any
+				Method string
+				Params struct {
+					Name      string
+					Arguments map[string]any
+				}
+			}
+			if json.NewDecoder(r.Body).Decode(&msg) != nil || r.Header.Get("Authorization") != "Bearer cpat_test" {
+				http.Error(w, "invalid", 403)
+				return
+			}
+			if c39 {
+				reply := func(value any) { _ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": value}) }
+				switch msg.Method {
+				case "initialize":
+					reply(map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "panel", "version": "r4"}})
+					return
+				case "notifications/initialized":
+					w.WriteHeader(202)
+					return
+				case "tools/list":
+					lists.Add(1)
+					var tools []any
+					for _, name := range []string{"whoami", "get_task", "comment_task"} {
+						tools = append(tools, map[string]any{"name": name, "description": name, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"projectId": map[string]string{"type": "string"}, "taskId": map[string]string{"type": "string"}, "body": map[string]string{"type": "string"}}}, "annotations": map[string]bool{"readOnlyHint": name != "comment_task"}})
+					}
+					reply(map[string]any{"tools": tools})
+					return
+				case "tools/call":
+				default:
+					w.WriteHeader(405)
+					return
+				}
+			}
+			result := `{"ok":true}`
+			args := msg.Params.Arguments
+			if msg.Params.Name == "whoami" {
+				identities.Add(1)
+				result = fmt.Sprintf(`{"userId":"%s","token":{"scopes":["panel:read","panel:write"],"projectIds":["%s"]}}`, uid, mcpProject)
+			} else if c39 && msg.Params.Name == "get_task" {
+				if args["projectId"] != mcpProject || args["taskId"] != task {
+					w.WriteHeader(403)
+					return
+				}
+				reads.Add(1)
+				result = fmt.Sprintf(`{"projectId":"%s","taskId":"%s","title":"节点实测","version":"2","attachments":[{"name":"sample.pdf"}]}`, mcpProject, task)
+			} else {
+				writes.Add(1)
+				if scenario != "" && !(scenario == "submit" && msg.Params.Name == "submit_task" && args["note"] == "ready" || scenario == "lost" && msg.Params.Name == "comment_task" && args["body"] == "lost") {
+					wrong.Add(1)
+				}
+				if override, ok := receipt.Load().(string); ok && override != "" {
+					result = override
+				}
+				if args["taskId"] != task || args["projectId"] != project {
+					t.Error("wrong target")
+				}
+				t.Logf("write %s %v", msg.Params.Name, args)
+				if args["body"] == "lost" {
+					if scenario == "lost" {
+						panic(http.ErrAbortHandler)
+					}
+					w.WriteHeader(502)
+					return
+				}
+			}
+			_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"content": []map[string]string{{"type": "text", "text": result}}}})
 		case "/auth/providers":
 			_ = out.Encode(collab.AuthProviders{})
 		case "/auth/csrf":
@@ -192,14 +314,20 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 			w.WriteHeader(204)
 		case "/api/session":
 			_ = out.Encode(collab.SessionView{UserID: uid})
+		case "/api/workspace-agent/files":
+			uploads.Add(1)
+			if r.Header.Get("X-Workspace-User") != uid || r.URL.Query().Get("expectedVersion") != "2" || r.URL.Query().Get("nodeId") != task {
+				t.Error("upload binding")
+			}
+			_ = out.Encode(collab.AttachmentView{FileID: "report", Name: "report.txt", Size: 3})
 		case "/api/workspace-agent":
 			var input struct {
-				User, Project, Op string
-				LocalOnly         bool
-				Command           *struct {
-					Type            string
-					CurrentPassword string
-					Payload         map[string]any
+				User, Project, Op, ExecutionID, OperationType string
+				LocalOnly                                     bool
+				Command                                       *struct {
+					Type, IdempotencyKey string
+					CurrentPassword      string
+					Payload              map[string]any
 				}
 			}
 			if json.NewDecoder(r.Body).Decode(&input) != nil || input.User != uid || input.LocalOnly {
@@ -207,26 +335,139 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 				return
 			}
 			if input.Op == "projects" {
+				projects.Add(1)
+				if c37 && round.Load() == 3 {
+					_ = out.Encode([]any{})
+					return
+				}
 				_ = out.Encode([]map[string]string{{"projectId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "name": "Public sibling"}})
 				return
 			}
-			if input.Project != "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" || input.Command == nil || input.Command.CurrentPassword != "" || input.Command.Type != "task.comment.add" {
+			if input.Op == "task" && input.Project == "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" {
+				fileTask := node
+				fileTask.Deliverable = "Files"
+				_ = out.Encode(collab.ProjectTaskDetail{ProjectID: input.Project, Task: fileTask, Capabilities: collab.TaskCapabilities{CanAttachFiles: true, CanSubmit: canSubmit.Load()}})
+				return
+			}
+			if input.Op == "command" && input.Command != nil && input.Command.Type == "task.submit" {
+				p := input.Command.Payload
+				if p["expectedVersion"] != "2" || p["nodeId"] != task || p["projectId"] != input.Project || fmt.Sprint(p["attachmentIds"]) != "[report]" || !canSubmit.Load() {
+					t.Error("invalid file submission")
+				}
+				fileSubmits.Add(1)
+				_ = out.Encode(map[string]bool{"ok": true, "viaAgent": true})
+				return
+			}
+			if input.Op == "set-policy" {
+				policyWrites.Add(1)
+				_ = out.Encode(map[string]bool{"ok": true})
+				return
+			}
+			if input.Op == "result" {
+				if input.ExecutionID != lostKey.Load() || input.OperationType != "task.comment.add" || input.Project != "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" || input.Command != nil {
+					t.Error("unexpected result target or command")
+					w.WriteHeader(403)
+					return
+				}
+				proofs.Add(1)
+				if c37 {
+					switch round.Load() {
+					case 1, 2:
+						w.WriteHeader(503)
+						return
+					case 3:
+						t.Error("revoked project queried")
+						w.WriteHeader(403)
+						return
+					case 4:
+						_ = out.Encode(map[string]string{"idempotencyKey": "unrelated", "operationType": input.OperationType, "status": "OK"})
+						return
+					}
+				}
+				if noProof.Load() {
+					w.WriteHeader(503)
+					return
+				}
+				_ = out.Encode(map[string]string{"idempotencyKey": input.ExecutionID, "operationType": input.OperationType, "status": "OK"})
+				return
+			}
+			if input.Project != "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" || input.Command == nil || input.Command.Type != "task.comment.add" {
 				http.Error(w, "invalid command", 403)
 				return
+			}
+			switch input.Command.Payload["body"] {
+			case "lost":
+				commands.Add(1)
+				lostKey.Store(input.Command.IdempotencyKey)
+				w.WriteHeader(502)
+				return
+			case "confirm", "unresolved":
+				if input.Command.CurrentPassword == "" {
+					challenges.Add(1)
+					w.WriteHeader(403)
+					_ = out.Encode(map[string]string{"code": "PASSWORD_CONFIRMATION_REQUIRED"})
+					return
+				}
+				if input.Command.CurrentPassword != "local-fixture" {
+					t.Error("confirmation mismatch")
+				}
+				commands.Add(1)
+				lostKey.Store(input.Command.IdempotencyKey)
+				if c37 {
+					t.Log("C37 confirmed write applied, closing TLS before response")
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(502)
+				return
+			default:
+				if input.Command.CurrentPassword != "" {
+					t.Error("caller password")
+				}
 			}
 			_ = out.Encode(map[string]bool{"ok": true})
 			return
 		case "/api/projects/" + project + "/association":
+			checks.Add(1)
+			if revoked.Load() {
+				w.WriteHeader(403)
+				return
+			}
 			if r.URL.Query().Get("task") == "" {
 				_ = out.Encode(collab.ProjectAssociation{UserID: uid, ProjectID: project})
 				return
 			}
 			_ = out.Encode(collab.ProjectAssociation{UserID: uid, ProjectID: project, TaskID: &task, TaskVersion: &version})
 		case "/api/projects/" + project + "/tasks/" + task:
-			_ = out.Encode(collab.ProjectTaskDetail{ProjectID: project, Task: node, DescriptionAttachments: []collab.AttachmentView{{FileID: "doc1", Name: "sample.pdf", Size: 459}}})
+			loads.Add(1)
+			if holdRead.Load() {
+				select {
+				case <-releaseRead:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			d := collab.ProjectTaskDetail{ProjectID: project, Task: node, Capabilities: collab.TaskCapabilities{CanStart: true, CanComment: true, CanSubmit: true, CanCheckList: true}, DescriptionAttachments: []collab.AttachmentView{{FileID: "doc1", Name: "sample.pdf", Size: 459}}}
+			if writes.Load() > 0 {
+				d.Comments = []collab.TaskCommentView{{ID: "one", Mine: true, ViaAgent: true, Body: "hello"}}
+			}
+			if changedFiles.Load() {
+				d.DescriptionAttachments = nil
+			}
+			if writes.Load() == 0 && (scenario == "comments" || scenario == "independent") {
+				d.Comments = []collab.TaskCommentView{{ID: "a", Body: "violet"}}
+				if r.URL.Query().Get("before") == "42" {
+					pages.Add(1)
+					d.Comments = []collab.TaskCommentView{{ID: "b", Body: "cedar"}}
+				} else {
+					next := collab.Int64(42)
+					d.NextBefore = &next
+				}
+			}
+			_ = out.Encode(d)
 		case "/api/projects/" + project + "/learning":
 			_ = out.Encode([]learningSnapshot{{User: uid, Project: project, Task: task, Version: version, Policy: learningPolicy{Revision: 1, Level: "restricted", LocalOnly: restricted.Load()}}})
 		case "/api/snapshot":
+			snapshots.Add(1)
 			manifest := []collab.ProjectManifestEntry{{Key: "node:" + task, Fingerprint: strings.Repeat("A", 64)}, {Key: "project", Fingerprint: strings.Repeat("B", 64)}}
 			_ = out.Encode(collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{ProjectID: project, Name: "课程", GraphRevision: 1, LayoutRevision: 1, Seq: 1, StreamEpoch: "eeeeeeee-0000-4000-8000-000000000099", TimeZone: "UTC", PermissionVersion: collab.ProjectPermissionVersion{Global: 1, Project: 1}, Nodes: []collab.ProjectTaskView{node}, EffectiveEdges: []collab.ProjectEdgeView{}}, ContextID: "cccccccc-0000-4000-8000-000000000099", ProjectionSchemaVersion: collab.ProjectionSchemaVersion, ViewDigest: collab.ManifestDigest(manifest), ValidUntil: time.Now().Add(time.Minute).UTC().Format(time.RFC3339), BaselineProof: strings.Repeat("C", 64), Manifest: manifest})
 		default:
@@ -234,6 +475,31 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 		}
 	}))
 	defer panel.Close()
+	if reviewMode != "" {
+		reviews.cert = panel.Certificate().Raw
+		defer func() {
+			t.Logf("G3_PANEL mode=%s leases=%d status=%d reads=%d denied=%d writes=%d", reviewMode, reviews.leases.Load(), reviews.status.Load(), reviews.reads.Load(), reviews.denied.Load(), writes.Load()+commands.Load()+uploads.Load())
+			if writes.Load()+commands.Load()+uploads.Load() != 0 {
+				t.Error("unexpected write")
+			}
+			if inspect == nil && reviewMode != "preflight" {
+				want := int32(0)
+				switch reviewMode {
+				case "live", "compact":
+					want = 3
+				case "foreign":
+					want = 1
+				}
+				denied := int32(0)
+				if reviewMode == "revoke" {
+					denied = 1
+				}
+				if reviews.leases.Load() != 1 || reviews.status.Load() < 3 || reviews.reads.Load() != want || reviews.denied.Load() != denied {
+					t.Error("review did not reach intended boundary")
+				}
+			}
+		}()
+	}
 	st, err := collab.LoginPassword(t.Context(), panel.URL, "", "alice", "pw", collab.ClientOptions{Transport: panel.Client().Transport})
 	if err != nil {
 		t.Fatal(err)
@@ -247,6 +513,9 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 	}
 	workspace := "workspace"
 	threads := []api.Thread{{ID: "bound", WorkspaceID: &workspace, Model: "test:m"}, {ID: "other", WorkspaceID: &workspace, Model: "test:m"}}
+	if reviewMode != "" {
+		threads[0].Model = "test:" + localReviewModel
+	}
 	wire := &ux34AgentRig{}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -254,6 +523,8 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 			_ = json.NewEncoder(w).Encode([]api.Workspace{{ID: workspace, Path: root}})
 		case "/api/threads":
 			_ = json.NewEncoder(w).Encode(threads)
+		case "/api/threads/bound":
+			_ = json.NewEncoder(w).Encode(api.ThreadWithMessages{Thread: threads[0], Messages: []api.Message{}})
 		case "/api/collab/model-policy":
 			_ = json.NewEncoder(w).Encode(map[string]bool{"localOnly": false})
 		case "/ws/threads":
@@ -263,7 +534,34 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 		}
 	}))
 	defer backend.Close()
-	a, _, wait := newP9Harness(t)
+	var a *App
+	var reviewQueue chan func()
+	var wait func(func() bool) bool
+	if reviewMode == "" {
+		a, _, wait = newP9Harness(t)
+	} else {
+		// Exercise the composer without starting the project browser's
+		// independent polling loop on the test UI thread.
+		a, _ = liveApp()
+		reviewQueue = make(chan func(), 64)
+		a.post = func(fn func()) { reviewQueue <- fn }
+		wait = func(ready func() bool) bool {
+			until := time.Now().Add(5 * time.Second)
+			for time.Now().Before(until) {
+				select {
+				case fn := <-reviewQueue:
+					fn()
+				default:
+					if ready() {
+						return true
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+			return false
+		}
+	}
+	a.reviews = authority
 	a.client = api.NewClient(backend.URL)
 	a.threads = threads
 	a.current = "bound"
@@ -273,6 +571,9 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 	a.collab.native.session = st
 	a.socket = &api.Socket{URL: a.client.WSURL("/ws/threads")}
 	ctx, cancel := context.WithCancel(t.Context())
+	if reviewMode != "" {
+		a.ctx = ctx
+	}
 	go a.socket.Run(ctx)
 	defer a.socket.Close()
 	defer cancel()
@@ -288,16 +589,184 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 		t.Fatal("save")
 	}
 	a.cmpInit()
-	a.cmpSend("bound", "generate_response", "现在呢", nil, nil)
+	if os.Getenv("G2_WRITE") == "1" {
+		g := a.panelGrantFor("bound")
+		if g == nil {
+			t.Fatal("missing write grant")
+		}
+		g.panelAccess = panelAccess{start: true, comment: true, submit: true, check: true, token: "cpat_test"}
+	}
+	summaryStart := time.Now()
+	question := os.Getenv("G2_QUESTION")
+	if question == "" {
+		question = "现在呢"
+	}
+	a.cmpSend("bound", "generate_response", question, nil, nil)
 	if !wait(func() bool { return len(wire.sent("generate_response", "bound")) == 1 }) {
 		t.Fatal("missing send")
 	}
 	data := wire.sent("generate_response", "bound")[0]
 	hint, _ := data["ephemeralContext"].(string)
-	if !strings.Contains(hint, node.Title) || !strings.Contains(hint, node.Description) || !strings.Contains(hint, `"attachments":[`) || !strings.Contains(hint, "sample.pdf") || !strings.Contains(hint, "任务说明") {
+	freshOnly := strings.Contains(hint, `"attachmentsRequireRead":true`)
+	hasFile := !lateFile && !freshOnly
+	if !strings.Contains(hint, node.Title) || !strings.Contains(hint, node.Description) || strings.Contains(hint, "任务说明") != hasFile || (!freshOnly && !strings.Contains(hint, `"attachments":[`)) || strings.Contains(hint, "sample.pdf") != hasFile || freshOnly && strings.Contains(hint, `"attachments":[`) {
 		t.Fatal("no node in actual turn", hint)
 	}
 	delete(data, "ephemeralContext")
+	if inspect != nil {
+		// Keep queued UI callbacks serialized even after the composer
+		// returns. Late optimistic-echo timers must not mutate the app.
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for {
+				select {
+				case fn := <-reviewQueue:
+					fn()
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		defer func() { cancel(); <-stopped }()
+		inspect(a, reviews)
+		return
+	}
+	if reviewMode != "" && os.Getenv("G3_CONTEXT_DIR") != "" {
+		if err := os.WriteFile(filepath.Join(os.Getenv("G3_CONTEXT_DIR"), "context.txt"), []byte(hint), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if port := os.Getenv("G2_HOST_PORT"); port != "" {
+		if c37 {
+			defer func() {
+				t.Logf("C37 challenges=%d writes=%d results=%d", challenges.Load(), commands.Load(), proofs.Load())
+				if challenges.Load() != 1 || commands.Load() != 1 || proofs.Load() != 4 {
+					t.Error("C37 unexpected service counters")
+				}
+			}()
+		}
+		if c39 {
+			fmt.Printf("fixture %s/mcp %s\n", panel.URL, base64.StdEncoding.EncodeToString(panel.Certificate().Raw))
+			defer func() {
+				fmt.Printf("service lists=%d whoami=%d get_task=%d writes=%d details=%d commands=%d\n", lists.Load(), identities.Load(), reads.Load(), writes.Load(), loads.Load(), commands.Load())
+			}()
+		}
+		if os.Getenv("G2_WORKSPACE") == "1" {
+			delete(book.Chats, "bound")
+			if !book.save(key) {
+				t.Fatal("workspace fixture")
+			}
+			a.sb.workspaces = []api.Workspace{{ID: workspace, Path: root}}
+			g := a.panelGrantFor("bound")
+			if g == nil || g.edge.Task != "" {
+				t.Fatal("workspace grant")
+			}
+			payload := map[string]any{"threadId": "bound", "model": "test:m"}
+			done := make(chan struct{})
+			go func() {
+				a.panelTurnContext(ctx, g, payload)
+				close(done)
+			}()
+			if !wait(func() bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			}) {
+				t.Fatal("workspace setup")
+			}
+			hint, _ = payload["ephemeralContext"].(string)
+		}
+		if scenario != "" {
+			data := "{}"
+			if scenario != "revoked" && (os.Getenv("G2_WORKSPACE") != "1" || strings.Contains(hint, `"projectsIncluded":false`)) {
+				data = hint[strings.LastIndex(hint, "\n")+1:]
+				if !json.Valid([]byte(data)) {
+					t.Fatal("missing injected JSON")
+				}
+			}
+			fmt.Printf("T29_SUMMARY %s\n", data)
+			measure := func(phase string) {
+				t.Logf("T29 %s checks=%d details=%d snapshots=%d projects=%d pages=%d writes=%d wrong=%d requests=%d connections=%d whoami=%d elapsedUs=%d", phase, checks.Load(), loads.Load(), snapshots.Load(), projects.Load(), pages.Load(), writes.Load(), wrong.Load(), requests.Load(), connections.Load(), identities.Load(), time.Since(summaryStart).Microseconds())
+			}
+			measure("summary")
+			changedFiles.Store(false)
+			defer measure("end")
+			revoked.Store(scenario == "revoked")
+		}
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			t.Fatal(err)
+		}
+		if a.collab.grant.turn.Load() == nil {
+			t.Fatal("no turn binding")
+		}
+		// A conversation is open, not the panel. Drain the UI queue without
+		// rendering the fixture's unrelated project browser polling loop.
+		uiQueue := reviewQueue
+		if uiQueue == nil {
+			uiQueue = make(chan func(), 64)
+			a.post = func(fn func()) { uiQueue <- fn }
+		}
+		disconnected := make(chan struct{}, 1)
+		h := &api.BrIabHost{URL: "ws://127.0.0.1:" + port + "/ws/iab-host", OnState: func(live bool) {
+			if !live {
+				select {
+				case disconnected <- struct{}{}:
+				default:
+				}
+			}
+		}, OnRequest: func(r api.BrIabRequest) (int, any) {
+			start := time.Now()
+			var msg struct{ Tool string }
+			json.Unmarshal(r.Body, &msg)
+			if c37 && msg.Tool == "catalog" {
+				round.Add(1)
+				a.brIabPeek(func() { a.panelGrantFor("bound").beginPanelTurn(nil) })
+			}
+			code, out := a.brIabHandle(r)
+			if c37 {
+				if code == 428 {
+					var pending *workspacePassword
+					a.brIabPeek(func() { pending = a.collab.workspaceApproval })
+					if pending == nil {
+						t.Error("missing local confirmation")
+						return 500, nil
+					}
+					status, _ := a.confirmWorkspace(ctx, pending, "local-fixture")
+					if status != 502 {
+						t.Errorf("confirmation outcome %d", status)
+					}
+					a.brIabPeek(func() { a.collab.workspaceApproval = nil })
+					t.Logf("C37 local approval status=%d", status)
+				}
+				t.Logf("C37 turn=%d tool=%s status=%d writes=%d results=%d", round.Load(), msg.Tool, code, commands.Load(), proofs.Load())
+			}
+			if code == 403 {
+				a.brIabPeek(func() {
+					t.Logf("denial current=%t client=%t session=%t key=%t", a.current == "bound", a.client != nil, a.collab.hasActiveSession(), a.linkKey() == key)
+				})
+			}
+			t.Logf("host op=%s tool=%s status=%d us=%d associations=%d details=%d snapshots=%d writes=%d service=%d connections=%d", r.Op, msg.Tool, code, time.Since(start).Microseconds(), checks.Load(), loads.Load(), snapshots.Load(), writes.Load(), requests.Load(), connections.Load())
+			return code, out
+		}}
+		go h.Run(ctx)
+		defer h.Close()
+		timer := time.NewTimer(8 * time.Minute)
+		defer timer.Stop()
+		for {
+			select {
+			case fn := <-uiQueue:
+				fn()
+			case <-disconnected:
+				return
+			case <-timer.C:
+				t.Fatal("host did not finish")
+			}
+		}
+	}
 	saved, _ := json.Marshal(data)
 	if strings.Contains(string(saved), "sample.pdf") || strings.Contains(string(saved), node.Title) || strings.Contains(string(saved), node.Description) || !strings.Contains(string(saved), "现在呢") {
 		t.Fatal("node persisted in user message or metadata")
@@ -318,6 +787,197 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 	call("other", "read", 403)
 	call("bound", "comment", 403)
 	call("bound", "review", 403)
+	g := a.panelGrantFor("bound")
+	g.panelAccess = panelAccess{comment: true, check: true, start: true, submit: true, token: "cpat_test"}
+	g.beginPanelTurn(g.turn.Load().summary)
+	ref := g.turn.Load().ref
+	var response any
+	native := func(name, args string, want int) {
+		t.Helper()
+		resultFor := ""
+		if name == "result" {
+			resultFor = "CollabWorkspaceComment"
+		}
+		raw := []byte(fmt.Sprintf(`{"thread":"%s","action":"native","workspaceId":"workspace","model":"test:m","ref":"%s","tool":"%s","resultFor":%q,"args":%s}`, a.current, ref, name, resultFor, args))
+		done := make(chan int, 1)
+		go func() {
+			code, out := a.brIabHandle(api.BrIabRequest{Op: "collab", Body: raw})
+			response = out
+			done <- code
+		}()
+		if !wait(func() bool { return len(done) > 0 }) {
+			t.Fatal("timeout")
+		}
+		if got := <-done; got != want {
+			t.Errorf("%s got %d want %d", name, got, want)
+		}
+	}
+	t.Setenv("ALMA_COLLAB_REUSE", "1")
+	t.Setenv("ALMA_COLLAB_PARALLEL", "1")
+	base := loads.Load()
+	native("CollabRead", `{"field":"description"}`, 200)
+	if loads.Load() != base || !strings.Contains(fmt.Sprint(response), node.Description) {
+		t.Fatal("fresh description missed")
+	}
+	native("CollabRead", `{"field":"description","refresh":true}`, 200)
+	if loads.Load() != base+1 {
+		t.Fatal("refresh reused description")
+	}
+	g.beginPanelTurn(g.turn.Load().summary)
+	ref = g.turn.Load().ref
+	base = loads.Load()
+	changedFiles.Store(true)
+	native("CollabContext", `{}`, 200)
+	if strings.Contains(fmt.Sprint(response), "sample.pdf") {
+		t.Error("C34 stale attachment in context")
+	}
+	if loads.Load() != base {
+		t.Fatal("summary reloaded")
+	}
+	native("CollabRead", `{"field":"attachments"}`, 200)
+	if loads.Load() != base+1 || strings.Contains(fmt.Sprint(response), "sample.pdf") {
+		t.Fatal("same version attachment change not refreshed")
+	}
+	t.Log("C34 unchanged task version, changed attachments reloaded once")
+	changedFiles.Store(false)
+	base = loads.Load()
+	doneReads := make(chan int, 8)
+	holdRead.Store(true)
+	req := []byte(fmt.Sprintf(`{"action":"native","thread":"bound","workspaceId":"workspace","model":"test:m","ref":"%s","tool":"CollabRead","args":{"field":"attachments"}}`, ref))
+	for range 8 {
+		go func() { status, _ := a.panelControl(req); doneReads <- status }()
+	}
+	overlap := wait(func() bool {
+		turn := g.turn.Load()
+		turn.mu.Lock()
+		defer turn.mu.Unlock()
+		n := 0
+		for _, f := range turn.flights {
+			n += f.waiting
+		}
+		return n == 8
+	})
+	holdRead.Store(false)
+	close(releaseRead)
+	if !overlap {
+		t.Fatal("eight requests did not overlap")
+	}
+	if !wait(func() bool { return len(doneReads) == 8 }) {
+		t.Fatal("read timeout")
+	}
+	for range 8 {
+		if code := <-doneReads; code != 200 {
+			t.Fatal(code)
+		}
+	}
+	if loads.Load() != base+1 {
+		t.Fatalf("8 reads loaded %d", loads.Load()-base)
+	}
+	native("CollabRead", `{"field":"attachments","before":"1"}`, 200)
+	native("CollabContext", `{"refresh":true}`, 200)
+	if loads.Load() != base+3 {
+		t.Fatal("cursor or refresh reused")
+	}
+	t.Log("C30 covered=0 C31 8 reads=1 cursor=1 refresh=1")
+	g.panelChanged("", true)
+	native("CollabContext", `{}`, 200)
+	if loads.Load() != base+4 {
+		t.Fatal("gap reused stale summary")
+	}
+	g.projection = fixtureProjection{err: errProjectionUnsupported}
+	native("CollabRead", `{"field":"comments"}`, 200)
+	g.projection = fixtureProjection{err: context.DeadlineExceeded}
+	native("CollabRead", `{"field":"comments"}`, 403)
+	g.projection = fixtureProjection{err: fmt.Errorf("forbidden")}
+	native("CollabRead", `{"field":"comments"}`, 403)
+	aggregate := panelProjection{User: uid, Until: time.Now().Add(time.Minute), Revision: "r1", DetailRevision: "r1", GraphRevision: "r1",
+		Detail: collab.ProjectTaskDetail{ProjectID: project, Task: node}, Graph: collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{ProjectID: project, Nodes: []collab.ProjectTaskView{node}}}}
+	g.projection = fixtureProjection{p: aggregate}
+	native("CollabRead", `{"field":"comments"}`, 200)
+	started, finish := make(chan struct{}), make(chan struct{})
+	g.projection = fixtureProjection{p: aggregate, started: started, finish: finish}
+	late := make(chan int, 1)
+	go func() { status, _ := a.panelControl(req); late <- status }()
+	if !wait(func() bool {
+		select {
+		case <-started:
+			return true
+		default:
+			return false
+		}
+	}) {
+		t.Fatal("projection did not start")
+	}
+	g.panelChanged(project, false)
+	close(finish)
+	if !wait(func() bool { return len(late) > 0 }) || <-late != 409 {
+		t.Fatal("stale response delivered")
+	}
+	aggregate.GraphRevision = "r2"
+	g.projection = fixtureProjection{p: aggregate}
+	native("CollabRead", `{"field":"comments"}`, 403)
+	if loads.Load() != base+5 {
+		t.Fatal("projection incorrectly fell back")
+	}
+	g.projection = nil
+	thread := a.threadByID("bound")
+	savedTools := thread.Tools
+	thread.Tools = json.RawMessage(`["Read"]`)
+	native("CollabContext", `{}`, 403)
+	thread.Tools = savedTools
+	t.Log("C34/35 gap forced refresh; explicit unsupported=1 compatibility load; denial/timeout/mixed revisions=0 fallback")
+	native("CollabRead", `{"field":"comments","task":"other"}`, 403)
+	native("CollabSearch", `{}`, 403)
+	native("CollabSetPolicy", `{}`, 403)
+	if os.Getenv("G2_RECEIPT") == "1" {
+		receipt.Store(`{"ok":false}`)
+		native("CollabStartTask", `{"version":"2"}`, 422)
+		receipt.Store(`{"status":"maybe"}`)
+		native("CollabStartTask", `{"version":"2"}`, 502)
+		g.beginPanelTurn(nil)
+		ref = g.turn.Load().ref
+		native("CollabStartTask", `{"version":"2"}`, 502)
+		if writes.Load() != 2 {
+			t.Fatal("start replay")
+		}
+		t.Log("start refused=422 ambiguous=502 replay writes=0")
+		return
+	}
+	native("CollabStartTask", `{"version":"2"}`, 403)
+	native("CollabSubmit", `{"version":"1","submission":{"note":"ok"}}`, 409)
+	native("CollabSubmit", `{"version":"2","submission":{"note":"ok","Password":"fake"}}`, 403)
+	if writes.Load() != 0 {
+		t.Fatal("unauthorized dispatch")
+	}
+	native("CollabComment", `{"version":"2","text":"hello"}`, 200)
+	native("CollabChecklist", `{"version":"2","item":"item","checked":false}`, 200)
+	native("CollabSubmit", `{"version":"2","submission":{"note":"ready"}}`, 200)
+	native("CollabComment", `{"version":"2","text":"lost"}`, 502)
+	native("CollabComment", `{"version":"2","text":"lost"}`, 502)
+	if writes.Load() != 4 {
+		t.Fatalf("writes=%d", writes.Load())
+	}
+	t.Logf("actual writes=%d unauthorized=0 lost replay=0", writes.Load())
+	for _, test := range []struct {
+		name, args, reply string
+		code              int
+	}{
+		{"CollabChecklist", `{"version":"2","item":"item","checked":true}`, `{"ok":false}`, 422},
+		{"CollabSubmit", `{"version":"2","submission":{"note":"missing receipt"}}`, `{}`, 502},
+	} {
+		receipt.Store(test.reply)
+		native(test.name, test.args, test.code)
+	}
+	receipt.Store("")
+	if a.collab.shown {
+		t.Fatal("read or write unexpectedly navigated")
+	}
+	native("CollabOpen", `{"tab":"not-a-view"}`, 400)
+	native("CollabOpen", `{"tab":"canvas"}`, 200)
+	if !a.collab.shown {
+		t.Fatal("explicit navigation failed")
+	}
+	a.collab.shown = false
 	restricted.Store(true)
 	a.generating["bound"] = false
 	a.sendTo("bound", "仍在吗")
@@ -353,6 +1013,142 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 		}
 	}
 	call("other", "read", 200)
+	g = a.panelGrantFor("other")
+	g.beginPanelTurn(nil)
+	ref = g.turn.Load().ref
+	native("CollabSearch", `{}`, 200)
+	native("CollabSearch", `{"op":"set-policy"}`, 403)
+	native("CollabSearch", `{"operationType":"task.review"}`, 403)
+	native("CollabWorkspaceComment", `{"project":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","task":"33333333-3333-4333-8333-333333333333","text":"draft","operationType":"task.review"}`, 403)
+	native("CollabReview", `{"decision":"approve","self":true}`, 403)
+	native("CollabExec", `{"operationType":"unknown"}`, 403)
+	if policyWrites.Load() != 0 || commands.Load() != 0 {
+		t.Fatal("disallowed review, command or policy injection")
+	}
+	t.Log("C26 draft escalation, self approval, unregistered command and policy injection dispatched=0")
+	native("CollabSetPolicy", `{"project":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","policy":"1","level":"restricted","localOnly":true}`, 200)
+	if policyWrites.Load() != 1 {
+		t.Fatal("missing policy")
+	}
+	target := fmt.Sprintf(`{"project":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","task":"%s",`, task)
+	if err := os.WriteFile(filepath.Join(root, "report.txt"), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	big, err := os.Create(filepath.Join(root, "limit.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := big.Truncate((50 << 20) + 1); err != nil {
+		t.Fatal(err)
+	}
+	big.Close()
+	for _, path := range []string{"../report.txt", "limit.txt"} {
+		native("CollabUpload", target+`"version":"2","path":"`+path+`"}`, 400)
+	}
+	if uploads.Load() != 0 {
+		t.Fatal("invalid upload")
+	}
+	upload := target + `"version":"2","path":"report.txt"}`
+	native("CollabUpload", upload, 200)
+	native("CollabSubmit", `{"version":"2","submission":{"note":"no grant"}}`, 403)
+	fileSubmit := target + `"version":"2","fileId":"report"}`
+	native("CollabWorkspaceSubmit", target+`"version":"2","fileId":"unrelated"}`, 403)
+	native("CollabWorkspaceSubmit", fileSubmit, 409)
+	g.beginPanelTurn(nil)
+	ref = g.turn.Load().ref
+	if fileSubmits.Load() != 0 {
+		t.Fatal("file submission bypassed server permissions")
+	}
+	native("CollabUpload", upload, 200)
+	if !strings.Contains(fmt.Sprint(response), "ALREADY_UPLOADED") || !strings.Contains(fmt.Sprint(response), "report") {
+		t.Error("missing retained receipt")
+	}
+	g.beginPanelTurn(nil)
+	ref = g.turn.Load().ref
+	canSubmit.Store(true)
+	native("CollabWorkspaceSubmit", fileSubmit, 200)
+	if fileSubmits.Load() != 1 {
+		t.Fatal("authorized file submission missing")
+	}
+	t.Log("C27 unauthorized file submissions=0 upload=1 submit=1")
+	if uploads.Load() != 1 {
+		t.Errorf("C27 duplicate upload count=%d", uploads.Load())
+	}
+	native("CollabWorkspaceComment", target+`"text":"lost"}`, 200)
+	if commands.Load() != 1 || proofs.Load() != 1 {
+		t.Fatal("readback")
+	}
+	native("CollabWorkspaceComment", target+`"text":"confirm"}`, 428)
+	pending := a.collab.workspaceApproval
+	if pending == nil || commands.Load() != 1 {
+		t.Fatal("approval bypass")
+	}
+	confirm := func(want int) {
+		t.Helper()
+		ch := make(chan int, 1)
+		go func() { code, _ := a.confirmWorkspace(ctx, pending, "local-fixture"); ch <- code }()
+		if !wait(func() bool { return len(ch) > 0 }) {
+			t.Fatal("approval timeout")
+		}
+		if code := <-ch; code != want {
+			t.Errorf("approval got %d expected %d", code, want)
+		}
+	}
+	a.collab.workspaceApproval = nil
+	confirm(403)
+	a.collab.workspaceApproval = pending
+	exp := pending.expires
+	pending.expires = time.Now().Add(-time.Second)
+	confirm(403)
+	pending.expires = exp
+	savedPayload := pending.op.Payload
+	pending.op.Payload = json.RawMessage(`{}`)
+	confirm(403)
+	pending.op.Payload = savedPayload
+	a.collab.native.session.Session.UserID = task
+	confirm(403)
+	a.collab.native.session.Session.UserID = uid
+	confirm(403)
+	g = a.panelGrantFor("other")
+	g.beginPanelTurn(nil)
+	ref = g.turn.Load().ref
+	native("CollabWorkspaceComment", target+`"text":"confirm"}`, 428)
+	pending = a.collab.workspaceApproval
+	if release := panelJobs.acquire(ctx, &panelJob{grant: g, project: pending.op.Project, write: true}); release == nil {
+		t.Fatal("approval retained project slot")
+	} else {
+		release()
+	}
+	confirm(200)
+	if commands.Load() != 2 {
+		t.Fatal("approval count")
+	}
+	t.Logf("C26 policy=%d C27 uploads=%d C36/C37 commands=%d proofs=%d", policyWrites.Load(), uploads.Load(), commands.Load(), proofs.Load())
+	if proofs.Load() != 2 {
+		t.Error("C37 confirmed command not reconciled")
+	}
+	a.collab.workspaceApproval = nil
+	noProof.Store(true)
+	native("CollabWorkspaceComment", target+`"text":"unresolved"}`, 428)
+	pending = a.collab.workspaceApproval
+	confirm(502)
+	a.collab.workspaceApproval = nil
+	g.beginPanelTurn(nil)
+	ref = g.turn.Load().ref
+	native("CollabWorkspaceComment", target+`"text":"unresolved"}`, 502)
+	if commands.Load() != 3 || a.collab.workspaceApproval != nil {
+		t.Error("C37 unknown command reopened")
+	}
+	noProof.Store(false)
+	native("result", target+`"text":"different"}`, 502)
+	native("CollabWorkspaceComment", target+`"text":"unresolved"}`, 200)
+	g.beginPanelTurn(nil)
+	ref = g.turn.Load().ref
+	native("result", target+`"text":"unresolved"}`, 502)
+	if commands.Load() != 3 || proofs.Load() != 5 {
+		t.Errorf("C37 commands=%d proofs=%d", commands.Load(), proofs.Load())
+	}
+	t.Logf("C37 confirmed disconnect including later turns commands=%d proofs=%d", commands.Load(), proofs.Load())
 	rawCmd, _ := json.Marshal(map[string]any{"thread": "other", "action": "workspace", "idempotencyKey": collab.NewUUID(), "workspace": map[string]any{"op": "command", "project": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "operationType": "task.comment.add", "payload": map[string]string{"body": "Hello"}, "user": "forged", "currentPassword": "untrusted", "localOnly": true}})
 	status := make(chan int, 1)
 	go func() { code, _ := a.brIabHandle(api.BrIabRequest{Op: "collab", Body: rawCmd}); status <- code }()
@@ -370,4 +1166,18 @@ func TestCollabSavedEdgeTurn(t *testing.T) {
 		t.Fatal("unbind")
 	}
 	call("other", "read", 403)
+}
+
+type fixtureProjection struct {
+	started, finish chan struct{}
+	p               panelProjection
+	err             error
+}
+
+func (f fixtureProjection) Read(context.Context, linkIdentity, *collab.Int64) (panelProjection, error) {
+	if f.started != nil {
+		close(f.started)
+		<-f.finish
+	}
+	return f.p, f.err
 }

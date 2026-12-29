@@ -11,6 +11,7 @@ import { afterActive, userWaitState } from '../user-wait';
 import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
+import { invocation } from '../mcp-policy';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
 import { adoptGoSecretRefs, restoreSecretRefs } from './secretRedaction';
 import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
@@ -401,6 +402,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                       ?.gate(toolName, effectiveInput, capturedContext)
                       .catch(err => {
                           console.error('[Personal] gate failed:', err);
+                          if (toolName.includes('__')) throw err;
                           return null;
                       });
             if (personalBlock) {
@@ -414,11 +416,19 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 // bounded by a per-tool wall-clock timeout. On timeout we RETURN a
                 // model-readable error result (never throw/hang) so the agentic loop
                 // continues and the model can re-plan — mirroring Claude Code's executor.
-                const raced = await runWithToolTimeout(toolName, effectiveInput, toolOptions, options => originalExecute(effectiveInput, options), capturedContext.threadId);
+                const raced = await runWithToolTimeout(
+                    toolName,
+                    effectiveInput,
+                    toolOptions,
+                    options => originalExecute(effectiveInput, options),
+                    capturedContext.threadId
+                );
                 if (raced === TOOL_TIMEOUT_SENTINEL) {
                     const timeoutMs = resolveToolTimeoutMs(toolName, effectiveInput);
                     const duration = performance.now() - startTime;
-                    const message = `Error: tool '${toolName}' timed out after ${formatDuration(timeoutMs)} and was terminated. The tool may have hung or the operation is taking too long. Consider a narrower request, a shorter input, or splitting the work — then try again.`;
+                    const message = toolName.includes('__')
+                        ? 'OUTCOME_UNKNOWN'
+                        : `Error: tool '${toolName}' timed out after ${formatDuration(timeoutMs)} and was terminated. The tool may have hung or the operation is taking too long. Consider a narrower request, a shorter input, or splitting the work — then try again.`;
                     // Surface as a (non-fatal) error to plugin observers, but DO NOT rethrow:
                     // the model receives this as the tool result and decides what to do next.
                     await pluginHooks.trigger(
@@ -438,6 +448,11 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 }
                 const result = raced;
                 const duration = performance.now() - startTime;
+                // A restricted adapter has already projected the output. Untrusted
+                // plugin postprocessing must not replace it or turn denial into data.
+                if (invocation.getStore()?.scope.role === 'restricted') {
+                    return redactToolResult(result);
+                }
 
                 // Trigger tool.didExecute hook
                 const didExecuteOutput = { result };
@@ -466,7 +481,7 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 const duration = performance.now() - startTime;
                 rearview.visit(rearviewKey(capturedContext), toolToWaypoint(toolName), '!');
 
-                if (isToolPermissionDeniedError(error)) {
+                if (isToolPermissionDeniedError(error) || invocation.getStore()?.scope.role==='restricted') {
                     throw error;
                 }
 

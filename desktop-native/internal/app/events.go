@@ -990,6 +990,10 @@ func (a *App) setFavorite(id string, fav bool) {
 }
 
 func (a *App) setThreadModel(id, model string) {
+	if g := a.collab.grant; g != nil && g.thread == id && g.model != model {
+		g.clearTurn()
+		a.collab.grant = nil
+	}
 	if id == "" {
 		a.draftModel = model
 		return

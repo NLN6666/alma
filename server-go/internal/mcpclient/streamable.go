@@ -37,12 +37,14 @@ func (e *streamableError) Unwrap() error {
 // errUnauthorized is the SDK's UnauthorizedError().
 var errUnauthorized = errors.New("Unauthorized")
 
-// Reconnection options (DEFAULT_STREAMABLE_HTTP_RECONNECTION_OPTIONS).
+// Reconnection options (DEFAULT_STREAMABLE_HTTP_RECONNECTION_OPTIONS) and
+// response size cap (ARC §7 / C29).
 const (
-	reconnectInitial = 1000.0
-	reconnectMax     = 30000.0
-	reconnectGrow    = 1.5
-	reconnectRetries = 2
+	reconnectInitial    = 1000.0
+	reconnectMax        = 30000.0
+	reconnectGrow       = 1.5
+	reconnectRetries    = 2
+	maxMCPResponseBytes = 8 << 20 // 8 MiB
 )
 
 // streamableTransport is StreamableHTTPClientTransport.
@@ -155,12 +157,15 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 	}
 	switch {
 	case strings.Contains(ct, "text/event-stream"):
-		go t.handleStream(resp.Body, false)
+		go t.handleStream(resp.Body, false, msg.Val("id"))
 	case strings.Contains(ct, "application/json"):
 		defer resp.Body.Close()
-		b, err := io.ReadAll(resp.Body)
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxMCPResponseBytes+1))
 		if err != nil {
 			return &fetchFailed{cause: err}
+		}
+		if len(b) > maxMCPResponseBytes {
+			return &streamableError{msg: "MCP response exceeds 8 MiB limit"}
 		}
 		v, err := jsonx.Parse(b)
 		if err != nil {
@@ -226,18 +231,20 @@ func (t *streamableTransport) startOrAuthSSE(lastEventID string, attempt int) er
 		}
 		return &streamableError{msg: "Failed to open SSE stream: " + statusText(resp)}
 	}
-	go t.handleStream(resp.Body, true)
+	go t.handleStream(resp.Body, true, nil)
 	return nil
 }
 
 // handleStream reads one SSE response stream; a stream that ends before
-// its response is resumed with GET + last-event-id.
-func (t *streamableTransport) handleStream(body io.ReadCloser, reconnectable bool) {
+// its response is resumed with GET + last-event-id. Reads are capped at
+// maxMCPResponseBytes (8 MiB) so an unbounded stream cannot exhaust memory.
+func (t *streamableTransport) handleStream(body io.ReadCloser, reconnectable bool, reqID any) {
 	defer body.Close()
 	lastEventID := ""
 	primed := false
 	gotResponse := false
-	_ = readSSE(body, func(ev sseEvent) {
+	limited := &limitReadCloser{r: body, remain: maxMCPResponseBytes}
+	sseErr := readSSE(limited, func(ev sseEvent) {
 		if ev.id != "" {
 			lastEventID = ev.id
 			primed = true
@@ -261,12 +268,54 @@ func (t *streamableTransport) handleStream(body io.ReadCloser, reconnectable boo
 		t.serverRetryMs = ms
 		t.mu.Unlock()
 	})
+	if limited.exceeded || (sseErr != nil && !reconnectable && reqID != nil && !gotResponse) {
+		if reqID != nil && !gotResponse {
+			msgText := "MCP SSE stream failed"
+			if limited.exceeded {
+				msgText = "MCP SSE response exceeds 8 MiB limit"
+			} else if sseErr != nil {
+				msgText = sseErr.Error()
+			}
+			errObj := jsonx.NewObject()
+			errObj.Set("code", float64(-32000))
+			errObj.Set("message", msgText)
+			resp := jsonx.NewObject()
+			resp.Set("jsonrpc", "2.0")
+			if n, ok := reqID.(int64); ok {
+				resp.Set("id", float64(n))
+			} else {
+				resp.Set("id", reqID)
+			}
+			resp.Set("error", errObj)
+			t.h.onMessage(resp)
+		}
+		return
+	}
 	if t.ctx.Err() != nil {
 		return
 	}
 	if (reconnectable || primed) && !gotResponse {
 		t.scheduleReconnect(lastEventID, 0)
 	}
+}
+
+type limitReadCloser struct {
+	r        io.Reader
+	remain   int64
+	exceeded bool
+}
+
+func (l *limitReadCloser) Read(p []byte) (int, error) {
+	if l.remain <= 0 {
+		l.exceeded = true
+		return 0, errors.New("response exceeds 8 MiB limit")
+	}
+	if int64(len(p)) > l.remain {
+		p = p[:l.remain]
+	}
+	n, err := l.r.Read(p)
+	l.remain -= int64(n)
+	return n, err
 }
 
 func (t *streamableTransport) reconnectDelay(attempt int) time.Duration {

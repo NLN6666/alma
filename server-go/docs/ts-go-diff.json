@@ -1,0 +1,15 @@
+{
+  "counts": {
+    "visible": 0,
+    "ranked": 0,
+    "active": 0,
+    "decision": 0,
+    "reason": 0,
+    "commonProbes": 178,
+    "commonDifferences": 0
+  },
+  "diff": [],
+  "policy": "synthetic-u1-v1",
+  "samples": 81,
+  "version": "p0-v1"
+}

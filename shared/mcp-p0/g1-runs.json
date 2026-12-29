@@ -1,0 +1,160 @@
+{
+  "packages": {
+    "server": {
+      "passed": 423,
+      "failed": [
+        "TestG136HerdrGoNodeSource",
+        "TestG140HerdrToolModel",
+        "TestG140HerdrToolModelNodeSource",
+        "TestG141HerdrFollowNodeSource",
+        "TestG143HerdrReadsNodeSource",
+        "TestG145HerdrBoardNodeSource",
+        "TestG146TurnAttachmentsNodeSource",
+        "TestG147HerdrHooksNodeSource",
+        "TestG148HerdrAgentSetup",
+        "TestG148HerdrAgentSetupNodeSource",
+        "TestG149HerdrSkillsNodeSource",
+        "TestG151BoardsIdleNodeSource",
+        "TestG152ChatPollsNodeSource",
+        "TestG153BoardByPaneNodeSource",
+        "TestG154SwarmSnapshotNodeSource",
+        "TestG155LeadAllNodeSource",
+        "TestG156LeadLinksNodeSource",
+        "TestG160LegionNodeSource",
+        "TestG28EnhancedEnv",
+        "TestG29SettleTaskZombies",
+        "TestG342RouteWords",
+        "TestLiveVoiceAndDocumentSurviveNodeLessGoTurn",
+        "TestHealthAndSettingsDuringStartupSteps"
+      ],
+      "skipped": [
+        "TestG1RecordedCandidate",
+        "TestHerdrBootNeed",
+        "TestWatchHerdrCoreStart",
+        "TestWatchHerdr",
+        "TestIdleThreadHooksRunWhenIdleAndSkipWhenAwake",
+        "TestIdleThreadHookDataFallbackWhenLocalHubOff",
+        "TestG57HerdrSocketIdle"
+      ]
+    },
+    "turns": {
+      "passed": 694,
+      "failed": [
+        "TestBashAnalysisPromptMatchesNode",
+        "TestBashGateCases",
+        "TestNodePreparedTurnBashCarriesTheBot",
+        "TestNativeBashWindowsFixture",
+        "TestNodeLessRunScript",
+        "TestSubagentRunScriptSkipsApproval",
+        "TestMainRunScriptStillAsks",
+        "TestHeldRunScriptStaysInGo",
+        "TestNativeWindowsFixture",
+        "TestSubagentNativeBash",
+        "TestNodeLessTaskRunScript"
+      ],
+      "skipped": [
+        "TestG1ColdSubprocHelper"
+      ]
+    },
+    "mcpclient": {
+      "passed": 18,
+      "failed": [],
+      "skipped": []
+    },
+    "toolpolicy": {
+      "passed": 3,
+      "failed": [],
+      "skipped": []
+    },
+    "turnprep": {
+      "passed": 111,
+      "failed": [],
+      "skipped": []
+    },
+    "turntools": {
+      "passed": 10,
+      "failed": [],
+      "skipped": []
+    },
+    "turnkeys": {
+      "passed": 10,
+      "failed": [],
+      "skipped": []
+    },
+    "toolapproval": {
+      "passed": 19,
+      "failed": [],
+      "skipped": []
+    },
+    "nodebridge": {
+      "passed": 26,
+      "failed": [],
+      "skipped": []
+    }
+  },
+  "tsTests": [
+    "✓ electron/mcp-g1.test.ts > replays p0-v1 queries without using answer groups for retrieval 100ms",
+    "✓ electron/mcp-g1.test.ts > filters before ranking, separates candidates, rejects stale and oversized loads 2ms",
+    "✓ electron/mcp-p0.test.ts > replays the legacy TS search, serialized provider requests, MCP dispatch and CLI read offline 300ms",
+    "✓ electron/mcp-g1-runtime.test.ts > C01 C02 C06 C20 capture core, disabled, budgeted and failed discovery on the provider wire 83ms",
+    "✓ electron/mcp-g1-runtime.test.ts > G1 allows only the pinned and approved RPC and checks revocation during approval and after send 22ms",
+    "✓ electron/mcp-p0.test.ts > runs all frozen searches through the bound tool without invoking a model or a business tool 137ms",
+    "✓ electron/mcp-g1-runtime.test.ts > C09 C10 C12 C13 C19 reject revoked, expired, mutated and post-hook targets at the SDK boundary 22ms",
+    "✓ electron/mcp-g1-runtime.test.ts > C19 retains scoped CI status without untrusted envelope or extra fields 12ms",
+    "✓ electron/mcp-g1-runtime.test.ts > C17 C38 close unversioned and future native paths even under flags, preserving an authorized snapshot 7ms",
+    "✓ electron/mcp-g1-network.test.ts > C28 uses per-request identity through real local TLS and CONNECT, revoking old sessions on rotation 614ms",
+    "✓ electron/go-turn-bridge.test.ts > GoTurnBridge tool shell (G7 step 4) > C17 C38 refuses live fallback even with validated input and still serves the approved snapshot 259ms",
+    "✓ electron/mcp-p0.test.ts > captures the actual provider wire before and after local ToolSearch 20ms",
+    "✓ electron/mcp-p0.test.ts > serializes only the selected core or no tools on the provider wire 4ms",
+    "✓ electron/mcp-p0.test.ts > enforces the scope at the actual SDK boundary, including direct and stale calls 9ms",
+    "✓ electron/mcp-p0.test.ts > separates hints, approved targets, preconditions and one-shot approval 1ms",
+    "✓ electron/mcp-p0.test.ts > uses one connected SDK client, bounds replies and does not replay ambiguous writes 997ms",
+    "✓ electron/mcp-p0.test.ts > isolates colliding instances, role caches, reconnects and fallback modes 2ms",
+    "✓ electron/mcp-g1-host.test.ts > C02 full production catalog reaches the final Chat request only through the selected set 42ms",
+    "✓ electron/mcp-g1-host.test.ts > C38 rejects future entries during catalog generation and plugin registration 10ms",
+    "✓ electron/mcp-g1-host.test.ts > C12 C14 verifies live identity and resolves ambiguous claims from the bound MCP service 582ms",
+    "✓ electron/mcp-g1-runtime.test.ts > C18 fresh process legacy fallback retains host checks 57ms"
+  ],
+  "tsTotals": [
+    "Tests  509 passed | 1 skipped (510)",
+    "Tests  1 passed | 5 skipped (6)"
+  ],
+  "desktopTests": [
+    "--- PASS: TestCollabVisibleAttachments (0.00s)",
+    "--- PASS: TestCollabSavedEdgeTurn (0.25s)",
+    "--- PASS: TestCollabPanelWriteScope (0.00s)",
+    "--- PASS: TestCollabDesignOfflineBeforeStage (0.00s)",
+    "--- PASS: TestCollabDesignCanvas (0.13s)",
+    "--- PASS: TestCollabDesignAttachmentIdentity (0.00s)",
+    "--- PASS: TestCollabDesignWriteGuards (0.02s)",
+    "collab_mcp_client_test.go:163: serial success=100 reused=99 new=1 p50=514us p95=1031us",
+    "--- PASS: TestPanelMCPC28Reuse (0.07s)",
+    "collab_mcp_client_test.go:269: requests=6 proxy tunnels=1/6 including rejected handshake, all closed",
+    "--- PASS: TestPanelMCPC28Rotation (0.04s)",
+    "--- PASS: TestPanelMCPC29 (0.88s)",
+    "--- PASS: TestPanelMCPC29/stream (0.06s)",
+    "--- PASS: TestPanelMCPC29/limit (0.07s)",
+    "--- PASS: TestPanelMCPC29/over (0.06s)",
+    "--- PASS: TestPanelMCPC29/large-stream (0.07s)",
+    "--- PASS: TestPanelMCPC29/truncated-stream (0.00s)",
+    "--- PASS: TestPanelMCPC29/truncated (0.00s)",
+    "--- PASS: TestPanelMCPC29/short-sse (0.00s)",
+    "--- PASS: TestPanelMCPC29/bad-id (0.00s)",
+    "--- PASS: TestPanelMCPC29/bad-json (0.00s)",
+    "--- PASS: TestPanelMCPC29/refused (0.00s)",
+    "--- PASS: TestPanelMCPC29/redirect (0.00s)",
+    "--- PASS: TestPanelMCPC29/submit_task (0.00s)",
+    "--- PASS: TestPanelMCPC29/silent (0.30s)",
+    "--- PASS: TestPanelMCPC29/open-stream (0.30s)",
+    "--- PASS: TestPanelMCPC29/cancel (0.00s)",
+    "--- PASS: TestPanelMCPHostGrant (0.01s)",
+    "--- PASS: TestCollabWorkReferenceSelection (0.00s)",
+    "--- PASS: TestCollabWorkDirtyGuard (0.68s)",
+    "--- PASS: TestCollabWorkPreflightDoesNotLockRetry (0.00s)",
+    "--- PASS: TestX3CustomCA (0.00s)",
+    "collab_mcp_client_test.go:269: requests=6 proxy tunnels=1/6 including rejected handshake, all closed",
+    "--- PASS: TestPanelMCPC28Rotation (0.05s)",
+    "collab_mcp_client_test.go:269: requests=6 proxy tunnels=1/6 including rejected handshake, all closed",
+    "--- PASS: TestPanelMCPC28Rotation (0.04s)"
+  ]
+}

@@ -158,18 +158,25 @@ func (h *Hub) Request(ctx context.Context, op string, body any) (int, any) {
 	f.Set("id", id)
 	f.Set("op", op)
 	f.Set("body", body)
-	h.host.send(jsonx.Marshal(f))
+	recipient := h.host
+	recipient.send(jsonx.Marshal(f))
 	h.mu.Unlock()
+	cancelRequest := func() {
+		h.dropPending(id)
+		if op == "collab" || op == "review-evidence" {
+			recipient.send(jsonx.Marshal(map[string]string{"type": "cancel", "id": id}))
+		}
+	}
 	t := time.NewTimer(requestTimeout)
 	defer t.Stop()
 	select {
 	case r := <-ch:
 		return r.status, r.body
 	case <-t.C:
-		h.dropPending(id)
+		cancelRequest()
 		return 504, errBody("In-app browser host did not answer " + op + " in time.")
 	case <-ctx.Done():
-		h.dropPending(id)
+		cancelRequest()
 		return 503, errBody(ctx.Err().Error())
 	}
 }

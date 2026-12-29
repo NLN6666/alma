@@ -1,0 +1,11 @@
+{
+  "checked": [
+    "absent",
+    "failed",
+    "wrong-version",
+    "rollback"
+  ],
+  "snapshotReads": 4,
+  "forbidden": 0,
+  "calls": []
+}

@@ -120,6 +120,7 @@ type entry struct {
 
 // Dispatcher holds the pending approvals and the grants.
 type Dispatcher struct {
+	OnRevoke func(threadID string)
 	// DB is the app database the skip checks read (settings, channel
 	// mappings, cron threads); nil skips none of them.
 	DB func() *sql.DB
@@ -665,6 +666,9 @@ func (d *Dispatcher) Revoke(threadID string) error {
 		}
 	}
 	d.mu.Unlock()
+	if d.OnRevoke != nil {
+		d.OnRevoke(threadID)
+	}
 	return nil
 }
 

@@ -28,6 +28,7 @@ import { serializeForUiPreview } from './ptcResultShaping';
 import { toolHooksContext, wrapToolsWithHooks } from './toolHooks';
 import { spillOverflow } from './overflowStore';
 import { requestToolApproval } from '../tool-approval';
+import { unversionedTools } from '../mcp-turn';
 import { ToolPermissionDeniedError } from './toolErrors';
 import { estimateTokensFromText } from '../token-counter';
 import { databaseService } from '../database-sqlite';
@@ -121,7 +122,8 @@ export function injectPtcExecutor(tools: Record<string, unknown>, apiBaseUrl?: s
     if (tools.run_script) return;
     if (Object.keys(tools).length === 0) return;
     try {
-        const created = createPtcExecutorTool({ ...tools }, { apiBaseUrl: apiBaseUrl || getPtcApiBaseUrl() });
+        const siblings = Object.fromEntries(Object.entries(tools).filter(([, t]) => !(t as any)?.[Symbol.for('alma.mcpTool')]));
+        const created = createPtcExecutorTool(siblings, { apiBaseUrl: apiBaseUrl || getPtcApiBaseUrl() });
         // run_script is injected AFTER the tool map has been hook-wrapped, at
         // every call site — so without wrapping here it bypassed toolHooks
         // entirely: no cleanToolResult, no overflow spill, no redaction. That is
@@ -271,7 +273,7 @@ export function ptcSessionTools(state: PtcExecutorState): Record<string, unknown
     for (const [name, t] of Object.entries(state.siblingTools)) {
         if (!PTC_TOOL_DENYLIST.has(name)) exposedTools[name] = t;
     }
-    return exposedTools;
+    return unversionedTools(exposedTools);
 }
 
 /** The session scoping which tools the sandbox may invoke (after approval). */

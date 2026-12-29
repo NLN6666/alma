@@ -415,8 +415,15 @@ func brIabNum(m map[string]any, k string, def float64) float64 {
 // brIabHandle answers one forwarded /api/iab/<op> (on the socket's
 // goroutine; page calls stay off the UI thread).
 func (a *App) brIabHandle(r api.BrIabRequest) (int, any) {
+	if r.Op == "review-evidence" {
+		a.localReviewSource()
+		if a.reviews == nil || r.Context == nil {
+			return 403, map[string]string{"error": "SCOPE_DENIED"}
+		}
+		return a.reviews.handle(r.Context, r.Body)
+	}
 	if r.Op == "collab" {
-		return a.panelControl(r.Body)
+		return a.panelControlContext(r.Context, r.Body)
 	}
 	body := map[string]any{}
 	_ = json.Unmarshal(r.Body, &body)

@@ -2773,6 +2773,99 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
 describe('GoTurnBridge tool shell (G7 step 4)', () => {
     const shellReq = { threadId: 't1', model: 'p1:m1', messageStorageId: 't1--g1', effectiveSkillIds: [], skillRequiredTools: [], effectiveToolKeys: ['Echo'], workspacePath: null, workspaceHostId: null };
 
+    it('C17 C38 refuses live fallback even with validated input and still serves the approved snapshot', async () => {
+        const calls: string[] = [];
+        const forbidden = tool({
+            inputSchema: z.object({}),
+            execute: async () => {
+                calls.push('forbidden');
+                return 'B_ONLY';
+            },
+        });
+        const snapshot = tool({
+            inputSchema: z.object({}),
+            execute: async () => {
+                calls.push('snapshot');
+                return 'A/128';
+            },
+        });
+        const tools = {
+            Snapshot: snapshot,
+            ToolSearch: forbidden,
+            other__merge_pr: forbidden,
+            Advisor: forbidden,
+            CollabContext: forbidden,
+            Unlisted: forbidden,
+        };
+        const h = makeHarness({
+            tools,
+            toolShell: async req => ({
+                turn: makeTurn(req.threadId),
+                attempt: { sentImages: false, messageStorageId: req.messageStorageId, retryReplacementStorageId: null, activeProviderId: 'p1', goDriven: true },
+                prepared: makePrepared(tools),
+            }),
+        });
+        const shell = { ...shellReq, tools: Object.keys(tools).filter(n => n !== 'Unlisted') };
+        try {
+            const malformed = await h.bridge.tool({
+                turnId: 'bad-shell',
+                toolCallId: 'invalid',
+                toolName: 'Unlisted',
+                input: {},
+                shell: { ...shell, tools: [false] },
+            });
+            expect(malformed.status).toBe(400);
+            for (const toolName of Object.keys(tools)) {
+                const r = await h.bridge.tool({ turnId: 'g1shell', toolCallId: toolName, toolName, shell, validated: true, gated: true, input: {} });
+                if (toolName === 'Snapshot') expect(r.body).toMatchObject({ output: 'A/128' });
+                else expect(r.body).toMatchObject({ errorKind: 'no-such-tool' });
+            }
+            for (const narrow of [{ noTools: true }, { tools: [] }, { activeTools: [] }, { toolKeys: ['Read'] }, { threadId: 'other' }]) {
+                const r = await h.bridge.tool({ turnId: 'g1shell', toolCallId: 'blocked', toolName: 'Snapshot', shell: { ...shell, ...narrow }, validated: true, gated: true, input: {} });
+                expect(r.body).toMatchObject({ errorKind: 'no-such-tool' });
+            }
+            expect(calls).toEqual(['snapshot']);
+            if (process.env.G1_GO_BRIDGE === '1') {
+                const { createServer } = await import('node:http');
+                const { execFile } = await import('node:child_process');
+                const { promisify } = await import('node:util');
+                const { writeFileSync } = await import('node:fs');
+                const secret = crypto.randomUUID();
+                const trace: unknown[] = [];
+                calls.length = 0;
+                const server = createServer(async (req, res) => {
+                    if (req.url !== '/__alma_go/turn/tool' || req.headers['x-alma-go-secret'] !== secret) {
+                        res.writeHead(403).end();
+                        return;
+                    }
+                    let body = '';
+                    for await (const chunk of req) body += chunk;
+                    const q = JSON.parse(body);
+                    const before = calls.length;
+                    const result = await h.bridge.tool(q);
+                    trace.push({ tool: q.toolName, tools: q.shell.tools, active: q.shell.activeTools, result: result.body, dispatch: calls.length - before });
+                    res.writeHead(result.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(result.body));
+                });
+                await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+                try {
+                    const addr = server.address();
+                    if (!addr || typeof addr === 'string') throw Error('missing bridge address');
+                    await promisify(execFile)('go', ['run', '-C', 'server-go', '-mod=readonly', './internal/nodebridge/testdata/g1fallback'], {
+                        env: { ...process.env, G1_LOOPBACK: '127.0.0.1:' + addr.port, G1_TEST_SECRET: secret, GOTOOLCHAIN: 'local', GOPROXY: 'off', GOSUMDB: 'off', GOWORK: 'off' },
+                    });
+                    expect(calls).toEqual(['snapshot']);
+                    expect(trace).toHaveLength(5);
+                    if (process.env.G1_RECORD === '1') writeFileSync('shared/mcp-p0/ts-go-bridge.json', JSON.stringify(trace, null, 2) + '\n');
+                } finally {
+                    server.close();
+                    await h.bridge.shellClose({ turnId: 'g1cross' });
+                }
+            }
+        } finally {
+            await h.bridge.shellClose({ turnId: 'g1shell' });
+        }
+    }, 60000);
+
     it('runs a Go-entered turn tool in a shell built once, with no prepare and no registration', async () => {
         const built: any[] = [];
         const ran: any[] = [];

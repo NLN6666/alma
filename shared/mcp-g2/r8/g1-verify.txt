@@ -1,0 +1,9 @@
+{
+  source: '88d35d76c2b3a8156e8c88a13cd1db5c3df3d994d1c2039ff0b2d4c5483ac5f6',
+  cases: 19,
+  failures: 34
+}
+=== RUN   TestG1RecordedCandidate
+--- PASS: TestG1RecordedCandidate (0.01s)
+PASS
+ok  	github.com/yetone/alma/server-go/internal/server	0.225s

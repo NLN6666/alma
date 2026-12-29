@@ -36,9 +36,10 @@ type BrIabTarget struct {
 
 // BrIabRequest is one forwarded /api/iab/<Op> call.
 type BrIabRequest struct {
-	ID   string          `json:"id"`
-	Op   string          `json:"op"`
-	Body json.RawMessage `json:"body"`
+	Context context.Context `json:"-"`
+	ID      string          `json:"id"`
+	Op      string          `json:"op"`
+	Body    json.RawMessage `json:"body"`
 }
 
 // BrIabHost keeps the host socket open. OnWelcome and OnRequest run on
@@ -152,6 +153,9 @@ func (h *BrIabHost) session(ctx context.Context) bool {
 	h.mu.Unlock()
 	defer h.slRtcDown() // sl_rtcbridge.go
 	h.slRtcHello(ctx, c)
+	session, stop := context.WithCancel(ctx)
+	defer stop()
+	var inflight sync.Map
 	for {
 		_, data, err := c.Read(ctx)
 		if err != nil {
@@ -168,10 +172,31 @@ func (h *BrIabHost) session(ctx context.Context) bool {
 			h.slRtcIn(data)
 			continue
 		}
+		if r.Type == "cancel" {
+			if cancel, ok := inflight.Load(r.ID); ok {
+				cancel.(context.CancelFunc)()
+			}
+			continue
+		}
 		if json.Unmarshal(data, &r) != nil || r.Type != "request" || r.ID == "" {
 			continue
 		}
+		if r.Op == "collab" || r.Op == "review-evidence" {
+			var cancel context.CancelFunc
+			r.Context, cancel = context.WithCancel(session)
+			if _, dup := inflight.LoadOrStore(r.ID, cancel); dup {
+				cancel()
+				continue
+			}
+		}
 		go func(req BrIabRequest) {
+			if req.Context != nil {
+				defer func() {
+					if cancel, ok := inflight.LoadAndDelete(req.ID); ok {
+						cancel.(context.CancelFunc)()
+					}
+				}()
+			}
 			status, body := 500, any(map[string]any{"error": "no in-app browser host"})
 			if h.OnRequest != nil {
 				status, body = h.OnRequest(req)

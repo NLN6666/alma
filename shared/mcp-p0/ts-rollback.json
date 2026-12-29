@@ -1,0 +1,15 @@
+{
+  "mode": "legacy",
+  "wire": [
+    [
+      "ToolSearch"
+    ],
+    [
+      "ToolSearch",
+      "gitea__get_checks"
+    ]
+  ],
+  "restricted": "SCOPE_DENIED",
+  "auxiliary": 2,
+  "calls": []
+}

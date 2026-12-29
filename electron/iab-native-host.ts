@@ -157,22 +157,34 @@ class IabNativeHost {
     }
 
     /** Forward one /api/iab/<op> call to the host. */
-    request(op: string, body: unknown): Promise<{ status: number; body: unknown }> {
+    request(op: string, body: unknown, signal?: AbortSignal): Promise<{ status: number; body: unknown }> {
         const ws = this.ws;
         if (!ws || ws.readyState !== WebSocket.OPEN) {
             return Promise.resolve({ status: 503, body: { error: 'No in-app browser host is connected.' } });
         }
         const id = `${this.idPrefix}${++this.seq}`;
         return new Promise(resolve => {
+            const abort = () => {
+                const entry = this.pending.get(id);
+                if (!entry) return;
+                this.pending.delete(id);
+                clearTimeout(entry.timer);
+                if ((op === 'collab' || op === 'review-evidence') && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'cancel',id}));
+                entry.resolve({status: 504, body: {error:'STALE_CONTEXT'}});
+            };
             const timer = setTimeout(() => {
+                if (op === 'collab' || op === 'review-evidence') return abort();
                 this.pending.delete(id);
                 resolve({ status: 504, body: { error: `In-app browser host did not answer ${op} in time.` } });
             }, REQUEST_TIMEOUT_MS);
-            this.pending.set(id, { resolve, timer });
+            this.pending.set(id, { resolve: r => { signal?.removeEventListener('abort',abort); resolve(r); }, timer });
+            if (signal?.aborted) return abort();
+            signal?.addEventListener('abort',abort,{once:true});
             try {
                 ws.send(JSON.stringify({ type: 'request', id, op, body: body ?? {} }));
             } catch (e) {
                 clearTimeout(timer);
+                signal?.removeEventListener('abort',abort);
                 this.pending.delete(id);
                 resolve({ status: 503, body: { error: e instanceof Error ? e.message : String(e) } });
             }

@@ -24,6 +24,7 @@ export const ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch', 'AskUserQuestion', 'widget
 /** A headless run (`alma run`) has no chat to draw widgets in and nobody to
  * answer a question, so only ToolSearch is always on there. */
 export const HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch'] as const;
+export const CODING_CORE = ['Read','Glob','Grep','Edit','Write','Bash','ToolSearch'] as const;
 
 /** PTC orchestration + direct delegation tools, added only when present in the catalog. */
 export const PTC_ACTIVE_TOOL_KEYS = ['run_script', 'Task', 'TaskOutput'] as const;

@@ -491,7 +491,7 @@
     {
       "name": "ToolSearch",
       "type": "function",
-      "description": "Search and discover available tools using semantic search.\nUse this tool to find relevant tools when you need to:\n- Discover what tools are available for a specific task\n- Find MCP server tools by describing what you want to do\n- Get tool definitions and input schemas before using them\n- Explore capabilities across built-in and MCP tools\n\nThis tool uses AI to understand your query and find matching tools semantically.",
+      "description": "Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -499,7 +499,37 @@
           "query": {
             "type": "string",
             "minLength": 1,
-            "description": "Search query to find tools - describe what you want to do or the type of tool you need"
+            "maxLength": 2048
+          },
+          "server": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "resource": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "operation": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "SEARCH",
+                "READ",
+                "CREATE",
+                "UPDATE",
+                "DELETE",
+                "EXECUTE",
+                "UNKNOWN"
+              ]
+            }
           },
           "type": {
             "default": "all",
@@ -513,8 +543,6 @@
             ]
           },
           "limit": {
-            "default": 20,
-            "description": "Maximum number of tools to return",
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 50

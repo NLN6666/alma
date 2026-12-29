@@ -60,6 +60,7 @@ import {
 } from './presentation';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
+import { registerP3Builtins } from '../mcp-stage';
 
 // Core built-in tools only — everything else is a skill
 const rawBuiltInTools = {
@@ -133,7 +134,7 @@ const rawBuiltInTools = {
 };
 
 // Wrap all built-in tools with plugin hook triggers
-export const builtInTools = wrapToolsWithHooks(rawBuiltInTools);
+export const builtInTools = registerP3Builtins(wrapToolsWithHooks(rawBuiltInTools));
 
 // Edit follows Settings → Tools → hashline edit on every read. (A getter in
 // rawBuiltInTools does not survive wrapToolsWithHooks: it was read once at

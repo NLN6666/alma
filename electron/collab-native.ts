@@ -1,0 +1,242 @@
+import { jsonSchema } from 'ai';
+import { fromJSONSchema } from 'zod';
+import { createHash } from 'node:crypto';
+import panelSpecs from '../server-go/internal/paneltools/catalog.json';
+import reviewSpecs from '../server-go/internal/paneltools/review.json';
+import { advisorEnabled, panelAlternatives, panelBuiltins, panelEnabled, spentReviews } from './mcp-stage';
+import { invocation } from './mcp-policy';
+
+const specs = { ...panelSpecs, ...reviewSpecs };
+
+type Host = {
+    isConnected(): boolean;
+    request(op: string, body: unknown, signal?: AbortSignal): Promise<{ status: number; body: unknown }>;
+};
+
+// Covers a lost host socket after a successful desktop write.
+const uncertain = new Map<string, { scope: string; busy: boolean }>();
+const initialReads = new WeakSet<object>();
+
+// Only host-discovered items surviving the caller's boundary filter qualify.
+export function initialPanelReads(catalog: Record<string, any>) {
+    return Object.keys(catalog).filter(name => initialReads.has(catalog[name]) && panelBuiltins.get(catalog[name]) === name);
+}
+
+export async function discoverPanel(
+    host: Host,
+    thread: string,
+    workspaceId: string,
+    model: string,
+    signal: AbortSignal,
+    catalog?: Record<string, any>,
+    pinned: readonly string[] = []
+) {
+    const tools: Record<string, any> = {};
+    if (!thread || !workspaceId || !model || !panelEnabled() || !host.isConnected() || signal.aborted) return tools;
+    const base = { thread, workspaceId, model, action: 'native' };
+    const response = await host.request('collab', { ...base, tool: 'catalog', args: null, ref: '' }, signal);
+    const binding = response.body as {
+        ref: string;
+        tools: string[];
+        endpoint?: string;
+        account?: string;
+        project?: string;
+        scope?: string;
+        projects?: string[];
+        task?: string;
+        initial?: string;
+    };
+    if (
+        response.status !== 200 ||
+        !binding?.ref ||
+        !Array.isArray(binding.tools) ||
+        !binding.tools.includes('CollabContext') ||
+        binding.tools.some(n => !Object.hasOwn(specs, n)) ||
+        signal.aborted
+    )
+        return tools;
+    const ref = binding.ref;
+    const methods: Record<string, string> = {
+        CollabRead: 'get_task',
+        CollabReadWorkspace: 'get_task',
+        CollabStartTask: 'start_task',
+        CollabSubmit: 'submit_task',
+        CollabWorkspaceSubmit: 'submit_task',
+        CollabComment: 'comment_task',
+        CollabWorkspaceComment: 'comment_task',
+        CollabChecklist: 'set_checklist_item',
+    };
+    const blocked = new Map<string, number>();
+    if (catalog && binding.endpoint && binding.account) {
+        for (const [name, item] of Object.entries(catalog)) {
+            const a = item?.[Symbol.for('alma.panelAuthority')]?.();
+            if (
+                a &&
+                a.workspace === workspaceId &&
+                a.account === binding.account &&
+                createHash('sha256').update(a.url).digest('hex') === binding.endpoint &&
+                Object.values(methods).includes(a.method)
+            ) {
+                const equivalent = a.method === 'get_task' ? 'CollabReadWorkspace' : a.method === 'comment_task' ? 'CollabWorkspaceComment' : '';
+                const copy = { ...item };
+                panelAlternatives.set(copy, {
+                    preferNative:
+                        !pinned.includes(name) &&
+                        binding.scope === 'workspace' &&
+                        Array.isArray(binding.projects) &&
+                        binding.projects.includes(a.project) &&
+                        binding.tools.includes(equivalent),
+                    blocked: args => {
+                        const target = args as { projectId?: string; taskId?: string; nodeId?: string };
+                        return blocked.has(JSON.stringify([a.method, target?.projectId ?? a.project, target?.taskId ?? target?.nodeId]));
+                    },
+                });
+                catalog[name] = copy;
+            }
+        }
+    }
+    // The map belongs to one desktop reference in one turn. Do not retain
+    // a settled response or reuse an approval. A refresh also fences older reads.
+    type Flight = { request: ReturnType<Host['request']>; controller: AbortController; waiters: number };
+    const pending = new Map<string, Flight>();
+    let generation = 0;
+    for (const name of binding.tools) {
+        if (name === 'CollabReview' && !advisorEnabled()) continue;
+        const spec = specs[name as keyof typeof specs];
+        const validate = fromJSONSchema(spec.inputSchema as Parameters<typeof fromJSONSchema>[0]);
+        const read = ['CollabReview', 'CollabContext', 'CollabSearch', 'CollabRead', 'CollabReadWorkspace'].includes(name);
+        const item = {
+            description: spec.description,
+            inputSchema: jsonSchema(spec.inputSchema as Parameters<typeof jsonSchema>[0]),
+            async execute(input: unknown) {
+                const target = input as { project?: string; task?: string };
+                const route = JSON.stringify([methods[name], binding.project ?? target?.project, binding.task ?? target?.task]);
+                if (methods[name]) blocked.set(route, (blocked.get(route) ?? 0) + 1);
+                const call = invocation.getStore();
+                const current = () => call?.name === name && call.bound?.() && !signal.aborted && !call.signal?.aborted && host.isConnected() && panelEnabled();
+                if (!current()) throw Error('SCOPE_DENIED');
+                const parsed = validate.safeParse(input);
+                if (!parsed.success) return 'SCOPE_DENIED';
+                const args = parsed.data;
+                if (name === 'CollabReview') {
+                    if (binding.scope !== 'node' || binding.initial !== name) return 'SCOPE_DENIED';
+                    const { runLocalReview } = await import('./advisor-local');
+                    const root = process.env.ALMA_G3_ROOT;
+                    const live = process.env.ALMA_ADVISOR_LIVE;
+                    const valid = () => !!current() && root === process.env.ALMA_G3_ROOT && live === process.env.ALMA_ADVISOR_LIVE && advisorEnabled();
+                    if (!valid() || spentReviews.has(item)) return 'SCOPE_DENIED';
+                    spentReviews.add(item);
+                    const reply = await host.request('collab', { ...base, ref, tool: name, args }, call?.signal ?? signal);
+                    if (reply.status !== 200 || !valid()) return 'SCOPE_DENIED';
+                    const report = await runLocalReview(reply.body, call?.signal ?? signal, valid);
+                    return valid() ? report : 'STALE_CONTEXT';
+                }
+                const intent = read
+                    ? ''
+                    : createHash('sha256')
+                          .update(JSON.stringify([thread, workspaceId, name, Object.entries(args as object).sort(([a], [b]) => a.localeCompare(b))]))
+                          .digest('hex');
+                const scope = JSON.stringify([model, binding.scope, binding.endpoint, binding.account, binding.project, binding.task]);
+                const lookup = uncertain.get(intent);
+                const guard = lookup ?? { scope, busy: true };
+                if (lookup) {
+                    if (lookup.scope !== scope) return 'SCOPE_DENIED';
+                    if (lookup.busy || (name !== 'CollabWorkspaceComment' && name !== 'CollabWorkspaceSubmit')) return 'OUTCOME_UNKNOWN';
+                    if (
+                        !binding.account ||
+                        !binding.endpoint ||
+                        binding.scope !== 'workspace' ||
+                        !Array.isArray(binding.projects) ||
+                        !target.project ||
+                        !binding.projects.includes(target.project)
+                    )
+                        return 'SCOPE_DENIED';
+                    guard.busy = true;
+                } else if (!read) {
+                    const { requestToolApproval } = await import('./tool-approval');
+                    const decision = await requestToolApproval({
+                        source: 'mcp',
+                        threadId: thread,
+                        abortSignal: signal,
+                        title: name,
+                        message: JSON.stringify(args),
+                        type: 'danger',
+                        timeoutMs: 120000,
+                    });
+                    if (!decision.approved || !current()) throw Error('SCOPE_DENIED');
+                    if (uncertain.has(intent)) return 'OUTCOME_UNKNOWN';
+                    uncertain.set(intent, guard);
+                }
+                const refresh = (args as { refresh?: unknown } | null)?.refresh === true;
+                if (!read || refresh) {
+                    generation++;
+                    pending.clear();
+                }
+                const at = generation;
+                const key =
+                    read && !refresh && process.env.ALMA_COLLAB_REUSE === '1' && args && typeof args === 'object' && !Array.isArray(args)
+                        ? JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a.localeCompare(b))])
+                        : '';
+                let flight = key ? pending.get(key) : undefined;
+                if (!flight) {
+                    const controller = new AbortController();
+                    const route = lookup ? { tool: 'result', resultFor: name } : { tool: name };
+                    const request = host.request('collab', { ...base, ref, ...route, args }, controller.signal);
+                    flight = { request, controller, waiters: 0 };
+                    if (key) pending.set(key, flight);
+                }
+                flight.waiters++;
+                const waiter = call?.signal ?? signal;
+                let onAbort!: () => void;
+                const cancelled = new Promise<{ status: number; body: unknown }>(resolve => {
+                    onAbort = () => resolve({ status: 504, body: null });
+                });
+                waiter.addEventListener('abort', onAbort, { once: true });
+                if (waiter.aborted) onAbort();
+                let reply;
+                try {
+                    reply = await Promise.race([flight.request, cancelled]);
+                } finally {
+                    waiter.removeEventListener('abort', onAbort);
+                    if (--flight.waiters === 0) {
+                        if (key && pending.get(key) === flight) pending.delete(key);
+                        if (waiter.aborted) flight.controller.abort();
+                    }
+                    if (!read) {
+                        guard.busy = false;
+                        generation++;
+                        pending.clear();
+                    }
+                }
+                if (read && at !== generation) return 'STALE_CONTEXT';
+                if (!current() || reply.status >= 500) return read ? 'STALE_CONTEXT' : 'OUTCOME_UNKNOWN';
+                if (lookup) {
+                    if (reply.status === 403) return 'SCOPE_DENIED';
+                    const proof = reply.body as { source?: string; reconciled?: boolean; tool?: string } | null;
+                    if (reply.status !== 200 || proof?.source !== 'CollabPanel' || proof.tool !== name || proof.reconciled !== true) return 'OUTCOME_UNKNOWN';
+                }
+                if (intent) uncertain.delete(intent);
+                if (reply.status === 428) return 'APPROVAL_REQUIRED';
+                if (reply.status === 422) return 'OPERATION_FAILED';
+                if (reply.status === 409) return 'STALE_CONTEXT';
+                if (reply.status !== 200) return 'SCOPE_DENIED';
+                const remaining = (blocked.get(route) ?? 1) - 1;
+                if (remaining) blocked.set(route, remaining);
+                else blocked.delete(route);
+                return reply.body;
+            },
+        };
+        panelBuiltins.set(item, name);
+        const initial = binding.initial;
+        if (
+            initial === undefined
+                ? name === 'CollabContext' || name === 'CollabSearch'
+                : name === initial &&
+                  ((binding.scope === 'node' && (name === 'CollabReview' || name === 'CollabRead' || name === 'CollabContext')) ||
+                      (binding.scope === 'workspace' && name === 'CollabSearch'))
+        )
+            initialReads.add(item);
+        tools[name] = item;
+    }
+    return tools;
+}

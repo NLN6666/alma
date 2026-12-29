@@ -208,24 +208,24 @@ func TestG7dComposeFlags(t *testing.T) {
 	art := true
 	q.Artifacts = &art
 	c = Compose(q)
-	if !c.Owned["initialActiveTools"] || !reflect.DeepEqual(*c.P.InitialActiveTools, []string{"Bash", "Read", "BashOutput"}) {
+	if !c.Owned["initialActiveTools"] || !reflect.DeepEqual(*c.P.InitialActiveTools, []string{"Bash"}) {
 		t.Fatalf("chosen: %v (%q)", c.P.InitialActiveTools, c.Not["initialActiveTools"])
 	}
 	if !c.Owned["effectiveToolKeys"] || !reflect.DeepEqual(c.P.EffectiveToolKeys, []string{"Bash"}) {
 		t.Fatalf("chosen keys: %v (%q)", c.P.EffectiveToolKeys, c.Not["effectiveToolKeys"])
 	}
-	// The turn's tools are the gated catalog (no ToolSearch, no WebFetch).
-	if !reflect.DeepEqual(q.Tools, []string{"Bash", "BashOutput", "Read"}) || q.ToolsWhy != "" {
+	// Strict manual gate: only picked tool Bash (no ToolSearch, no WebFetch, no Read, no BashOutput companion).
+	if !reflect.DeepEqual(q.Tools, []string{"Bash"}) || q.ToolsWhy != "" {
 		t.Fatalf("chosen tools: %v (%q)", q.Tools, q.ToolsWhy)
 	}
-	if !reflect.DeepEqual(q.effectiveKeys(), []string{"Bash"}) { // Check's tool keys: Node's, after the gate
+	if !reflect.DeepEqual(q.effectiveKeys(), []string{"Bash"}) {
 		t.Fatalf("chosen effective keys: %v", q.effectiveKeys())
 	}
-	// No initialActiveTools (no tools): no gate, the catalog as chosen.
+	// B2: nil initialActiveTools on a manually-chosen turn MUST stay strictly empty, never restoring full catalog.
 	q.ActiveTools = nil
 	Compose(q)
-	if !reflect.DeepEqual(q.Tools, []string{"Bash", "BashOutput", "WebFetch", "Read"}) {
-		t.Fatalf("ungated: %v", q.Tools)
+	if len(q.Tools) != 0 {
+		t.Fatalf("nil ActiveTools restored catalog: %v", q.Tools)
 	}
 	q.ActiveTools = []string{"Bash", "WebFetch", "ToolSearch"}
 	q.Provider.Set("type", "acp")

@@ -1,0 +1,171 @@
+ ✓ electron/collab-stage.test.ts > C39 rollback restores eligible CLI without overriding explicit disable 2ms
+ ✓ electron/collab-stage.test.ts > C38 accepts only the approved local bundle and closes on rollback 10ms
+ ✓ electron/alma-cli-collab.test.ts > C23/C39 a linked node never suppresses a project-wide service 13ms
+ ✓ electron/alma-cli-collab.test.ts > C21/C22 real native host with desktop and TLS panel fixture 1692ms
+host op=collab tool=catalog status=200 us=5746 associations=2 details=1 snapshots=1 writes=0 service=21 connections=4
+host op=collab tool=CollabRead status=200 us=6806 associations=3 details=2 snapshots=2 writes=0 service=26 connections=4
+host op=collab tool= status=200 us=6486 associations=4 details=3 snapshots=3 writes=0 service=34 connections=4
+host op=collab tool= status=200 us=7113 associations=5 details=4 snapshots=4 writes=0 service=39 connections=4
+node service lists=1 whoami=2 get_task=1 writes=0 details=4 commands=0
+ ✓ electron/collab-three.test.ts > C39 live TS routes node 1370ms
+    collab_control_test.go:521: C37 turn=1 tool=catalog status=200 writes=0 results=0
+    collab_control_test.go:521: C37 turn=1 tool=CollabWorkspaceComment status=428 writes=1 results=1
+    collab_control_test.go:521: C37 turn=2 tool=catalog status=200 writes=1 results=1
+    collab_control_test.go:521: C37 turn=2 tool=CollabWorkspaceComment status=502 writes=1 results=2
+    collab_control_test.go:521: C37 turn=3 tool=catalog status=200 writes=1 results=2
+    collab_control_test.go:521: C37 turn=4 tool=catalog status=200 writes=1 results=2
+    collab_control_test.go:521: C37 turn=4 tool=result status=502 writes=1 results=3
+    collab_control_test.go:521: C37 turn=5 tool=catalog status=200 writes=1 results=3
+    collab_control_test.go:521: C37 turn=5 tool=result status=200 writes=1 results=4
+    collab_control_test.go:422: C37 challenges=1 writes=1 results=4
+ ✓ electron/alma-cli-collab.test.ts > C37 confirmed command can only reconcile across fresh turns 357ms
+host op=collab tool=catalog status=200 us=9025 associations=4 details=1 snapshots=1 writes=0 service=23 connections=4
+host op=collab tool=CollabSearch status=200 us=6894 associations=5 details=1 snapshots=1 writes=0 service=26 connections=4
+host op=collab tool=CollabReadWorkspace status=200 us=6870 associations=6 details=1 snapshots=1 writes=0 service=29 connections=4
+host op=collab tool= status=200 us=8926 associations=7 details=1 snapshots=1 writes=0 service=35 connections=4
+host op=collab tool= status=200 us=7302 associations=8 details=1 snapshots=1 writes=0 service=38 connections=4
+workspace service lists=1 whoami=2 get_task=1 writes=0 details=1 commands=0
+ ✓ electron/collab-three.test.ts > C39 live TS routes workspace 466ms
+ ✓ electron/alma-cli-collab.test.ts > discovers linked-task commands offline, without requiring conversation credentials 329ms
+ ✓ electron/alma-cli-collab.test.ts > reads the linked task through the local thread-bound bridge 134ms
+ Test Files  3 passed (3)
+      Tests  9 passed (9)
+--- PASS: TestG2PanelScope (0.00s)
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=10191 associations=4 details=1 snapshots=1 writes=0 service=19 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabSearch status=200 us=6795 associations=5 details=1 snapshots=1 writes=0 service=22 connections=1
+--- PASS: TestCollabSavedEdgeTurn (0.16s)
+--- PASS: TestG2PublicProjects (0.27s)
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=7153 associations=2 details=1 snapshots=1 writes=0 service=17 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=200 us=8570 associations=3 details=2 snapshots=2 writes=0 service=22 connections=1
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5964 associations=4 details=2 snapshots=2 writes=0 service=25 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=200 us=6936 associations=5 details=3 snapshots=3 writes=0 service=30 connections=1
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=6301 associations=6 details=3 snapshots=3 writes=0 service=33 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=200 us=7639 associations=7 details=4 snapshots=4 writes=0 service=38 connections=1
+--- PASS: TestCollabSavedEdgeTurn (0.33s)
+--- PASS: TestG2DirectRead (0.42s)
+    collab_control_test.go:521: C37 turn=1 tool=catalog status=200 writes=0 results=0
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=10351 associations=4 details=1 snapshots=1 writes=0 service=19 connections=1
+    collab_control_test.go:278: C37 confirmed write applied, closing TLS before response
+    collab_control_test.go:519: C37 local approval status=502
+    collab_control_test.go:521: C37 turn=1 tool=CollabWorkspaceComment status=428 writes=1 results=1
+    collab_control_test.go:528: host op=collab tool=CollabWorkspaceComment status=428 us=27456 associations=8 details=1 snapshots=1 writes=0 service=31 connections=2
+    collab_g2_test.go:132: C37 turn 1 matched=APPROVAL_REQUIRED cards=1
+    collab_control_test.go:521: C37 turn=2 tool=catalog status=200 writes=1 results=1
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=9602 associations=10 details=1 snapshots=1 writes=0 service=35 connections=2
+    collab_control_test.go:521: C37 turn=2 tool=CollabWorkspaceComment status=502 writes=1 results=2
+    collab_control_test.go:528: host op=collab tool=CollabWorkspaceComment status=502 us=11919 associations=12 details=1 snapshots=1 writes=0 service=41 connections=2
+    collab_g2_test.go:132: C37 turn 2 matched=OUTCOME_UNKNOWN cards=1
+    collab_control_test.go:521: C37 turn=3 tool=catalog status=200 writes=1 results=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=9528 associations=14 details=1 snapshots=1 writes=0 service=45 connections=2
+    collab_g2_test.go:132: C37 turn 3 matched=SCOPE_DENIED cards=0
+    collab_control_test.go:521: C37 turn=4 tool=catalog status=200 writes=1 results=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=10193 associations=16 details=1 snapshots=1 writes=0 service=49 connections=2
+    collab_control_test.go:521: C37 turn=4 tool=result status=502 writes=1 results=3
+    collab_control_test.go:528: host op=collab tool=result status=502 us=12157 associations=18 details=1 snapshots=1 writes=0 service=55 connections=2
+    collab_g2_test.go:132: C37 turn 4 matched=OUTCOME_UNKNOWN cards=0
+    collab_control_test.go:521: C37 turn=5 tool=catalog status=200 writes=1 results=3
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=9316 associations=20 details=1 snapshots=1 writes=0 service=59 connections=2
+    collab_control_test.go:521: C37 turn=5 tool=result status=200 writes=1 results=4
+    collab_control_test.go:528: host op=collab tool=result status=200 us=12142 associations=22 details=1 snapshots=1 writes=0 service=65 connections=2
+    collab_g2_test.go:132: C37 turn 5 matched=reconciled cards=0
+    collab_control_test.go:422: C37 challenges=1 writes=1 results=4
+--- PASS: TestCollabSavedEdgeTurn (0.50s)
+--- PASS: TestG2C37Recovery (0.59s)
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5363 associations=2 details=1 snapshots=1 writes=0 service=17 connections=1
+--- PASS: TestCollabSavedEdgeTurn (0.14s)
+--- PASS: TestG2CommentIntent (0.23s)
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5154 associations=2 details=1 snapshots=1 writes=0 service=17 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=200 us=7401 associations=3 details=2 snapshots=2 writes=0 service=22 connections=1
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5388 associations=4 details=2 snapshots=2 writes=0 service=25 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabStartTask status=200 us=29134 associations=5 details=3 snapshots=3 writes=1 service=32 connections=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=6880 associations=6 details=3 snapshots=3 writes=1 service=35 connections=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=6213 associations=7 details=3 snapshots=3 writes=1 service=38 connections=2
+    collab_control_test.go:528: host op=collab tool=CollabComment status=200 us=13814 associations=9 details=5 snapshots=5 writes=2 service=50 connections=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5554 associations=10 details=5 snapshots=5 writes=2 service=53 connections=2
+    collab_control_test.go:528: host op=collab tool=CollabChecklist status=200 us=7381 associations=11 details=6 snapshots=6 writes=3 service=60 connections=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5869 associations=12 details=6 snapshots=6 writes=3 service=63 connections=2
+    collab_control_test.go:528: host op=collab tool=CollabSubmit status=200 us=7542 associations=13 details=7 snapshots=7 writes=4 service=70 connections=2
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5308 associations=14 details=7 snapshots=7 writes=4 service=73 connections=2
+    collab_control_test.go:528: host op=collab tool=CollabComment status=502 us=13622 associations=16 details=9 snapshots=9 writes=5 service=85 connections=2
+    collab_g2_test.go:175: C37 MCP attempt=0 OUTCOME_UNKNOWN cards=1
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5405 associations=17 details=9 snapshots=9 writes=5 service=88 connections=2
+    collab_g2_test.go:175: C37 MCP attempt=1 OUTCOME_UNKNOWN cards=0
+--- PASS: TestCollabSavedEdgeTurn (0.71s)
+--- PASS: TestG2PanelTurn (0.81s)
+    collab_three_windows_test.go:215: C39 Windows job native/MCP/denied children=0 HTTP=0 authorized CLI children=2 HTTP=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=6288 associations=2 details=1 snapshots=1 writes=0 service=21 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=6557 associations=3 details=1 snapshots=1 writes=0 service=24 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=CollabRead status=200 us=7362 associations=4 details=2 snapshots=2 writes=0 service=29 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=5558 associations=5 details=2 snapshots=2 writes=0 service=32 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=5901 associations=6 details=2 snapshots=2 writes=0 service=38 connections=3
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=CollabContext status=200 us=6618 associations=7 details=3 snapshots=3 writes=0 service=43 connections=3
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool= status=200 us=7056 associations=8 details=4 snapshots=4 writes=0 service=48 connections=3
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool= status=200 us=7388 associations=9 details=5 snapshots=5 writes=0 service=53 connections=3
+    collab_three_windows_test.go:117: service lists=1 whoami=2 get_task=1 writes=0 details=5 commands=0
+    collab_three_windows_test.go:215: C39 Windows job native/MCP/denied children=0 HTTP=0 authorized CLI children=2 HTTP=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=9352 associations=4 details=1 snapshots=1 writes=0 service=23 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=10575 associations=6 details=1 snapshots=1 writes=0 service=27 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=CollabReadWorkspace status=200 us=6852 associations=7 details=1 snapshots=1 writes=0 service=30 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=9076 associations=9 details=1 snapshots=1 writes=0 service=34 connections=2
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool=catalog status=200 us=9084 associations=11 details=1 snapshots=1 writes=0 service=41 connections=3
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool= status=200 us=7061 associations=12 details=1 snapshots=1 writes=0 service=44 connections=3
+    collab_three_windows_test.go:120:     collab_control_test.go:528: host op=collab tool= status=200 us=8277 associations=13 details=1 snapshots=1 writes=0 service=47 connections=3
+    collab_three_windows_test.go:117: service lists=1 whoami=2 get_task=1 writes=0 details=1 commands=0
+--- PASS: TestG2ThreeRoutes (1.57s)
+--- PASS: TestG1ApprovedBundle (0.04s)
+ok  	github.com/yetone/alma/server-go/internal/server	5.354s
+--- PASS: TestCollabHostBindsCaller (0.03s)
+    collab_control_test.go:528: host op=collab tool=catalog status=200 us=5843 associations=2 details=1 snapshots=1 writes=0 service=17 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=200 us=6860 associations=3 details=2 snapshots=2 writes=0 service=22 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=403 us=0 associations=3 details=2 snapshots=2 writes=0 service=22 connections=1
+    collab_control_test.go:528: host op=collab tool=CollabRead status=403 us=520 associations=3 details=2 snapshots=2 writes=0 service=22 connections=1
+--- PASS: TestCollabSavedEdgeTurn (0.12s)
+--- PASS: TestG2Desktop (0.20s)
+ok  	github.com/yetone/alma/server-go/internal/iabhost	1.172s
+--- PASS: TestPanelWorkspaceProjection (0.00s)
+    collab_agent_scheduler_test.go:75: C32 grant=4 instance=8 deadlines enforced C33 shared project serialized independent projects overlapped
+--- PASS: TestPanelSchedule (0.07s)
+    collab_agent_scheduler_test.go:133: C32 canceled one waiter and last waiter
+--- PASS: TestPanelFlight (0.00s)
+    collab_control_test.go:617: C34 unchanged task version, changed attachments reloaded once
+    collab_control_test.go:657: C30 covered=0 C31 8 reads=1 cursor=1 refresh=1
+    collab_control_test.go:792: C26 draft escalation, self approval, unregistered command and policy injection dispatched=0
+    collab_control_test.go:837: C27 unauthorized file submissions=0 upload=1 submit=1
+    collab_control_test.go:890: C26 policy=1 C27 uploads=1 C36/C37 commands=2 proofs=2
+    collab_control_test.go:915: C37 confirmed disconnect including later turns commands=3 proofs=5
+--- PASS: TestCollabSavedEdgeTurn (4.41s)
+--- PASS: TestCollabPanelWriteScope (0.00s)
+    collab_mcp_client_test.go:458: host requests=2 denied=6
+--- PASS: TestPanelMCPHostGrant (0.02s)
+ok  	github.com/yetone/alma/desktop-native/internal/app	7.545s
+    collab_control_test.go:704: C34/35 gap forced refresh; explicit unsupported=1 compatibility load; denial/timeout/mixed revisions=0 fallback
+Go dispatch {"name":"TestG2PublicProjects","mode":"panel","cards":0,"dispatch":{"CollabSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2DirectRead","mode":"panel","cards":0,"dispatch":{"CollabRead":1},"active":[["ToolSearch","CollabRead"],["ToolSearch","CollabRead"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2DirectRead","mode":"panel","cards":0,"dispatch":{"CollabRead":1},"active":[["ToolSearch","CollabRead"],["ToolSearch","CollabRead"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2DirectRead","mode":"panel","cards":0,"dispatch":{"CollabRead":1},"active":[["ToolSearch","CollabRead"],["ToolSearch","CollabRead"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2DirectRead","mode":"panel","cards":0,"dispatch":{},"active":[[]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2DirectRead","mode":"panel","cards":0,"dispatch":{},"active":[[]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2C37Recovery","mode":"panel","cards":1,"dispatch":{"CollabWorkspaceComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabSearch","CollabWorkspaceComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2C37Recovery","mode":"panel","cards":1,"dispatch":{"CollabWorkspaceComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabSearch","CollabWorkspaceComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2C37Recovery","mode":"panel","cards":0,"dispatch":{"CollabWorkspaceComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabSearch","CollabWorkspaceComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2C37Recovery","mode":"panel","cards":0,"dispatch":{"CollabWorkspaceComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabSearch","CollabWorkspaceComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2C37Recovery","mode":"panel","cards":0,"dispatch":{"CollabWorkspaceComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabSearch","CollabWorkspaceComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2CommentIntent","mode":"deny","cards":1,"dispatch":{"ToolSearch":1},"active":[["ToolSearch"],["ToolSearch","CollabComment"],["ToolSearch","CollabComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":0,"dispatch":{"CollabRead":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabRead"],["ToolSearch","CollabContext","CollabRead"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"stage","cards":0,"dispatch":{},"active":[[],[]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":1,"dispatch":{"CollabStartTask":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabStartTask"],["ToolSearch","CollabContext","CollabStartTask"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"deny","cards":1,"dispatch":{"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":1,"dispatch":{"CollabComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":1,"dispatch":{"CollabChecklist":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabChecklist"],["ToolSearch","CollabContext","CollabChecklist"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":1,"dispatch":{"CollabSubmit":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabSubmit"],["ToolSearch","CollabContext","CollabSubmit"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":1,"dispatch":{"CollabComment":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"panel","cards":0,"dispatch":{"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2PanelTurn","mode":"stage","cards":0,"dispatch":{},"active":[["ToolSearch"],["ToolSearch"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/node","mode":"panel","cards":0,"dispatch":{"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/node","mode":"panel","cards":0,"dispatch":{"CollabRead":1,"ToolSearch":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabRead"],["ToolSearch","CollabContext","CollabRead"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/node","mode":"panel","cards":1,"dispatch":{"ToolSearch":1,"panel__get_task":1},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext"],["ToolSearch","CollabContext"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/node","mode":"deny","cards":1,"dispatch":{"CollabContext":1,"ToolSearch":2},"active":[["ToolSearch","CollabContext"],["ToolSearch","CollabContext"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"],["ToolSearch","CollabContext","CollabComment"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/workspace","mode":"panel","cards":0,"dispatch":{"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/workspace","mode":"panel","cards":0,"dispatch":{"CollabReadWorkspace":1,"ToolSearch":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch","CollabReadWorkspace"],["ToolSearch","CollabSearch","CollabReadWorkspace"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/workspace","mode":"panel","cards":1,"dispatch":{"ToolSearch":1,"panel__get_task":1},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch"],["ToolSearch","CollabSearch"]],"fallback":0,"merge":0,"claim":0}
+Go dispatch {"name":"TestG2ThreeRoutes/workspace","mode":"deny","cards":1,"dispatch":{"ToolSearch":2},"active":[["ToolSearch","CollabSearch"],["ToolSearch","CollabContext","CollabSearch"],["ToolSearch","CollabContext","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabContext","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabContext","CollabSearch","CollabWorkspaceComment"],["ToolSearch","CollabContext","CollabSearch","CollabWorkspaceComment"]],"fallback":0,"merge":0,"claim":0}

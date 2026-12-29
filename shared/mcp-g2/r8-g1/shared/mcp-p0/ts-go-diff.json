@@ -1,0 +1,35 @@
+{
+  "version": "p0-v1",
+  "fixtureSha256LF": "11ec5f7258579519db5347d80248640e61e964469bbcf9da9a04daa3e7ab7e1c",
+  "tsSha256LF": "e6e4926faebdcaa61ec58c8040ac82293ccbb2d06873613a7d8173bdb016db6f",
+  "goSha256LF": "b65a061bcd73c74a3cb88ad8fe2c0582a999782fe4d851d1a5de57b9f952207f",
+  "samples": 81,
+  "targetProbes": 85,
+  "counts": {
+    "visible": 0,
+    "ranked": 0,
+    "active": 0,
+    "decision": 0,
+    "reason": 0,
+    "decisions": 0,
+    "targets": 0,
+    "searchStatus": 0,
+    "first": 0,
+    "hits": 0,
+    "total": 0,
+    "commonProbes": 178,
+    "commonDifferences": 0,
+    "onlyTs": 0,
+    "onlyGo": 0
+  },
+  "invalid": [],
+  "diff": [],
+  "equal": true,
+  "contract": {
+    "tsSha256LF": "564e25525364ed3e2a5f34fb5b314ddaa9ada83f6b47879e93c8d2866b9fa71e",
+    "goSha256LF": "a191efeefd0a66669d6f43eb1225b88699e469e7a6f6ac58b1731820c1a109bc",
+    "records": 63,
+    "queries": 81,
+    "differences": []
+  }
+}

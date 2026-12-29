@@ -20,7 +20,7 @@ export interface TurnSkillGate {
 
 /** The turn's tools picked by hand, or null (Auto, absent, or an ACP turn). */
 export function turnChosenToolKeys(toolKeys: readonly string[] | null | undefined, acp: boolean): readonly string[] | null {
-    return toolsChosen(toolKeys) && !acp ? toolKeys : null;
+    return toolsChosen(toolKeys) && !acp ? toolKeys.filter(name => name !== '__auto__') : null;
 }
 
 /** A resolved catalog for the turn: tools picked by hand have no ToolSearch (turn-tool-gate.ts). */
@@ -64,14 +64,14 @@ export async function gateTurnToolSet<T>(
     let { effectiveToolKeys, initialActiveTools } = keys;
     // ...and nothing but them: not the tools an earlier ToolSearch found, nor any
     // other the model names (deferredToolsCalled loads from this catalog).
-    if (req.chosenToolKeys && selectedTools && initialActiveTools) {
-        ({ catalog: selectedTools, activeTools: initialActiveTools } = gateChosenTools(selectedTools, initialActiveTools, {
+    if (req.chosenToolKeys && selectedTools) {
+        ({ catalog: selectedTools, activeTools: initialActiveTools } = gateChosenTools(selectedTools, initialActiveTools ?? [], {
             toolKeys: req.chosenToolKeys,
             skillRequiredTools: req.skillRequiredTools,
             artifacts: req.artifacts,
         }));
         const gated = selectedTools;
-        effectiveToolKeys = effectiveToolKeys.filter(name => name in gated);
+        effectiveToolKeys = effectiveToolKeys.filter(name => Object.hasOwn(gated, name));
     }
     const laterTools = req.chosenToolKeys ? undefined : keys.laterTools;
     return { selectedTools, skillAllow, keys: { effectiveToolKeys, initialActiveTools, ...(laterTools ? { laterTools } : {}) } };

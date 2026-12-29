@@ -8,7 +8,8 @@ describe('turn-tool-set (G7 step 4)', () => {
     it('picks tools by hand only outside ACP and without Auto', () => {
         expect(turnChosenToolKeys(['Bash'], false)).toEqual(['Bash']);
         expect(turnChosenToolKeys(['Bash'], true)).toBeNull();
-        expect(turnChosenToolKeys(['__auto__', 'Bash'], false)).toBeNull();
+        expect(turnChosenToolKeys(['__auto__'], false)).toBeNull();
+        expect(turnChosenToolKeys(['__auto__', 'Bash'], false)).toEqual(['Bash']);
         expect(turnChosenToolKeys(undefined, false)).toBeNull();
         expect(Object.keys(turnCatalogForChosen(catalog, ['Bash'])!)).not.toContain('ToolSearch');
         expect(turnCatalogForChosen(catalog, null)).toBe(catalog);

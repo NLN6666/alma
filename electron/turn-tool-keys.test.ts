@@ -8,7 +8,23 @@ vi.mock('./tools/chromeRelayManager', () => ({ chromeRelayManager: { isConnected
 import { laterToolsBlock, turnToolKeys, type TurnToolKeysRequest } from './turn-tool-keys';
 
 // A catalog with a plugin tool and an MCP tool none of the analysis picks name.
-const CATALOG = ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'ToolSearch', 'WebFetch', 'AskUserQuestion', 'plugin_deploy', 'srv__echo', 'run_script'];
+const CATALOG = [
+    'Bash',
+    'BashOutput',
+    'KillShell',
+    'Read',
+    'Write',
+    'Edit',
+    'Glob',
+    'Grep',
+    'Skill',
+    'ToolSearch',
+    'WebFetch',
+    'AskUserQuestion',
+    'plugin_deploy',
+    'srv__echo',
+    'run_script',
+];
 
 function req(over: Partial<TurnToolKeysRequest> & { metadata?: unknown[] } = {}): TurnToolKeysRequest {
     const { metadata = [], ...rest } = over;
@@ -39,7 +55,7 @@ describe('turnToolKeys: tools loaded on earlier turns stay active (prompt cache)
     it('keeps what turn 1 loaded (a direct call, ToolSearch, the overflow Read) on turn 2', () => {
         const turn1 = turnToolKeys(req());
         expect(turn1.initialActiveTools).not.toContain('WebFetch');
-        expect(turn1.initialActiveTools).not.toContain('Read');
+        expect(turn1.initialActiveTools).toEqual(expect.arrayContaining(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'ToolSearch']));
         // Turn 1 ended with WebFetch (direct call), plugin_deploy (ToolSearch)
         // and Read (overflow archive) active: finalize stored loadedTools.
         const loadedTools = [...turn1.initialActiveTools!, 'WebFetch', 'plugin_deploy', 'Read'];
@@ -52,14 +68,15 @@ describe('turnToolKeys: tools loaded on earlier turns stay active (prompt cache)
 
     it('reads the rows, not turn.messages: a compacted history (no ToolSearch parts) keeps them', () => {
         const res = turnToolKeys(req({ messages: [{ parts: [{ type: 'text' }] }], metadata: [{ loadedTools: ['plugin_deploy', 'srv__echo', 'Bash'] }] }));
-        expect(res.initialActiveTools).toEqual(expect.arrayContaining(['plugin_deploy', 'srv__echo', 'Bash', 'BashOutput', 'KillShell']));
+        expect(res.initialActiveTools).toEqual(expect.arrayContaining(['plugin_deploy', 'Bash', 'BashOutput', 'KillShell']));
+        expect(res.initialActiveTools).not.toContain('srv__echo');
     });
 
     it('drops what left the catalog and ignores malformed metadata', () => {
         const res = turnToolKeys(req({ metadata: [{ loadedTools: ['gone__tool', 7, 'Grep'] }, { loadedTools: 'Read' }, null, 'x'] }));
         expect(res.initialActiveTools).toContain('Grep');
         expect(res.initialActiveTools).not.toContain('gone__tool');
-        expect(res.initialActiveTools).not.toContain('Read');
+        expect(res.initialActiveTools).toContain('Read');
     });
 
     it('leaves hand-picked (non-auto) turns alone', () => {
@@ -77,17 +94,18 @@ describe('turnToolKeys: a large MCP server sends only its picked tools (Discord:
     const catalog = [...CATALOG, ...big.map(t => t.id), ...small.map(t => t.id)];
     const base = { enabledMCPServerIds: ['big', 'small'], mcpToolsForAnalysis: [...big, ...small], catalog };
 
-    it('brings the picked tool of a large server and the whole of a small one', () => {
+    it('defers both small and large servers despite analysis', () => {
         const res = turnToolKeys(req({ ...base, analysisMcpTools: ['big__t7', 'small__s1'] }));
-        expect(res.effectiveToolKeys.filter(t => t.startsWith('big__'))).toEqual(['big__t7']);
-        expect(res.effectiveToolKeys.filter(t => t.startsWith('small__'))).toHaveLength(5);
-        expect(res.initialActiveTools!.filter(t => t.startsWith('big__'))).toEqual(['big__t7']);
+        expect(res.effectiveToolKeys.filter(t => t.includes('__'))).toEqual([]);
+        expect(res.initialActiveTools!.filter(t => t.includes('__'))).toEqual([]);
     });
 
-    it('keeps earlier picks of a large server on later turns', () => {
-        const res = turnToolKeys(req({ ...base, analysisMcpTools: ['big__t2'], metadata: [{ autoSelectedTools: ['Bash', 'big__t7'], loadedTools: ['Bash', 'big__t7'] }] }));
-        expect(res.effectiveToolKeys.filter(t => t.startsWith('big__'))).toEqual(['big__t2', 'big__t7']);
-        expect(res.initialActiveTools!.filter(t => t.startsWith('big__')).sort()).toEqual(['big__t2', 'big__t7']);
+    it('does not trust earlier picks on later turns', () => {
+        const res = turnToolKeys(
+            req({ ...base, analysisMcpTools: ['big__t2'], metadata: [{ autoSelectedTools: ['Bash', 'big__t7'], loadedTools: ['Bash', 'big__t7'] }] })
+        );
+        expect(res.effectiveToolKeys.filter(t => t.includes('__'))).toEqual([]);
+        expect(res.initialActiveTools!.filter(t => t.includes('__'))).toEqual([]);
     });
 
     it('drops a large server a row named whole under the old rule', () => {
@@ -115,7 +133,8 @@ describe('turnToolKeys: a long thread names new picks instead of loading them (G
 
     it('keeps the tool list as it was and hands the new picks over', () => {
         const res = turnToolKeys(req({ ...base, metadata: [long, {}] }));
-        expect(res.laterTools).toEqual(['BrowserOpen', 'big__t5', 'small__a']);
+        expect(res.laterTools).toEqual(['BrowserOpen']);
+        expect(res.initialActiveTools?.some(name => name.includes('__'))).toBe(false);
         const quiet = turnToolKeys(req({ ...base, analysisTools: [], analysisMcpTools: [], metadata: [long, {}] }));
         expect([...res.initialActiveTools!].sort()).toEqual([...quiet.initialActiveTools!].sort());
         expect(quiet.laterTools).toBeUndefined();
@@ -158,12 +177,11 @@ describe('turnToolKeys: a long thread names new picks instead of loading them (G
                 metadata: [longRow],
             })
         );
-        for (const held of ['Read', 'Write', 'WebFetch']) {
-            expect(res.initialActiveTools).not.toContain(held);
-            expect(res.effectiveToolKeys).not.toContain(held);
-        }
+        expect(res.initialActiveTools).toEqual(expect.arrayContaining(['Read', 'Write']));
+        expect(res.initialActiveTools).not.toContain('WebFetch');
+        expect(res.effectiveToolKeys).not.toContain('WebFetch');
         expect(res.initialActiveTools).toContain('PresentationCreate');
-        expect(res.laterTools).toEqual(['Read', 'WebFetch']);
+        expect(res.laterTools).toEqual(['WebFetch']);
 
         // Once WebFetch was loaded mid-turn, it stays active and out of laterTools.
         const afterLoad = turnToolKeys(
@@ -177,7 +195,7 @@ describe('turnToolKeys: a long thread names new picks instead of loading them (G
             })
         );
         expect(afterLoad.initialActiveTools).toContain('WebFetch');
-        expect(afterLoad.initialActiveTools).not.toContain('Write');
+        expect(afterLoad.initialActiveTools).toContain('Write');
         expect(afterLoad.laterTools).toBeUndefined();
 
         // Short thread (< 32k) still loads auto skill tools eagerly.

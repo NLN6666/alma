@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yetone/alma/server-go/internal/paneltools"
 	"io"
 	"net/http"
 	"os"
@@ -74,14 +75,17 @@ type TurnProvider struct {
 
 // TurnTool is one tool as the model sees it; Go runs it through Tool.
 type TurnTool struct {
-	Name            string          `json:"name"`
-	Type            string          `json:"type"` // function | provider | dynamic
-	Description     string          `json:"description,omitempty"`
-	InputSchema     json.RawMessage `json:"inputSchema"`
-	ID              string          `json:"id,omitempty"`   // provider tools
-	Args            json.RawMessage `json:"args,omitempty"` // provider tools
-	Strict          *bool           `json:"strict,omitempty"`
-	ProviderOptions json.RawMessage `json:"providerOptions,omitempty"`
+	PanelAlternative *paneltools.Binding `json:"-"`
+	PanelPreferred   bool                `json:"-"`
+	Panel            *paneltools.Binding `json:"-"`
+	Name             string              `json:"name"`
+	Type             string              `json:"type"` // function | provider | dynamic
+	Description      string              `json:"description,omitempty"`
+	InputSchema      json.RawMessage     `json:"inputSchema"`
+	ID               string              `json:"id,omitempty"`   // provider tools
+	Args             json.RawMessage     `json:"args,omitempty"` // provider tools
+	Strict           *bool               `json:"strict,omitempty"`
+	ProviderOptions  json.RawMessage     `json:"providerOptions,omitempty"`
 	// MCP (B7) is set on an MCP tool when the turn has MCPDirect: Go calls
 	// the server itself instead of going through /turn/tool.
 	MCP *TurnMCPTool `json:"mcp,omitempty"`
@@ -249,8 +253,11 @@ type TurnNativeSlash struct {
 // Object.keys(builtInTools) without ToolSearch, and getPluginToolsInfo()
 // with each tool's callable name (pluginToolIdToApiName).
 type TurnNativeToolSearch struct {
-	Builtin []string                   `json:"builtin"`
-	Plugin  []TurnNativePluginToolInfo `json:"plugin"`
+	// Host limits only. Model arguments cannot increase these budgets.
+	MaxLoad      int                        `json:"maxLoad,omitempty"`
+	SchemaBudget int                        `json:"schemaBudget,omitempty"`
+	Builtin      []string                   `json:"builtin"`
+	Plugin       []TurnNativePluginToolInfo `json:"plugin"`
 }
 
 // TurnNativePluginToolInfo is one plugin tool.
@@ -783,9 +790,9 @@ type TurnOutcome struct {
 	TotalUsage               json.RawMessage `json:"totalUsage,omitempty"`
 	// ACPContextTokens is the agent's latest usage_update.used for this turn
 	// (avoids double-counting cumulative outputTokens in context size checks).
-	ACPContextTokens         int             `json:"acpContextTokens,omitempty"`
-	AllSteps                 json.RawMessage `json:"allSteps,omitempty"`
-	CacheWriteInputTokens    *float64        `json:"cacheWriteInputTokens,omitempty"`
+	ACPContextTokens      int             `json:"acpContextTokens,omitempty"`
+	AllSteps              json.RawMessage `json:"allSteps,omitempty"`
+	CacheWriteInputTokens *float64        `json:"cacheWriteInputTokens,omitempty"`
 	// LoadedTools (StickyTools): the tools the turn ended with active, its
 	// row's metadata.loadedTools.
 	LoadedTools []string `json:"loadedTools,omitempty"`

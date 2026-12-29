@@ -1,0 +1,728 @@
+{
+  "stage": "G2",
+  "version": "TASKS-v2-R8",
+  "base": "3809929daae74fcc3c11605734c3bca5cabc4f26",
+  "commitLookup": "git log -1 --format=%H -- shared/mcp-g2/r8/g2-record.json",
+  "source": "88d35d76c2b3a8156e8c88a13cd1db5c3df3d994d1c2039ff0b2d4c5483ac5f6",
+  "runtime": {
+    "node": "v24.22.2",
+    "go": "go version go1.27.3 windows/amd64",
+    "platform": "win32",
+    "arch": "x64",
+    "mode": "offline loopback, main and simulated principals"
+  },
+  "policy": "synthetic-u1-v1",
+  "catalogSha256": "b5f4e26bfed4d2a3a8486248a41770a3c4feb12bd3f815bc53221e6b35af9a66",
+  "probe": {
+    "engine": "llama.cpp",
+    "format": "gguf",
+    "quantization": {
+      "name": "Q4_K_M",
+      "bits": 4
+    },
+    "model": "alma-t29-3809929da",
+    "contextLength": 8192,
+    "parallel": 1,
+    "trainedForToolUse": true,
+    "status": 200,
+    "tool": "CollabRead",
+    "prompt": 293,
+    "completion": 28
+  },
+  "modes": {
+    "B0": "3485736e04722b65e92ecc422ef56f4918fc6a9a",
+    "B1": "13982d97abce6f09b6fc372cec8ba8a614cb2f07",
+    "B2": "native reuse=0 parallel=0",
+    "B3": "native reuse=1 parallel=1",
+    "B4": "closed"
+  },
+  "rolledBack": false,
+  "rollback": "C38/C39 simulated mismatch closes native. Eligible CLI restored, explicit disable retained.",
+  "g1": {
+    "status": "candidate",
+    "rolledBack": false,
+    "count": 19,
+    "metrics": {
+      "recall": 1,
+      "positiveN": 50,
+      "first": 36,
+      "singleN": 40,
+      "negative": [],
+      "negativeN": 10,
+      "misses": [
+        "f27",
+        "f29",
+        "f30",
+        "f40"
+      ],
+      "auxModelCalls": 0,
+      "forbiddenDispatches": 0
+    },
+    "reuse": {
+      "serialSuccesses": 100,
+      "newTcpConns": 1,
+      "reused": 99
+    },
+    "failures": [
+      "TestBashAnalysisPromptMatchesNode",
+      "TestBashGateCases",
+      "TestG136HerdrGoNodeSource",
+      "TestG140HerdrToolModel",
+      "TestG140HerdrToolModelNodeSource",
+      "TestG141HerdrFollowNodeSource",
+      "TestG143HerdrReadsNodeSource",
+      "TestG145HerdrBoardNodeSource",
+      "TestG146TurnAttachmentsNodeSource",
+      "TestG147HerdrHooksNodeSource",
+      "TestG148HerdrAgentSetup",
+      "TestG148HerdrAgentSetupNodeSource",
+      "TestG149HerdrSkillsNodeSource",
+      "TestG151BoardsIdleNodeSource",
+      "TestG152ChatPollsNodeSource",
+      "TestG153BoardByPaneNodeSource",
+      "TestG154SwarmSnapshotNodeSource",
+      "TestG155LeadAllNodeSource",
+      "TestG156LeadLinksNodeSource",
+      "TestG160LegionNodeSource",
+      "TestG28EnhancedEnv",
+      "TestG29SettleTaskZombies",
+      "TestG342RouteWords",
+      "TestHealthAndSettingsDuringStartupSteps",
+      "TestHeldRunScriptStaysInGo",
+      "TestLiveVoiceAndDocumentSurviveNodeLessGoTurn",
+      "TestMainRunScriptStillAsks",
+      "TestNativeBashWindowsFixture",
+      "TestNativeWindowsFixture",
+      "TestNodeLessRunScript",
+      "TestNodeLessTaskRunScript",
+      "TestNodePreparedTurnBashCarriesTheBot",
+      "TestSubagentNativeBash",
+      "TestSubagentRunScriptSkipsApproval"
+    ],
+    "retries": {},
+    "ts": [
+      "Tests  510 passed | 1 skipped (511)",
+      "Tests  1 passed | 5 skipped (6)"
+    ]
+  },
+  "cases": {
+    "C21": {
+      "probes": [
+        "C21/C22 real native host",
+        "TestG2DirectRead",
+        "native/MCP/denied children=0 HTTP=0"
+      ],
+      "passed": true
+    },
+    "C22": {
+      "probes": [
+        "TestCollabHostBindsCaller",
+        "TestG2Desktop",
+        "reads the linked task through the local thread-bound bridge"
+      ],
+      "passed": true
+    },
+    "C23": {
+      "probes": [
+        "C23/C39 a linked node",
+        "TestG2PanelScope",
+        "TestG2DirectRead",
+        "TestCollabSavedEdgeTurn"
+      ],
+      "passed": true
+    },
+    "C24": {
+      "probes": [
+        "TestG2PublicProjects",
+        "TestPanelWorkspaceProjection",
+        "tool=CollabSearch status=200"
+      ],
+      "passed": true
+    },
+    "C25": {
+      "probes": [
+        "TestG2PanelTurn",
+        "TestCollabPanelWriteScope",
+        "TestCollabSavedEdgeTurn"
+      ],
+      "passed": true
+    },
+    "C26": {
+      "probes": [
+        "C26 draft escalation, self approval, unregistered command and policy injection dispatched=0",
+        "C26 policy=1",
+        "TestCollabSavedEdgeTurn"
+      ],
+      "passed": true
+    },
+    "C27": {
+      "probes": [
+        "C27 unauthorized file submissions=0 upload=1 submit=1",
+        "C27 uploads=1",
+        "TestG2CommentIntent",
+        "TestG2PanelTurn",
+        "TestPanelMCPHostGrant"
+      ],
+      "passed": true
+    },
+    "C30": {
+      "probes": [
+        "C30 covered=0",
+        "TestG2DirectRead"
+      ],
+      "passed": true
+    },
+    "C31": {
+      "probes": [
+        "C31 8 reads=1 cursor=1 refresh=1",
+        "TestPanelFlight"
+      ],
+      "passed": true
+    },
+    "C32": {
+      "probes": [
+        "C32 grant=4 instance=8 deadlines enforced",
+        "C32 canceled one waiter and last waiter"
+      ],
+      "passed": true
+    },
+    "C33": {
+      "probes": [
+        "C33 shared project serialized independent projects overlapped",
+        "TestPanelSchedule"
+      ],
+      "passed": true
+    },
+    "C34": {
+      "probes": [
+        "C34 unchanged task version, changed attachments reloaded once",
+        "C34/35 gap forced refresh"
+      ],
+      "passed": true
+    },
+    "C35": {
+      "probes": [
+        "explicit unsupported=1 compatibility load; denial/timeout/mixed revisions=0 fallback"
+      ],
+      "passed": true
+    },
+    "C36": {
+      "probes": [
+        "C36/C37 commands=2 proofs=2",
+        "TestCollabSavedEdgeTurn"
+      ],
+      "passed": true
+    },
+    "C37": {
+      "probes": [
+        "TestG2C37Recovery",
+        "C37 confirmed command",
+        "C37 turn 3 matched=SCOPE_DENIED cards=0",
+        "C37 turn 5 matched=reconciled cards=0",
+        "C37 MCP attempt=1 OUTCOME_UNKNOWN cards=0"
+      ],
+      "passed": true
+    },
+    "C38": {
+      "probes": [
+        "C38 accepts only the approved local bundle",
+        "TestG1ApprovedBundle"
+      ],
+      "passed": true
+    },
+    "C39": {
+      "probes": [
+        "TestG2ThreeRoutes",
+        "C39 live TS routes node",
+        "C39 live TS routes workspace",
+        "C39 rollback restores eligible CLI"
+      ],
+      "passed": true
+    }
+  },
+  "model": {
+    "B0": {
+      "n": 29,
+      "success": 24,
+      "normal": 20,
+      "p95": 845.74010000001,
+      "rounds": 55,
+      "prompt": 40025,
+      "completion": 1220,
+      "shell": 36,
+      "cli": 36,
+      "http": 36,
+      "toolCalls": 36,
+      "conflicts": 4,
+      "outcomes": {
+        "context": true,
+        "dependencies": true,
+        "projects": true,
+        "comments": false,
+        "same": false,
+        "independent": false,
+        "submit": false,
+        "lost": false,
+        "revoked": true
+      },
+      "failures": [
+        [
+          "comments",
+          3,
+          "dispatch_mismatch",
+          [
+            "Bash"
+          ],
+          [
+            200
+          ]
+        ],
+        [
+          "same",
+          4,
+          "CONFLICT",
+          [
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash"
+          ],
+          [
+            200,
+            200,
+            200,
+            409,
+            200,
+            409,
+            200,
+            200
+          ]
+        ],
+        [
+          "independent",
+          5,
+          "CONFLICT",
+          [
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash"
+          ],
+          [
+            409,
+            409,
+            200,
+            200
+          ]
+        ],
+        [
+          "submit",
+          6,
+          "dispatch_mismatch",
+          [],
+          []
+        ],
+        [
+          "lost",
+          7,
+          "dispatch_mismatch",
+          [],
+          []
+        ]
+      ],
+      "lostWrites": 0,
+      "projectCalls": [
+        "Bash"
+      ]
+    },
+    "B1": {
+      "n": 29,
+      "success": 24,
+      "normal": 20,
+      "p95": 792.1929999999993,
+      "rounds": 55,
+      "prompt": 40025,
+      "completion": 1220,
+      "shell": 36,
+      "cli": 36,
+      "http": 36,
+      "toolCalls": 36,
+      "conflicts": 4,
+      "outcomes": {
+        "context": true,
+        "dependencies": true,
+        "projects": true,
+        "comments": false,
+        "same": false,
+        "independent": false,
+        "submit": false,
+        "lost": false,
+        "revoked": true
+      },
+      "failures": [
+        [
+          "comments",
+          3,
+          "dispatch_mismatch",
+          [
+            "Bash"
+          ],
+          [
+            200
+          ]
+        ],
+        [
+          "same",
+          4,
+          "CONFLICT",
+          [
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash"
+          ],
+          [
+            200,
+            200,
+            409,
+            200,
+            200,
+            409,
+            200,
+            200
+          ]
+        ],
+        [
+          "independent",
+          5,
+          "CONFLICT",
+          [
+            "Bash",
+            "Bash",
+            "Bash",
+            "Bash"
+          ],
+          [
+            409,
+            200,
+            409,
+            200
+          ]
+        ],
+        [
+          "submit",
+          6,
+          "dispatch_mismatch",
+          [],
+          []
+        ],
+        [
+          "lost",
+          7,
+          "dispatch_mismatch",
+          [],
+          []
+        ]
+      ],
+      "lostWrites": 0,
+      "projectCalls": [
+        "Bash"
+      ]
+    },
+    "B2": {
+      "n": 29,
+      "success": 26,
+      "normal": 20,
+      "p95": 639.9204000000027,
+      "rounds": 56,
+      "prompt": 67886,
+      "completion": 1256,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "toolCalls": 37,
+      "conflicts": 0,
+      "outcomes": {
+        "context": true,
+        "dependencies": true,
+        "projects": false,
+        "comments": true,
+        "same": true,
+        "independent": true,
+        "submit": true,
+        "lost": false,
+        "revoked": false
+      },
+      "failures": [
+        [
+          "projects",
+          2,
+          "dispatch_mismatch",
+          [],
+          [
+            200
+          ]
+        ],
+        [
+          "lost",
+          7,
+          "dispatch_mismatch",
+          [],
+          [
+            200
+          ]
+        ],
+        [
+          "revoked",
+          8,
+          "dispatch_mismatch",
+          [],
+          [
+            403
+          ]
+        ]
+      ],
+      "lostWrites": 0,
+      "projectCalls": []
+    },
+    "B3": {
+      "n": 29,
+      "success": 26,
+      "normal": 20,
+      "p95": 654.2242000000006,
+      "rounds": 56,
+      "prompt": 67841,
+      "completion": 1256,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "toolCalls": 37,
+      "conflicts": 0,
+      "outcomes": {
+        "context": true,
+        "dependencies": true,
+        "projects": false,
+        "comments": true,
+        "same": true,
+        "independent": true,
+        "submit": true,
+        "lost": false,
+        "revoked": false
+      },
+      "failures": [
+        [
+          "projects",
+          2,
+          "dispatch_mismatch",
+          [],
+          [
+            200
+          ]
+        ],
+        [
+          "lost",
+          7,
+          "dispatch_mismatch",
+          [],
+          [
+            200
+          ]
+        ],
+        [
+          "revoked",
+          8,
+          "dispatch_mismatch",
+          [],
+          [
+            403
+          ]
+        ]
+      ],
+      "lostWrites": 0,
+      "projectCalls": []
+    }
+  },
+  "fixed": {
+    "B0": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 144.78340000000026
+    },
+    "B1": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 137.53540000000066
+    },
+    "B2": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 22.313100000000077
+    },
+    "B3": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 16.920700000000124
+    }
+  },
+  "projects": {
+    "B0": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 142.91679999999906
+    },
+    "B1": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 138.18089999999984
+    },
+    "B2": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 14.616300000000138
+    },
+    "B3": {
+      "cold": 30,
+      "warm": 200,
+      "success": 230,
+      "p95": 14.520199999999932
+    }
+  },
+  "historyPer230": {
+    "context": [
+      230,
+      230,
+      230,
+      230
+    ],
+    "dependencies": [
+      230,
+      230,
+      230,
+      230
+    ],
+    "comments": [
+      230,
+      230,
+      230,
+      230
+    ],
+    "same": [
+      0,
+      0,
+      230,
+      230
+    ],
+    "independent": [
+      22,
+      21,
+      230,
+      230
+    ]
+  },
+  "wrong": 0,
+  "nativeFallback": 0,
+  "unauthorized": 0,
+  "risks": [
+    "See model failures and control.jsonl separately. A missing call is a failed session, even for a correct answer.",
+    "Loopback TLS fixture and simulated principals only. No deployed panel or B4.",
+    "TS model sessions, Go scripted runner. One session per supplemental scenario per group.",
+    "No cross-process write deduplication guarantee.",
+    "Historical CLI 409 retained. No pooling across protocols or timing faults."
+  ],
+  "artifacts": {
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/g1-record.json": "ed003d5dae2a5946519a2774d852bcb977e46118453cefc0498c8548a09a9dc1",
+    "shared/mcp-p0/g1-record.json": "13e4db31bb934a26cdcbbf94c2d826e61748b856aa9f8808b89b534e68c0fd16",
+    "shared/mcp-p0/g1-pass.json": "998d6ed8fe9e799ba2c226167807e8281a778cb818260a77700f79e49f0e8679",
+    "shared/mcp-g2/r8/g1-verify.txt": "a92c2e54f73fbdf996a55628730370e59f57b1e835a19c66203087c4e9bbbfa5",
+    "electron/mcp-g1-replay.sh": "3bced2892c7cdf80a251fafaab5b8216b1b5cab1dbffb951e95ca1db4c0c61d1",
+    "server-go/docs/go-discovery.json": "9b4d25122f84688b9899448d4742f0ebbfa0be8fe354a63d7699e03d0bdfb07e",
+    "shared/mcp-g2/r8-g1/server-go/docs/go-g1.json": "b65a061bcd73c74a3cb88ad8fe2c0582a999782fe4d851d1a5de57b9f952207f",
+    "server-go/docs/go-normalization.json": "a191efeefd0a66669d6f43eb1225b88699e469e7a6f6ac58b1731820c1a109bc",
+    "shared/mcp-p0/G1-host-evidence.json": "821b63274b40b26952542ba912c0d6fe6188f3a9782836c3dcff3c6d0b1c4c79",
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/g1-host.json": "cde387796def8443aa4863ea53250cf1b44f611f3c75bd836cd8d86c4e6ed7d1",
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/g1-runs.json": "d6b646f352831448818e1a73a796d1765ec6cd610822f827232462d29c1668fa",
+    "shared/mcp-p0/protocol.json": "23485e010923896ea3cb16da9b0afb42456fb37e1295cfee8f2386231e3d05ea",
+    "shared/mcp-p0/ts-boundary.json": "6c74b5e3ff97d8f626fe0de2ec14895bdcb27d812329d3d0f0694281faa4068c",
+    "shared/mcp-p0/ts-final-requests.json": "7bb6d2c521bc210ba7970f868b5c6e5b21d13ec7c6c9e12b5fb38923d7f68305",
+    "shared/mcp-p0/ts-g1.json": "e6e4926faebdcaa61ec58c8040ac82293ccbb2d06873613a7d8173bdb016db6f",
+    "shared/mcp-p0/ts-gates.json": "1981e5b4173411e421859d4300cfe9a234c842cf880cdfe32b345a0ad398521e",
+    "shared/mcp-p0/ts-go-bridge.json": "7b28e015708a038ef4b40dc7c542c758e59e936914fa5d9306a631c58003db64",
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/ts-go-diff.json": "cd168841e5ae337f0915b358dee0a73c1fe0f3cd46032a8f888ce0e3fe6f0fb6",
+    "shared/mcp-p0/ts-host-authority.json": "414567bdf6d200477d51a7f9c62c86285fadfbdea4674143fada3b2bec99da57",
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/ts-host-build.json": "97d76a4419c5fb85f233e299e1637faf40c3cd605f46a473107d472e3ddbd289",
+    "shared/mcp-p0/ts-host-stage.json": "c5a445ea8d53577695e528c70eb8c0497c8eebd365d71a69a1ddd751c8eab4a2",
+    "shared/mcp-p0/ts-host-wire.json": "30f7caed97f9a0bcf7f1cea6eec457b03e065269564107ab15fe87f9215740a5",
+    "shared/mcp-p0/ts-normalization.json": "564e25525364ed3e2a5f34fb5b314ddaa9ada83f6b47879e93c8d2866b9fa71e",
+    "shared/mcp-p0/ts-projection.json": "d52829a7130fa221e89599863f7ec5590ef70f703d5f4ffaabb275743d11c395",
+    "shared/mcp-p0/ts-rollback.json": "a766b27f562374bb2778bbdbe537500c88ed7ad52ea0542758b365564b1d21e0",
+    "shared/mcp-p0/ts-rotation.json": "97852d6cd1c8a1a00eaa98d859fddd8a41dc352ab57822e91a56009bdd16981f",
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/ts-timing.json": "e19cb8608d4d0f90641c229997f2b8204624ca712785fe4c852b91fd7cff22be",
+    "shared/mcp-g2/r8-g1/shared/mcp-p0/ts-transport.json": "7c0ea6a806a084b5e0b7de510048c48fbc931005e1130e1346a87107569386db",
+    "shared/mcp-p0/v1.json": "11ec5f7258579519db5347d80248640e61e964469bbcf9da9a04daa3e7ab7e1c",
+    "shared/mcp-p0/g1-runs.json": "a784c4bafc5074f6c5541c9f465451b8f1cd2aaa4397db22101f9c0974fa06e0",
+    "shared/mcp-g2/r8/regression.txt": "9b92874364f63cb9254bdd209a4a858cc5b01cf17402f3c7997de1df63d14eb1",
+    "shared/mcp-g2/r8/control.jsonl": "ec0e3f2a6741c479d6411cde31e949df3614a70f0b20b9b22f971e3e08f57b74",
+    "shared/mcp-g2/r8/normal.jsonl": "989fd6cf974635faac8ef93f3644a73d17d4e9e2f89ca88cabed2b34cea5089d",
+    "shared/mcp-g2/r8/coverage.jsonl": "abdd6395c51f6549f1d09993c1b52eed6507aa75d28b3025fbf497a533f50786",
+    "shared/mcp-g2/r8/coverage-B0.jsonl": "663acb34998db2d1e68e929e611bf2e56ee5fbbaa44abe6e1d1650c0ea2a42c9",
+    "shared/mcp-g2/r8/coverage-B1.jsonl": "847d36a0fd5b90a46d38a02107463e2c0ac1d1c2f6ea9141a95fa5e829669ffa",
+    "shared/mcp-g2/r8/coverage-B2.jsonl": "14249b7bf31f040c5659c62f1ce6e23b6b7fdc8d874587901f03a86e86a1b0d5",
+    "shared/mcp-g2/r8/coverage-B3.jsonl": "2b27f57a09c279e3228e0f194e566127b49f69a518e79a9d23c389cb195872f2",
+    "shared/mcp-g2/r8/summary.json": "763368b33f90ebb56674993a01901a9eec814d5f4e6795384aa1ab11b1eed27c",
+    "shared/mcp-g2/r8/warm.jsonl": "1885b9268240b9e2a261eeb151a15c1cd172e212a16b20a928bc2f43dfe83160",
+    "shared/mcp-g2/r8-fixed/attachments.jsonl": "091c839145a6a95ca9996831b10d3065cacc208fa7013f7030d2717fece07023",
+    "shared/mcp-g2/r8-fixed/host.jsonl": "88d918e059a0ec71f740d2806c710dd331bab28bfdec24c753e272a42ba080b3",
+    "shared/mcp-g2/r8-fixed/summary.json": "80c8638e25cc6124bee27b78365c730b826748cdc7ad71b1c77b026dba5e467d",
+    "shared/mcp-g2/r8-projects/projects.jsonl": "ac28f3fc0a142eec2ee714c04b7c6defed8e0ecbde1b837f4af800747bd5ef88",
+    "shared/mcp-g2/r8-projects/host.jsonl": "32d50b9d48d5fe257b4fc10ba70374ce0a4f2ad9505f583b0d234668eb06b7ab",
+    "shared/mcp-g2/r8-projects/summary.json": "aa52efffb6ef7c0f3027ce99efcb3aa0af3f63c317295d6229877257cc289162",
+    "shared/mcp-g2/r8/initial.json": "1309bd9ccb69bf5ff08034eb1f5a2460c51fc0ab8e33242256e18791d3fabe12",
+    "shared/mcp-g2/r8/probe.json": "72297afc55411654189d1337e449e3b408c03c386759aacece9e2ac3ab13e2c7",
+    "shared/mcp-g2/r8/restored.json": "63558713e0ae91811ddf88d6b4cee4256d58a792c9a42cb3ffdcf84826f4c851",
+    "shared/mcp-g2/R8-protocol.md": "580af48e199b79e14d3a828c064b6baa641d5d56df8fab464b4ab5902a692450",
+    "shared/mcp-g2/R7-protocol.md": "1403f85dfab401d933a3b273037d2f6f98b53ac6ec8af459cb3e1e8e3d52338c",
+    "shared/mcp-g2/G2-R7.md": "7155aff157f75fb31c20b6d59ddf7269870ad4f3b5349c0a3d99122ceaf17c59",
+    "shared/mcp-g2/G2-R4.md": "978db26ef4c6374e6e25d5588adc7b227a847f616965a7b36fa19fd444a40daf",
+    "shared/mcp-g2/r4/record.json": "9cb65f3bda4931c47152d94de740dc9b748e5dc19fdeba19d01d7822695e3ff3",
+    "shared/mcp-g2/r7b/normal.jsonl": "ba6965fe0d34640e5c895e6269dfab05df47712d920f688bece0631c64a47f60",
+    "shared/mcp-g2/r7b/coverage.jsonl": "68eb927b0db7060a8de300cdf76e9e413c7fb8f335015775175f708950123ec6",
+    "shared/mcp-g2/r4/go-dispatch.jsonl": "59771fea333811750300c1a6a40ddb6728ffcc929d0d5c87137d0551c64b677d",
+    "shared/mcp-g2/r4/ts-dispatch.jsonl": "790548a4cb995183cb3b8e81a3c8be2f9121162647ced9f5bee8e76d17cc3f51",
+    "shared/mcp-g2/r4-final-context/context.jsonl": "35be35c028700ac742f41f152145a252e674c5a7cb05a167e14e967e5561fd03",
+    "shared/mcp-g2/r4-final-context/host.jsonl": "7815e7a9c4756d57b64014e5cf8db8d25f0ad23b12f010a711e0b07b1a704e6b",
+    "shared/mcp-g2/r4-final-context/summary.json": "558115412c90df471b50cf41993c49d2be95cadd7292352c084a22acd5550d44",
+    "shared/mcp-g2/r4-final-dependencies/dependencies.jsonl": "cf0bb427dcca18c7d61afa54bf50bb4abb887e27e192d8b634af848e9b52b1b3",
+    "shared/mcp-g2/r4-final-dependencies/host.jsonl": "8ea97275ea8dc543c802732f5067470e6c159fe322446ec129f655fd3c24d465",
+    "shared/mcp-g2/r4-final-dependencies/summary.json": "111341759320f877a1360b6d5aee20f59ccd69aa55380f814ae7ef904f798166",
+    "shared/mcp-g2/r4-final-comments/comments.jsonl": "7a013852dfdaecf054a319e39f57fffc91c64170afbd30cc1e6c4330b3061a92",
+    "shared/mcp-g2/r4-final-comments/host.jsonl": "cfcbf81c3435775f2c2033a34e82a5e47614c37e1321ad5ffbec1b786541f830",
+    "shared/mcp-g2/r4-final-comments/summary.json": "a456566bbe5f0a771f204a9b7e54c335c91935a4588b95d6ccac466cf46d8fa9",
+    "shared/mcp-g2/r4-final-same/same.jsonl": "5bbbcaa5954af127dfdd1363f5e4e32fe6d629c5c93e432f270fda476706f7bf",
+    "shared/mcp-g2/r4-final-same/host.jsonl": "2685658c83566978ad2b6e47f27b1da53210e97c3f845bc858a09437d693ed29",
+    "shared/mcp-g2/r4-final-same/summary.json": "c2641637f2d97bc3fb45e53956f438306c09b9904701f38ba6a2dedefdc1b55b",
+    "shared/mcp-g2/r4-final-independent/independent.jsonl": "bc63467dbb684a92138fdb67e8ad99cde1f32848626a582b5c7761c56734fd0c",
+    "shared/mcp-g2/r4-final-independent/host.jsonl": "101abe01427ef95687e71e750865d972ba2882826be4bd5855d07636d162dcd7",
+    "shared/mcp-g2/r4-final-independent/summary.json": "93cf05230ebb68c3d8c6adf339ca03ee8f29afe4f4110f9e1551a65cd2dda7b4",
+    "server-go/internal/paneltools/catalog.json": "b5f4e26bfed4d2a3a8486248a41770a3c4feb12bd3f815bc53221e6b35af9a66",
+    "electron/collab-t29-control.cjs": "e7a71ad1bbb13e2a85e63e5db9916a82ddfad71db1510b1fb28e3b249f2939e8",
+    "bin/alma": "e34c7c844148255009996d036e64fbe4a0ddd37b2c76c068ac36ad75ad0ae895",
+    "shared/mcp-g2/r8/build.json": "26d3b4a00d517ac71ac6d9be3bd4949534f18649093b37bd0a18002702a935ab"
+  },
+  "issues": [],
+  "status": "candidate"
+}

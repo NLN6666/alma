@@ -40,11 +40,19 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsurl"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/paneltools"
 )
 
 // BashBridge is the Node side of native Bash (*nodebridge.Client).
 type BashBridge interface {
 	TurnBash(ctx context.Context, req nodebridge.TurnBashRequest) (*nodebridge.TurnBashResponse, error)
+}
+
+func mainCollabProof(thread string) string {
+	if os.Getenv("ALMA_COLLAB_CLI") == "off" || paneltools.Enabled() {
+		return ""
+	}
+	return collabcaller.Proof(thread)
 }
 
 // nativeToolError is a native tool's own failure: the model reads Msg as the
@@ -1454,6 +1462,9 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	if err := t.bashGate(ctx, b, command, root, toolCallID); err != nil {
 		return nil, err
 	}
+	if t.staleAfterApproval() {
+		return nil, &nativeToolError{Msg: "STALE_CONTEXT"}
+	}
 	// threadID resumes the thread when a shell finishes (a subagent's shells
 	// do not: bash.ts resumeThreadId); envThread and envMessage are the tool
 	// context's thread and message (ALMA_THREAD_ID, ALMA_MESSAGE_ID, PRs).
@@ -1477,7 +1488,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	effective := command
 	if remote == nil && envThread != "" {
 		extra["ALMA_THREAD_ID"] = envThread
-		extra["ALMA_COLLAB_PROOF"] = collabcaller.Proof(envThread)
+		extra["ALMA_COLLAB_PROOF"] = mainCollabProof(envThread)
 		if envMessage != "" {
 			extra["ALMA_MESSAGE_ID"] = envMessage
 		}

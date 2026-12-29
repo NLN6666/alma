@@ -18,7 +18,7 @@
  */
 import { mergeAutoSelection } from './autoSelectionOrder';
 import { ALL_ANALYZABLE_TOOL_KEYS, type AnalyzableToolKey } from './tool-analysis';
-import { buildInitialActiveTools, earlierLoadedTools } from './tools/activeToolSet';
+import { buildInitialActiveTools, earlierLoadedTools, CODING_CORE } from './tools/activeToolSet';
 
 export type TurnToolKeysRequest = {
     threadId: string;
@@ -207,7 +207,9 @@ function keysBody(req: Omit<TurnToolKeysRequest, 'catalog'>): Record<string, unk
 
 /** Go's keys answer as Node applies it, or null when it is not one. */
 function goKeys(r: { effectiveToolKeys?: unknown; initialActiveTools?: unknown; laterTools?: unknown } | null | undefined): TurnToolKeys | null {
-    if (!r || !Array.isArray(r.effectiveToolKeys)) return null;
+    const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string');
+    if (!r || !strings(r.effectiveToolKeys) || (r.initialActiveTools != null && !strings(r.initialActiveTools)) ||
+        (r.laterTools != null && !strings(r.laterTools))) return null;
     console.log('[GoTurnTools] effectiveToolKeys:', r.effectiveToolKeys);
     return {
         effectiveToolKeys: r.effectiveToolKeys as string[],
@@ -272,7 +274,8 @@ export async function turnToolKeysFromFrame(
 
 /** This process's own reading (the fallback, and ACP turns). */
 export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
-    let effectiveToolKeys: string[] = req.toolKeys;
+    if (req.noTools) return { effectiveToolKeys: [], initialActiveTools: [] };
+    let effectiveToolKeys: string[] = [...req.toolKeys];
     // The metadata of the thread's rows (auto selection only), read once.
     const earlierMetadata = req.auto ? req.threadMessages().map(msg => msg.metadata) : [];
     // This turn's new picks, held back while the thread is long (LONG_THREAD_TOKENS).
@@ -385,7 +388,7 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
         console.log('[ToolSearch] Merged discovered tools into effectiveToolKeys:', Array.from(discoveredToolIds));
     }
 
-    if (req.acp || req.noTools) return { effectiveToolKeys, initialActiveTools: undefined };
+    if (req.acp) return { effectiveToolKeys, initialActiveTools: undefined };
 
     // Skills use CLI commands via Bash (skill-first architecture): Bash + Skill,
     // plus each skill's allowedTools. On a long thread (LONG_THREAD_TOKENS), tools
@@ -422,11 +425,17 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
     if (req.catalog) {
         const catalog = new Set(req.catalog);
         const servers = mcpServers(req.mcpToolsForAnalysis, req.toDnsFormat);
-        const loaded = earlierLoadedTools(earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)), catalog).filter(name => !effectiveToolKeys.includes(name));
+        const loaded = earlierLoadedTools(
+            earlierMetadata.map(m => withoutExpandedLoadedTools(m, servers)),
+            catalog
+        ).filter(name => !effectiveToolKeys.includes(name));
         if (loaded.length > 0) console.log('[AutoToolSelection] Tools loaded on earlier turns kept active:', loaded);
-        initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded], catalog, req.ptc(), { headless: req.headless });
+        const keep = (name: string) => !name.includes('__') || req.toolKeys.includes(name);
+        effectiveToolKeys = effectiveToolKeys.filter(keep);
+        if (req.auto && !req.headless) for (const name of CODING_CORE) if (catalog.has(name) && !effectiveToolKeys.includes(name)) effectiveToolKeys.push(name);
+        initialActiveTools = buildInitialActiveTools([...effectiveToolKeys, ...loaded.filter(keep)], catalog, req.ptc(), { headless: req.headless });
         const active = new Set(initialActiveTools);
-        later = later.filter(name => catalog.has(name) && !active.has(name));
+        later = later.filter(name => keep(name) && catalog.has(name) && !active.has(name));
         if (later.length > 0) {
             console.log('[AutoToolSelection] Long thread: new picks named, not loaded:', later);
             return { effectiveToolKeys, initialActiveTools, laterTools: later };
@@ -438,7 +447,11 @@ export function turnToolKeys(req: TurnToolKeysRequest): TurnToolKeys {
 export type TurnCatalogEntry = { name: string; from: 'builtin' | 'mcp' | 'plugin' | 'ptc'; builtin?: string };
 
 /** Go's catalog for the thread: the pre-filter map's order and the final names, or null to resolve here. */
-export async function goTurnCatalog(threadId: string | undefined, pluginTools: string[], mcpSeq: number): Promise<{ all: TurnCatalogEntry[]; tools: string[] } | null> {
+export async function goTurnCatalog(
+    threadId: string | undefined,
+    pluginTools: string[],
+    mcpSeq: number
+): Promise<{ all: TurnCatalogEntry[]; tools: string[] } | null> {
     if (!catalogURL) return null;
     const r = await post<{ all: TurnCatalogEntry[]; tools: string[] }>(catalogURL, { op: 'catalog', threadId: threadId ?? '', pluginTools, mcpSeq });
     return r && Array.isArray(r.all) && Array.isArray(r.tools) ? r : null;

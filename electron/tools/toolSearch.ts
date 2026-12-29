@@ -1,14 +1,13 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { generateText } from 'ai';
-import { mcpClientManager, buildMCPToolId } from '../mcp-client';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { builtInTools } from './builtInTools';
 import crypto from 'node:crypto';
 import { getPluginToolsInfo, pluginToolIdToApiName } from './pluginTools';
-import { tagNativeTool } from './nativeTool';
+import { invocation, operations } from '../mcp-policy';
 import { toolHooksContext } from './toolHooks';
 import { searchableBuiltins } from '../turn-skill-gate';
 
@@ -19,19 +18,19 @@ type CachedToolSearch = {
     value: z.infer<typeof toolSearchOutputSchema>;
 };
 
-const toolSearchCache = new Map<string, CachedToolSearch>();
+const caches = new WeakMap<object, Map<string, CachedToolSearch>>();
 
 function stableToolsSnapshotHash(mcpTools: MCPToolInfo[], pluginTools: PluginToolInfo[], builtinNames: string[]): string {
     const payload = {
-        mcp: mcpTools.map(t => ({ id: t.id, name: t.name, serverName: t.serverName })).sort((a, b) => a.id.localeCompare(b.id)),
-        plugin: pluginTools.map(t => ({ id: t.id, pluginId: t.pluginId })).sort((a, b) => a.id.localeCompare(b.id)),
+        mcp: mcpTools,
+        plugin: pluginTools,
         builtin: [...builtinNames].sort(),
     };
 
     return crypto.createHash('sha1').update(JSON.stringify(payload)).digest('hex');
 }
 
-function getCachedResult(cacheKey: string): z.infer<typeof toolSearchOutputSchema> | undefined {
+function getCachedResult(toolSearchCache: Map<string, CachedToolSearch>, cacheKey: string): z.infer<typeof toolSearchOutputSchema> | undefined {
     const cached = toolSearchCache.get(cacheKey);
     if (!cached) return undefined;
     if (Date.now() > cached.expiresAt) {
@@ -41,10 +40,11 @@ function getCachedResult(cacheKey: string): z.infer<typeof toolSearchOutputSchem
     return cached.value;
 }
 
-function setCachedResult(cacheKey: string, value: z.infer<typeof toolSearchOutputSchema>): void {
+function setCachedResult(toolSearchCache: Map<string, CachedToolSearch>, cacheKey: string, value: z.infer<typeof toolSearchOutputSchema>): void {
+    if (toolSearchCache.size >= 128) toolSearchCache.clear();
     toolSearchCache.set(cacheKey, {
         expiresAt: Date.now() + TOOLSEARCH_CACHE_TTL_MS,
-        value,
+        value: structuredClone(value),
     });
 }
 
@@ -53,11 +53,14 @@ const ToolType = z.enum(['builtin', 'mcp', 'plugin', 'all']);
 
 // Input schema for tool search
 const toolSearchInputSchema = z.object({
-    query: z.string().min(1).describe('Search query to find tools - describe what you want to do or the type of tool you need'),
+    query: z.string().trim().min(1).max(2048),
+    server: z.array(z.string().trim().min(1)).min(1).optional(),
+    resource: z.array(z.string().trim().min(1)).optional(),
+    operation: z.array(z.enum(operations)).optional(),
     type: ToolType.optional()
         .default('all')
         .describe('Filter by tool type: "builtin" for built-in tools, "mcp" for MCP server tools, "plugin" for plugin-registered tools, or "all" for all'),
-    limit: z.number().int().positive().max(50).optional().default(20).describe('Maximum number of tools to return'),
+    limit: z.number().int().positive().max(50).optional(),
 });
 
 // Tool result schema
@@ -76,6 +79,9 @@ const toolSearchOutputSchema = z.object({
     query: z.string(),
     found: z.number(),
     tools: z.array(toolResultSchema),
+    candidates: z.array(toolResultSchema).optional(),
+    status: z.string().optional(),
+    catalogRevision: z.string().optional(),
     reasoning: z.string().optional(),
     error: z.string().optional(),
 });
@@ -104,20 +110,6 @@ interface MCPToolInfo {
     inputSchema?: Record<string, unknown>;
 }
 
-/**
- * Get all available MCP tools
- */
-function getMCPTools(): MCPToolInfo[] {
-    const allMCPTools = mcpClientManager.getAllTools();
-    return allMCPTools.map(({ serverName, tool: mcpTool }) => ({
-        id: buildMCPToolId(serverName, mcpTool.name),
-        name: mcpTool.name,
-        description: mcpTool.description || `Tool from MCP server: ${serverName}`,
-        serverName,
-        inputSchema: mcpTool.inputSchema,
-    }));
-}
-
 interface PluginToolInfo {
     id: string;
     name: string;
@@ -138,9 +130,7 @@ function buildToolSearchPrompt(
 
     // Add built-in tools
     if (searchType === 'builtin' || searchType === 'all') {
-        const builtinDescriptions = builtinNames
-            .map(name => `- ${name}: [builtin] ${BUILTIN_TOOL_DESCRIPTIONS[name] || `Built-in tool: ${name}`}`)
-            .join('\n');
+        const builtinDescriptions = builtinNames.map(name => `- ${name}: [builtin] ${BUILTIN_TOOL_DESCRIPTIONS[name] || `Built-in tool: ${name}`}`).join('\n');
         toolDescriptions += `Built-in tools:\n${builtinDescriptions}`;
     }
 
@@ -190,32 +180,50 @@ Example responses:
 }
 
 export const toolSearchTool = tool({
-    description: `Search and discover available tools using semantic search.
-Use this tool to find relevant tools when you need to:
-- Discover what tools are available for a specific task
-- Find MCP server tools by describing what you want to do
-- Get tool definitions and input schemas before using them
-- Explore capabilities across built-in and MCP tools
-
-This tool uses AI to understand your query and find matching tools semantically.`,
+    description: 'Discover available tools by name or intent. Only tools (not candidates) load next step. Use an exact ID to disambiguate.',
     inputSchema: zodSchema(toolSearchInputSchema),
     outputSchema: zodSchema(toolSearchOutputSchema),
-    execute: async ({ query, type = 'all', limit = 20 }) => {
+    execute: async input => {
+        const parsedInput = toolSearchInputSchema.safeParse(input);
+        if (!parsedInput.success) return { query: '', found: 0, tools: [], error: 'INVALID_ARGUMENTS' };
+        const { query, type, limit = 20, server } = parsedInput.data;
+        const scope = invocation.getStore()?.scope;
+        const discovery = scope?.discovery;
+        if (process.env.ALMA_MCP_SEARCH !== 'legacy') {
+            if (!discovery) return { query, found: 0, tools: [], error: 'SCOPE_DENIED' };
+            try {
+                return discovery.search(parsedInput.data);
+            } catch {
+                // Convert an unavailable catalog at the model boundary. Never offer the raw registry.
+                return { query, found: 0, tools: [], candidates: [], status: 'SEARCH_UNAVAILABLE', error: 'SEARCH_UNAVAILABLE' };
+            }
+        }
+        if (!scope || !discovery || scope.role !== 'main' || !scope.current()) return { query, found: 0, tools: [], error: 'SCOPE_DENIED' };
         try {
             // Get MCP tools
-            const mcpTools = getMCPTools();
+            const mcpTools = discovery.rows
+                .filter(r => r.source === 'mcp' && discovery.allowed(r.apiName) && (!server || server.includes(r.server)))
+                .map(r => ({ id: r.apiName, name: r.raw.name, description: r.raw.description ?? '', serverName: r.server, inputSchema: r.raw.inputSchema }));
 
             // Get plugin tools
-            const pluginTools = getPluginToolsInfo();
+            const pluginTools = server ? [] : getPluginToolsInfo().filter(t => discovery.allowed(pluginToolIdToApiName(t.id)));
 
             // The built-ins the turn can call (ToolSearch itself excluded): a tool left
             // out of the turn's catalog (Skill with skills off) is never offered.
-            const builtinNames = searchableBuiltins(Object.keys(builtInTools), toolHooksContext.getContext()?.toolCatalog);
+            const builtinNames = server
+                ? []
+                : searchableBuiltins(Object.keys(builtInTools), toolHooksContext.getContext()?.toolCatalog).filter(n => !discovery || discovery.allowed(n));
             const toolsHash = stableToolsSnapshotHash(mcpTools, pluginTools, builtinNames);
-            const cacheKey = `${type}|${limit}|${query.trim()}|${toolsHash}`;
-            const cached = getCachedResult(cacheKey);
+            const cacheKey = crypto
+                .createHash('sha256')
+                .update(JSON.stringify([parsedInput.data, toolsHash]))
+                .digest('hex');
+            const cache = caches.get(scope) ?? new Map<string, CachedToolSearch>();
+            caches.set(scope, cache);
+            const cached = getCachedResult(cache, cacheKey);
             if (cached) {
-                return cached;
+                discovery.activate(cached.tools.map(t => t.id));
+                return structuredClone(cached);
             }
             // Get tool model
             const toolModelResult = await getEffectiveToolModel();
@@ -254,6 +262,7 @@ This tool uses AI to understand your query and find matching tools semantically.
             }
 
             // Build search prompt
+            if (!scope.current() || !mcpTools.every(t=>discovery.allowed(t.id))) return {query,found:0,tools:[],error:'STALE_CONTEXT'};
             const systemPrompt = buildToolSearchPrompt(mcpTools, pluginTools, type, builtinNames);
             const result = await generateText({
                 model: aiModel,
@@ -273,7 +282,6 @@ This tool uses AI to understand your query and find matching tools semantically.
                     parsed = JSON.parse(responseText);
                 }
             } catch {
-                console.warn('[ToolSearch] Failed to parse response:', responseText);
                 return {
                     query,
                     found: 0,
@@ -342,27 +350,27 @@ This tool uses AI to understand your query and find matching tools semantically.
                 return true;
             });
 
+            if (!scope.current() || !mcpTools.every(t=>discovery.allowed(t.id))) return {query,found:0,tools:[],error:'STALE_CONTEXT'};
             const finalResult = {
                 query,
                 found: dedupedResults.length,
                 tools: dedupedResults,
-                reasoning: parsed.reasoning,
             };
 
-            setCachedResult(cacheKey, finalResult);
+            finalResult.tools = finalResult.tools.filter(t => discovery.allowed(t.id)).slice(0, 3);
+            finalResult.found = finalResult.tools.length;
+            discovery.activate(finalResult.tools.map(t => t.id));
+            setCachedResult(cache, cacheKey, finalResult);
             return finalResult;
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-            console.error('[ToolSearch] Error:', error);
+        } catch {
             return {
                 query,
                 found: 0,
                 tools: [],
-                error: errorMessage,
+                error: 'SEARCH_UNAVAILABLE',
             };
         }
     },
 });
 
-// go-bridge(turns): native_toolsearch.go runs this in a Go turn.
-tagNativeTool(toolSearchTool, 'ToolSearch');
+// A bridge without a scope-bound search contract must call the Node implementation.

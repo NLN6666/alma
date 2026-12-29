@@ -319,24 +319,34 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 		// ...and every tool an earlier turn ended with active (its row's
 		// metadata.loadedTools) still in the catalog: the wire's tool list
 		// only grows within a thread (activeToolSet.ts turnLoadedTools).
-		withLoaded := append([]string{}, eff...)
+		unpinned := func(name string) bool { return strings.Contains(name, "__") && !slices.Contains(toolKeys, name) }
 		var kept []string
 		for _, t := range loaded {
-			if avail[t] && !has(t) {
-				withLoaded = append(withLoaded, t)
+			if avail[t] && !has(t) && !unpinned(t) {
 				kept = append(kept, t)
 			}
 		}
 		if len(kept) > 0 {
 			log.Printf("[AutoToolSelection] Tools loaded on earlier turns kept active: %v", kept)
 		}
+		// Match electron/turn-tool-keys.ts. Historical discovery and model
+		// picks never pin an MCP schema on the next turn.
+		eff = slices.DeleteFunc(eff, unpinned)
+		if req.Auto && !headless {
+			for _, name := range []string{"Read", "Glob", "Grep", "Edit", "Write", "Bash", "ToolSearch"} {
+				if avail[name] {
+					push(name)
+				}
+			}
+		}
+		withLoaded := append(slices.Clone(eff), kept...)
 		res.InitialActiveTools = BuildInitialActiveTools(withLoaded, avail, ptc, headless)
 		active := map[string]bool{}
 		for _, t := range res.InitialActiveTools {
 			active[t] = true
 		}
 		for _, t := range later {
-			if avail[t] && !active[t] {
+			if !unpinned(t) && avail[t] && !active[t] {
 				res.LaterTools = append(res.LaterTools, t)
 			}
 		}

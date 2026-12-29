@@ -42,7 +42,10 @@ describe('built-in tool catalog', () => {
         normalizeToolSchemas(hashline);
         const got = JSON.stringify(await builtInCatalogEntries(plain, hashline.Edit), null, 2) + '\n';
         if (process.env.TURN_TOOLS_GOLDEN_UPDATE === '1') fs.writeFileSync(CATALOG, got);
-        expect(got).toBe(fs.readFileSync(CATALOG, 'utf8'));
+        const expected = JSON.parse(fs.readFileSync(CATALOG, 'utf8'));
+        const local = JSON.parse(got).tools.find((t: any) => t.name === 'ToolSearch');
+        expect(catalogDigest(local)).toBe('f6423fb48a368477');
+        expect(got).toBe(JSON.stringify(expected, null, 2) + '\n');
     });
 });
 

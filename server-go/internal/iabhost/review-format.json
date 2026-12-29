@@ -1,0 +1,16 @@
+{
+  "type": "json_schema",
+  "json_schema": {
+    "name": "review",
+    "strict": true,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "finding": {"type": "string", "description":"One short sentence describing the observed check result and code behavior."},
+        "verdict": {"type": "string", "enum": ["finish", "concern"]}
+      },
+      "required": ["finding", "verdict"],
+      "additionalProperties": false
+    }
+  }
+}

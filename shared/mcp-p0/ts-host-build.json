@@ -1,0 +1,61 @@
+{
+  "version": "0.4.3165",
+  "sha256": "30d8725e349cb78cb461f40d60c9c014d2846f1899ad83dc5b57fdc2b7777240",
+  "bytes": 16800331,
+  "warnings": 0,
+  "modules": [
+    "electron/mcp-stage.ts",
+    "electron/mcp-host.ts",
+    "electron/tools/builtInTools.ts"
+  ],
+  "results": [
+    {
+      "key": "ALMA_G1",
+      "state": "absent",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G1",
+      "state": "failed",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G1",
+      "state": "wrong-version",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G1",
+      "state": "rollback",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G2",
+      "state": "absent",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G2",
+      "state": "failed",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G2",
+      "state": "wrong-version",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    },
+    {
+      "key": "ALMA_G2",
+      "state": "rollback",
+      "version": "0.4.3165",
+      "stderr": "[alma-server] GATE_CLOSED [\n  'ALMA_COLLAB_NATIVE',\n  'ALMA_ADVISOR',\n  'ALMA_ADVISOR_LIVE',\n  'ALMA_ADVISOR_DELEGATE'\n]"
+    }
+  ]
+}

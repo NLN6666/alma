@@ -1,0 +1,936 @@
+{
+  "hash": {
+    "normal": "ba6965fe0d34640e5c895e6269dfab05df47712d920f688bece0631c64a47f60",
+    "coverage": "68eb927b0db7060a8de300cdf76e9e413c7fb8f335015775175f708950123ec6"
+  },
+  "normal": {
+    "B0": {
+      "n": 20,
+      "success": 20,
+      "answerCorrect": 20,
+      "completionPct": 100,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 0,
+      "p50": 793.16,
+      "p95": 860.15,
+      "allP95": 860.15,
+      "answerP95": 860.15,
+      "setupP95": 122.38,
+      "summaryP95": 23.68,
+      "modelP95": 549.35,
+      "hostP95": 8.99,
+      "rounds": 40,
+      "prompt": 27720,
+      "completion": 720,
+      "bytes": 13120,
+      "shell": 20,
+      "cli": 20,
+      "http": 20,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 20,
+      "toolCalls": 20,
+      "errors": {},
+      "paths": {
+        "Bash": 20
+      },
+      "summary": {
+        "checks": 20,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 280,
+        "connections": 25
+      },
+      "onDemand": {
+        "checks": 20,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 100,
+        "connections": 0
+      },
+      "reused": 355
+    },
+    "B1": {
+      "n": 20,
+      "success": 20,
+      "answerCorrect": 20,
+      "completionPct": 100,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 0,
+      "p50": 768.46,
+      "p95": 814.97,
+      "allP95": 814.97,
+      "answerP95": 814.97,
+      "setupP95": 142.09,
+      "summaryP95": 23.87,
+      "modelP95": 538.06,
+      "hostP95": 7.89,
+      "rounds": 40,
+      "prompt": 27720,
+      "completion": 720,
+      "bytes": 13120,
+      "shell": 20,
+      "cli": 20,
+      "http": 20,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 20,
+      "toolCalls": 20,
+      "errors": {},
+      "paths": {
+        "Bash": 20
+      },
+      "summary": {
+        "checks": 20,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 280,
+        "connections": 21
+      },
+      "onDemand": {
+        "checks": 20,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 100,
+        "connections": 0
+      },
+      "reused": 359
+    },
+    "B2": {
+      "n": 20,
+      "success": 20,
+      "answerCorrect": 20,
+      "completionPct": 100,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 0,
+      "p50": 638.36,
+      "p95": 725.75,
+      "allP95": 725.75,
+      "answerP95": 725.75,
+      "setupP95": 152.54,
+      "summaryP95": 23.87,
+      "modelP95": 555.44,
+      "hostP95": 14.38,
+      "rounds": 40,
+      "prompt": 46160,
+      "completion": 700,
+      "bytes": 9080,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 20,
+      "toolCalls": 20,
+      "errors": {},
+      "paths": {
+        "CollabRead": 20
+      },
+      "summary": {
+        "checks": 20,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 280,
+        "connections": 31
+      },
+      "onDemand": {
+        "checks": 40,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 160,
+        "connections": 0
+      },
+      "reused": 409
+    },
+    "B3": {
+      "n": 20,
+      "success": 20,
+      "answerCorrect": 20,
+      "completionPct": 100,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 0,
+      "p50": 608.54,
+      "p95": 663.49,
+      "allP95": 663.49,
+      "answerP95": 663.49,
+      "setupP95": 126.48,
+      "summaryP95": 23.54,
+      "modelP95": 533.2,
+      "hostP95": 14.4,
+      "rounds": 40,
+      "prompt": 46160,
+      "completion": 700,
+      "bytes": 9080,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 20,
+      "toolCalls": 20,
+      "errors": {},
+      "paths": {
+        "CollabRead": 20
+      },
+      "summary": {
+        "checks": 20,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 280,
+        "connections": 35
+      },
+      "onDemand": {
+        "checks": 40,
+        "details": 20,
+        "snapshots": 20,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 160,
+        "connections": 0
+      },
+      "reused": 405
+    }
+  },
+  "coverage": {
+    "B0": {
+      "context": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "dependencies": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "projects": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "comments": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": false,
+        "dispatchCorrect": false
+      },
+      "same": {
+        "ok": false,
+        "error": "CONFLICT",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "independent": {
+        "ok": false,
+        "error": "CONFLICT",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "submit": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      },
+      "lost": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      },
+      "revoked": {
+        "ok": true,
+        "error": "SCOPE_DENIED",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      }
+    },
+    "B1": {
+      "context": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "dependencies": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "projects": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "comments": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": false,
+        "dispatchCorrect": false
+      },
+      "same": {
+        "ok": false,
+        "error": "CONFLICT",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "independent": {
+        "ok": false,
+        "error": "CONFLICT",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "submit": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      },
+      "lost": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      },
+      "revoked": {
+        "ok": true,
+        "error": "SCOPE_DENIED",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      }
+    },
+    "B2": {
+      "context": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "dependencies": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "projects": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": false,
+        "dispatchCorrect": false
+      },
+      "comments": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "same": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "independent": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "submit": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "lost": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      },
+      "revoked": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      }
+    },
+    "B3": {
+      "context": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "dependencies": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "projects": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": false,
+        "dispatchCorrect": false
+      },
+      "comments": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "same": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "independent": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "submit": {
+        "ok": true,
+        "error": "",
+        "answerCorrect": true,
+        "dispatchCorrect": true
+      },
+      "lost": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      },
+      "revoked": {
+        "ok": false,
+        "error": "dispatch_mismatch",
+        "answerCorrect": true,
+        "dispatchCorrect": false
+      }
+    }
+  },
+  "additional": {
+    "B0": {
+      "n": 7,
+      "success": 3,
+      "answerCorrect": 6,
+      "completionPct": 42.86,
+      "denied": 2,
+      "timeout": 0,
+      "failed": 2,
+      "p50": 793.46,
+      "p95": 840.59,
+      "allP95": 3117.38,
+      "answerP95": 3117.38,
+      "setupP95": 144.18,
+      "summaryP95": 34.72,
+      "modelP95": 2818.04,
+      "hostP95": 24.15,
+      "rounds": 12,
+      "prompt": 8781,
+      "completion": 466,
+      "bytes": 5152,
+      "shell": 15,
+      "cli": 15,
+      "http": 15,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 7,
+      "toolCalls": 15,
+      "errors": {
+        "dispatch_mismatch": 2,
+        "CONFLICT": 2
+      },
+      "paths": {
+        "no tool": 2,
+        "Bash": 3,
+        "Bash > Bash > Bash > Bash > Bash > Bash > Bash > Bash": 1,
+        "Bash > Bash > Bash > Bash": 1
+      },
+      "summary": {
+        "checks": 8,
+        "details": 7,
+        "snapshots": 7,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 99,
+        "connections": 9
+      },
+      "onDemand": {
+        "checks": 8,
+        "details": 7,
+        "snapshots": 7,
+        "projects": 1,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 40,
+        "connections": 0
+      },
+      "reused": 130
+    },
+    "B1": {
+      "n": 7,
+      "success": 3,
+      "answerCorrect": 6,
+      "completionPct": 42.86,
+      "denied": 2,
+      "timeout": 0,
+      "failed": 2,
+      "p50": 738.82,
+      "p95": 824.01,
+      "allP95": 3015.73,
+      "answerP95": 3015.73,
+      "setupP95": 151.14,
+      "summaryP95": 34.63,
+      "modelP95": 2709.37,
+      "hostP95": 32.29,
+      "rounds": 12,
+      "prompt": 8993,
+      "completion": 466,
+      "bytes": 5798,
+      "shell": 15,
+      "cli": 15,
+      "http": 15,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 7,
+      "toolCalls": 15,
+      "errors": {
+        "dispatch_mismatch": 2,
+        "CONFLICT": 2
+      },
+      "paths": {
+        "no tool": 2,
+        "Bash": 3,
+        "Bash > Bash > Bash > Bash > Bash > Bash > Bash > Bash": 1,
+        "Bash > Bash > Bash > Bash": 1
+      },
+      "summary": {
+        "checks": 8,
+        "details": 7,
+        "snapshots": 7,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 99,
+        "connections": 8
+      },
+      "onDemand": {
+        "checks": 9,
+        "details": 8,
+        "snapshots": 8,
+        "projects": 1,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 45,
+        "connections": 0
+      },
+      "reused": 136
+    },
+    "B2": {
+      "n": 7,
+      "success": 6,
+      "answerCorrect": 6,
+      "completionPct": 85.71,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 1,
+      "p50": 1121.96,
+      "p95": 3067.56,
+      "allP95": 3067.56,
+      "answerP95": 3067.56,
+      "setupP95": 227.84,
+      "summaryP95": 54.71,
+      "modelP95": 2904.33,
+      "hostP95": 94.47,
+      "rounds": 14,
+      "prompt": 18468,
+      "completion": 548,
+      "bytes": 7195,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "blocked": 0,
+      "approvals": 1,
+      "desktop": 7,
+      "toolCalls": 17,
+      "errors": {
+        "dispatch_mismatch": 1
+      },
+      "paths": {
+        "no tool": 2,
+        "CollabRead": 1,
+        "CollabRead > CollabRead": 1,
+        "CollabRead > CollabRead > CollabRead > CollabRead > CollabRead > CollabRead > CollabRead > CollabRead": 1,
+        "CollabRead > CollabRead > CollabRead > CollabRead": 1,
+        "ToolSearch > CollabSubmit": 1
+      },
+      "summary": {
+        "checks": 8,
+        "details": 7,
+        "snapshots": 7,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 99,
+        "connections": 12
+      },
+      "onDemand": {
+        "checks": 24,
+        "details": 16,
+        "snapshots": 16,
+        "projects": 1,
+        "pages": 1,
+        "writes": 1,
+        "wrong": 0,
+        "requests": 107,
+        "connections": 1
+      },
+      "reused": 193
+    },
+    "B3": {
+      "n": 7,
+      "success": 6,
+      "answerCorrect": 6,
+      "completionPct": 85.71,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 1,
+      "p50": 1296.88,
+      "p95": 2910.16,
+      "allP95": 2910.16,
+      "answerP95": 2910.16,
+      "setupP95": 234.44,
+      "summaryP95": 43.28,
+      "modelP95": 2741.83,
+      "hostP95": 61.58,
+      "rounds": 14,
+      "prompt": 18423,
+      "completion": 548,
+      "bytes": 7017,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "blocked": 0,
+      "approvals": 1,
+      "desktop": 7,
+      "toolCalls": 17,
+      "errors": {
+        "dispatch_mismatch": 1
+      },
+      "paths": {
+        "no tool": 2,
+        "CollabRead": 1,
+        "CollabRead > CollabRead": 1,
+        "CollabRead > CollabRead > CollabRead > CollabRead > CollabRead > CollabRead > CollabRead > CollabRead": 1,
+        "CollabRead > CollabRead > CollabRead > CollabRead": 1,
+        "ToolSearch > CollabSubmit": 1
+      },
+      "summary": {
+        "checks": 8,
+        "details": 7,
+        "snapshots": 7,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 99,
+        "connections": 9
+      },
+      "onDemand": {
+        "checks": 17,
+        "details": 8,
+        "snapshots": 8,
+        "projects": 1,
+        "pages": 1,
+        "writes": 1,
+        "wrong": 0,
+        "requests": 71,
+        "connections": 1
+      },
+      "reused": 160
+    }
+  },
+  "faults": {
+    "B0": {
+      "n": 2,
+      "success": 1,
+      "answerCorrect": 2,
+      "completionPct": 50,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 1,
+      "p50": 866.28,
+      "p95": 866.28,
+      "allP95": 866.28,
+      "answerP95": 866.28,
+      "setupP95": 129.54,
+      "summaryP95": 22.79,
+      "modelP95": 581.12,
+      "hostP95": 4.37,
+      "rounds": 3,
+      "prompt": 1513,
+      "completion": 34,
+      "bytes": 14,
+      "shell": 1,
+      "cli": 1,
+      "http": 1,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 2,
+      "toolCalls": 1,
+      "errors": {
+        "dispatch_mismatch": 1,
+        "SCOPE_DENIED": 1
+      },
+      "paths": {
+        "no tool": 1,
+        "Bash": 1
+      },
+      "summary": {
+        "checks": 2,
+        "details": 2,
+        "snapshots": 2,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 28,
+        "connections": 2
+      },
+      "onDemand": {
+        "checks": 1,
+        "details": 0,
+        "snapshots": 0,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 1,
+        "connections": 0
+      },
+      "reused": 27
+    },
+    "B1": {
+      "n": 2,
+      "success": 1,
+      "answerCorrect": 2,
+      "completionPct": 50,
+      "denied": 0,
+      "timeout": 0,
+      "failed": 1,
+      "p50": 739.41,
+      "p95": 739.41,
+      "allP95": 739.41,
+      "answerP95": 739.41,
+      "setupP95": 133.21,
+      "summaryP95": 23.52,
+      "modelP95": 455.15,
+      "hostP95": 5.29,
+      "rounds": 3,
+      "prompt": 1513,
+      "completion": 34,
+      "bytes": 14,
+      "shell": 1,
+      "cli": 1,
+      "http": 1,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 2,
+      "toolCalls": 1,
+      "errors": {
+        "dispatch_mismatch": 1,
+        "SCOPE_DENIED": 1
+      },
+      "paths": {
+        "no tool": 1,
+        "Bash": 1
+      },
+      "summary": {
+        "checks": 2,
+        "details": 2,
+        "snapshots": 2,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 28,
+        "connections": 2
+      },
+      "onDemand": {
+        "checks": 1,
+        "details": 0,
+        "snapshots": 0,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 1,
+        "connections": 0
+      },
+      "reused": 27
+    },
+    "B2": {
+      "n": 2,
+      "success": 0,
+      "answerCorrect": 2,
+      "completionPct": 0,
+      "denied": 1,
+      "timeout": 0,
+      "failed": 1,
+      "p50": null,
+      "p95": null,
+      "allP95": 307.63,
+      "answerP95": 307.63,
+      "setupP95": 129.68,
+      "summaryP95": 24.56,
+      "modelP95": 192.57,
+      "hostP95": 5.12,
+      "rounds": 2,
+      "prompt": 1621,
+      "completion": 5,
+      "bytes": 0,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 2,
+      "toolCalls": 0,
+      "errors": {
+        "dispatch_mismatch": 2
+      },
+      "paths": {
+        "no tool": 2
+      },
+      "summary": {
+        "checks": 2,
+        "details": 2,
+        "snapshots": 2,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 28,
+        "connections": 3
+      },
+      "onDemand": {
+        "checks": 2,
+        "details": 0,
+        "snapshots": 0,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 4,
+        "connections": 0
+      },
+      "reused": 29
+    },
+    "B3": {
+      "n": 2,
+      "success": 0,
+      "answerCorrect": 2,
+      "completionPct": 0,
+      "denied": 1,
+      "timeout": 0,
+      "failed": 1,
+      "p50": null,
+      "p95": null,
+      "allP95": 244.76,
+      "answerP95": 244.76,
+      "setupP95": 123.37,
+      "summaryP95": 24.07,
+      "modelP95": 122.73,
+      "hostP95": 6.37,
+      "rounds": 2,
+      "prompt": 1621,
+      "completion": 5,
+      "bytes": 0,
+      "shell": 0,
+      "cli": 0,
+      "http": 0,
+      "blocked": 0,
+      "approvals": 0,
+      "desktop": 2,
+      "toolCalls": 0,
+      "errors": {
+        "dispatch_mismatch": 2
+      },
+      "paths": {
+        "no tool": 2
+      },
+      "summary": {
+        "checks": 2,
+        "details": 2,
+        "snapshots": 2,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 28,
+        "connections": 3
+      },
+      "onDemand": {
+        "checks": 2,
+        "details": 0,
+        "snapshots": 0,
+        "projects": 0,
+        "pages": 0,
+        "writes": 0,
+        "wrong": 0,
+        "requests": 4,
+        "connections": 0
+      },
+      "reused": 29
+    }
+  }
+}

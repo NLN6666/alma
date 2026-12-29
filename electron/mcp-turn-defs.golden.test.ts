@@ -191,6 +191,6 @@ describe('MCP tools of a Go-composed turn', () => {
             fs.mkdirSync(path.dirname(GOLDEN), { recursive: true });
             fs.writeFileSync(GOLDEN, got);
         }
-        expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8').replaceAll('\r\n','\n'));
     });
 });

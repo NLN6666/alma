@@ -34,6 +34,12 @@ func Register(r *router.Registry, h *Hub) {
 		if !ok {
 			return httpx.ErrDefer
 		}
+		for _, key := range req.Keys() {
+			if strings.EqualFold(key, "action") && (key != "action" || req.Val(key) == "native") {
+				http.Error(w, "SCOPE_DENIED", 403)
+				return nil
+			}
+		}
 		req.Set("thread", thread)
 		status, out := h.Request(r.Context(), "collab", req)
 		httpx.JSON(w, r, status, out)

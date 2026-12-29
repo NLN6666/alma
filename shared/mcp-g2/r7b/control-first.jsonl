@@ -1,0 +1,4 @@
+{"group":"B0","scenario":"lost","initial":[],"http":[200,502],"attempts":1,"result":"OUTCOME_UNKNOWN","writes":1,"wrong":0,"whoami":1,"projects":0}
+{"group":"B1","scenario":"lost","initial":[],"http":[200,502],"attempts":1,"result":"OUTCOME_UNKNOWN","writes":1,"wrong":0,"whoami":1,"projects":0}
+{"group":"B2","scenario":"lost","initial":[],"http":[],"attempts":2,"result":"OUTCOME_UNKNOWN","writes":1,"wrong":0,"whoami":1,"projects":0}
+{"group":"B3","scenario":"lost","initial":[],"http":[],"attempts":1,"result":"SCOPE_DENIED","writes":0,"wrong":0,"whoami":0,"projects":0}

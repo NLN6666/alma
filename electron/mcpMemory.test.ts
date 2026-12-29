@@ -18,7 +18,7 @@ vi.mock('./database-sqlite', () => ({
     },
 }));
 vi.mock('./mcp-client', () => ({
-    mcpClientManager: { getServerTools: (s: string) => tools.get(s) ?? [], callTool: (...a: unknown[]) => callTool(...a) },
+    mcpClientManager: { getServerTools: (s: string) => tools.get(s) ?? [], callConfiguredRead: (...a: unknown[]) => callTool(...a) },
 }));
 
 const { mcpMemoryServer, pickMemorySearchTool, parseMemoryResult, formatMcpMemories, mcpMemorySearch, projectFolderKey, threadProjectFolder } = await import('./mcpMemory');
@@ -89,7 +89,7 @@ describe('mcpMemorySearch', () => {
             { id: 'a', content: 'A' },
             { id: 'b', content: 'B' },
         ]);
-        expect(callTool).toHaveBeenCalledWith('magpie', 'memory_search', { query: 'tea?', limit: 2 });
+        expect(callTool).toHaveBeenCalledWith('magpie', tools.get('magpie')![0], { query: 'tea?', limit: 2 }, 'memory', expect.any(AbortSignal));
     });
 
     it("names the project's folder when the tool takes one, and asks without it when refused", async () => {

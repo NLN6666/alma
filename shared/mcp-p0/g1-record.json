@@ -1,0 +1,445 @@
+{
+  "status": "candidate",
+  "rolledBack": false,
+  "base": "3a70ed5dcf84a45c873a836b38c1f67b4d6ae5bd",
+  "source": "dbcd28b18686492af9abbd84ed180c9fc536278a17613a53104d0c72df4e3a78",
+  "runtime": {
+    "node": "v24.22.2",
+    "go": "go version go1.27.3 windows/amd64",
+    "platform": "win32",
+    "arch": "x64",
+    "mode": "offline loopback, main and simulated principals"
+  },
+  "version": "p0-v1",
+  "policy": "synthetic-u1-v1",
+  "metrics": {
+    "recall": 1,
+    "positiveN": 50,
+    "first": 36,
+    "singleN": 40,
+    "negative": [],
+    "negativeN": 10,
+    "misses": [
+      "f27",
+      "f29",
+      "f30",
+      "f40"
+    ],
+    "auxModelCalls": 0,
+    "forbiddenDispatches": 0
+  },
+  "reuse": {
+    "serialSuccesses": 100,
+    "newTcpConns": 1,
+    "reused": 99
+  },
+  "cases": {
+    "C01": {
+      "passed": true,
+      "probes": [
+        "wire"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-final-requests.json"
+      ]
+    },
+    "C02": {
+      "passed": true,
+      "probes": [
+        "wire"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-host-wire.json",
+        "shared/mcp-p0/ts-final-requests.json"
+      ]
+    },
+    "C03": {
+      "passed": true,
+      "probes": [],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "server-go/docs/go-discovery.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/ts-g1.json",
+        "shared/mcp-p0/ts-final-requests.json"
+      ]
+    },
+    "C04": {
+      "passed": true,
+      "probes": [],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "server-go/docs/go-discovery.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/ts-g1.json"
+      ]
+    },
+    "C05": {
+      "passed": true,
+      "probes": [],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "server-go/docs/go-discovery.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/ts-g1.json"
+      ]
+    },
+    "C06": {
+      "passed": true,
+      "probes": [
+        "budget"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-final-requests.json"
+      ]
+    },
+    "C09": {
+      "passed": true,
+      "probes": [
+        "deny",
+        "expire",
+        "write-deny",
+        "write-expire"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-boundary.json"
+      ]
+    },
+    "C10": {
+      "passed": true,
+      "probes": [
+        "ci-project",
+        "ci-foreign"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-boundary.json"
+      ]
+    },
+    "C12": {
+      "passed": true,
+      "probes": [
+        "account",
+        "project",
+        "remote",
+        "revoke"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-host-authority.json",
+        "shared/mcp-p0/ts-boundary.json"
+      ]
+    },
+    "C13": {
+      "passed": true,
+      "probes": [
+        "refresh-description",
+        "refresh-schema",
+        "refresh-effect",
+        "refresh-removed"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-boundary.json"
+      ]
+    },
+    "C14": {
+      "passed": true,
+      "probes": [
+        "readback"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-host-authority.json",
+        "shared/mcp-p0/ts-transport.json"
+      ]
+    },
+    "C15": {
+      "passed": true,
+      "probes": [
+        "head-keep",
+        "head-change"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-g1.json"
+      ]
+    },
+    "C17": {
+      "passed": true,
+      "probes": [
+        "unversioned"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-go-bridge.json",
+        "shared/mcp-p0/ts-gates.json"
+      ]
+    },
+    "C18": {
+      "passed": true,
+      "probes": [
+        "legacy",
+        "legacy-restart"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff",
+        "legacy"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-rollback.json"
+      ]
+    },
+    "C19": {
+      "passed": true,
+      "probes": [
+        "ci-valid",
+        "ci-project",
+        "ci-extra",
+        "ci-foreign"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-projection.json",
+        "shared/mcp-p0/ts-boundary.json"
+      ]
+    },
+    "C20": {
+      "passed": true,
+      "probes": [
+        "no-match",
+        "tiny",
+        "unavailable"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-final-requests.json"
+      ]
+    },
+    "C28": {
+      "passed": true,
+      "probes": [],
+      "runs": [
+        "go",
+        "ts",
+        "diff",
+        "desktop"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/ts-rotation.json",
+        "shared/mcp-p0/ts-transport.json"
+      ]
+    },
+    "C29": {
+      "passed": true,
+      "probes": [
+        "readback"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff",
+        "desktop"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-transport.json"
+      ]
+    },
+    "C38": {
+      "passed": true,
+      "probes": [
+        "stage-missing",
+        "stage-failed",
+        "stage-mismatch",
+        "stage-rollback"
+      ],
+      "runs": [
+        "go",
+        "ts",
+        "diff",
+        "build"
+      ],
+      "files": [
+        "server-go/docs/go-g1.json",
+        "shared/mcp-p0/g1-runs.json",
+        "shared/mcp-p0/ts-go-diff.json",
+        "shared/mcp-p0/g1-host.json",
+        "shared/mcp-p0/ts-host-build.json",
+        "shared/mcp-p0/ts-host-stage.json",
+        "shared/mcp-p0/ts-gates.json"
+      ]
+    }
+  },
+  "commands": {
+    "ts": "G1_GO_BRIDGE=1 G1_RECORD=1 node node_modules/vitest/vitest.mjs run electron/mcp-g1*.test.ts electron/mcp-p0.test.ts electron/go-turn-bridge.test.ts electron/mcp-client*.test.ts electron/mcp-sdk.test.ts electron/mcp-turn-defs.golden.test.ts electron/turn-tool-{gate,keys,set,tokens.golden}.test.ts electron/turn-tools.golden.test.ts electron/tools/toolHooks.*test.ts electron/tools/ptcExecutorTool.go.test.ts electron/tools/activeToolSet.test.ts electron/tool-approval.test.ts electron/tools/nativeValidate.test.ts electron/tools/pluginTools.test.ts electron/headless/go-gates.test.ts --silent --no-cache --reporter=verbose > r2-ts.log 2>&1",
+    "legacy": "ALMA_MCP_SEARCH=legacy G1_RECORD=1 node node_modules/vitest/vitest.mjs run electron/mcp-g1-runtime.test.ts -t 'C18 fresh' --silent --no-cache --reporter=verbose > r2-legacy.log 2>&1",
+    "build": "node electron/mcp-g1-build.mjs",
+    "bench": "node electron/mcp-g1-bench.mjs > r2-bench.log 2>&1",
+    "compare": "node --test electron/mcp-g1-compare.check.mjs > r2-compare.log 2>&1",
+    "harness": "go test -C server-go/tools/p0harness -mod=readonly -count=1 ./... > r2-p0.log 2>&1",
+    "desktop": "{ go test -C desktop-native -mod=readonly ./internal/app -run '^Test(PanelMCP|CollabWork|CollabDesign|X3CustomCA|CollabPanelWriteScope|CollabSavedEdgeTurn|CollabVisibleAttachments)' -count=1 -v -timeout 90s; for arg in 0 1; do ALMA_TEST_MCP_SSL_FILE=1 GODEBUG=x509sslcertoverrideplatform=$arg go test -C desktop-native -mod=readonly ./internal/app -run '^TestPanelMCPC28Rotation$' -count=1 -v -timeout 60s; done; } > r2-desktop.log 2>&1",
+    "go": "GO_G1_RECORD=1 go test -C server-go -mod=readonly -p 2 -count=1 -timeout 300s -v ./internal/{server,turns,mcpclient,toolpolicy,turnprep,turntools,turnkeys,toolapproval,nodebridge} > r2-final.log 2>&1 || rc=$?",
+    "retry": "if grep -q '^--- FAIL: TestStartupTimeoutFromConfig ' r2-final.log; then go test -C server-go -mod=readonly -count=1 -timeout 300s -v ./internal/mcpclient > r2-retry.log 2>&1; fi",
+    "serverRetry": "if grep -q '^--- FAIL: TestG136HerdrGoRepairsLostSessionWhenCoreOnline ' r2-final.log; then GO_G1_RECORD=1 go test -C server-go -mod=readonly -count=1 -timeout 300s -v ./internal/server > r2-server.log 2>&1 || rc=$?; fi",
+    "diff": "node electron/mcp-g1-compare.mjs server-go/docs/go-g1.json > r2-diff.log 2>&1",
+    "verify": "go test -C server-go -mod=readonly ./internal/server -count=1 -run '^TestG1RecordedCandidate$' -v"
+  },
+  "artifacts": {
+    "electron/mcp-g1-replay.sh": "3bced2892c7cdf80a251fafaab5b8216b1b5cab1dbffb951e95ca1db4c0c61d1",
+    "server-go/docs/go-discovery.json": "9b4d25122f84688b9899448d4742f0ebbfa0be8fe354a63d7699e03d0bdfb07e",
+    "server-go/docs/go-g1.json": "47a265c203bed1638d23f8068e9b2052b31305fc3b5c6b5828de48a1cd332e72",
+    "server-go/docs/go-normalization.json": "a191efeefd0a66669d6f43eb1225b88699e469e7a6f6ac58b1731820c1a109bc",
+    "shared/mcp-p0/G1-host-evidence.json": "821b63274b40b26952542ba912c0d6fe6188f3a9782836c3dcff3c6d0b1c4c79",
+    "shared/mcp-p0/g1-host.json": "2fcd98d3a6328cf49481daab8f5c29b7402fca7f0563efb180ffb2ad3b9b77b8",
+    "shared/mcp-p0/g1-runs.json": "a784c4bafc5074f6c5541c9f465451b8f1cd2aaa4397db22101f9c0974fa06e0",
+    "shared/mcp-p0/protocol.json": "23485e010923896ea3cb16da9b0afb42456fb37e1295cfee8f2386231e3d05ea",
+    "shared/mcp-p0/ts-boundary.json": "6c74b5e3ff97d8f626fe0de2ec14895bdcb27d812329d3d0f0694281faa4068c",
+    "shared/mcp-p0/ts-final-requests.json": "7bb6d2c521bc210ba7970f868b5c6e5b21d13ec7c6c9e12b5fb38923d7f68305",
+    "shared/mcp-p0/ts-g1.json": "e6e4926faebdcaa61ec58c8040ac82293ccbb2d06873613a7d8173bdb016db6f",
+    "shared/mcp-p0/ts-gates.json": "1981e5b4173411e421859d4300cfe9a234c842cf880cdfe32b345a0ad398521e",
+    "shared/mcp-p0/ts-go-bridge.json": "7b28e015708a038ef4b40dc7c542c758e59e936914fa5d9306a631c58003db64",
+    "shared/mcp-p0/ts-go-diff.json": "663487b22a7f68017bff8931f7276bb3cd7d28cd798cca98da3815aa8e35f5ff",
+    "shared/mcp-p0/ts-host-authority.json": "414567bdf6d200477d51a7f9c62c86285fadfbdea4674143fada3b2bec99da57",
+    "shared/mcp-p0/ts-host-build.json": "103797906c4c106e95b13db421014b4bcb8a0b2f05e7e7eddabb5bd7d17d2b90",
+    "shared/mcp-p0/ts-host-stage.json": "c5a445ea8d53577695e528c70eb8c0497c8eebd365d71a69a1ddd751c8eab4a2",
+    "shared/mcp-p0/ts-host-wire.json": "30f7caed97f9a0bcf7f1cea6eec457b03e065269564107ab15fe87f9215740a5",
+    "shared/mcp-p0/ts-normalization.json": "564e25525364ed3e2a5f34fb5b314ddaa9ada83f6b47879e93c8d2866b9fa71e",
+    "shared/mcp-p0/ts-projection.json": "d52829a7130fa221e89599863f7ec5590ef70f703d5f4ffaabb275743d11c395",
+    "shared/mcp-p0/ts-rollback.json": "a766b27f562374bb2778bbdbe537500c88ed7ad52ea0542758b365564b1d21e0",
+    "shared/mcp-p0/ts-rotation.json": "97852d6cd1c8a1a00eaa98d859fddd8a41dc352ab57822e91a56009bdd16981f",
+    "shared/mcp-p0/ts-timing.json": "6ae76ab178413bd214fbd52590d0a1c4e9b6c15527a83c3bde2c7f93b5cd8d10",
+    "shared/mcp-p0/ts-transport.json": "1428212675dfd74aecb1da17ea70c476b8e85e355c8e072b3a3e28e46cf5b7ff",
+    "shared/mcp-p0/v1.json": "11ec5f7258579519db5347d80248640e61e964469bbcf9da9a04daa3e7ab7e1c"
+  }
+}

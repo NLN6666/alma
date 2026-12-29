@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP_TEXT, parseArgs, runPair, runStatus, runUnpair, runUpdate, type CliOptions } from './cli';
 import { dropStrayGoGates } from './go-gates';
+import { enforceP3Configuration } from '../mcp-stage';
 import { hardExit } from './hard-exit';
 import { RELAUNCH_EXIT_CODE, setRelaunchHandler } from './self-update';
 
@@ -39,6 +40,8 @@ if (process.env.ALMA_STDIN_WATCHDOG === '1') {
 }
 
 dropStrayGoGates(process.env);
+const blocked = enforceP3Configuration(process.env);
+if (blocked.length) console.warn('[alma-server] GATE_CLOSED', blocked);
 
 declare const __ALMA_VERSION__: string | undefined;
 const version = typeof __ALMA_VERSION__ === 'string' ? __ALMA_VERSION__ : process.env.ALMA_VERSION || '0.0.0-dev';

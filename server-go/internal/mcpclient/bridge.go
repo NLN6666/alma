@@ -53,6 +53,13 @@ func (m *Manager) ServeBridge(w http.ResponseWriter, r *http.Request) {
 		if opErr == nil {
 			out.Set("result", res)
 		}
+	case "configuredRead":
+		seq, _ := req.Val("seq").(float64)
+		var res any
+		res, opErr = m.configuredRead(WithSession(ctx, str("session")), seq, str("serverName"), str("toolName"), req.Val("args"))
+		if opErr == nil {
+			out.Set("result", res)
+		}
 	case "readResource":
 		var res *jsonx.Object
 		res, opErr = m.ReadResource(ctx, str("serverName"), str("uri"))
@@ -83,4 +90,46 @@ func (m *Manager) ServeBridge(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Set("state", m.View().JSON())
 	httpx.JSON(w, r, 200, out)
+}
+
+// The settings adapter selected a tool in one published snapshot. Never
+// resolve its name against a replacement connection during a reconnect.
+func (m *Manager) configuredRead(ctx context.Context, seq float64, name, tool string, args any) (any, error) {
+	view := m.View()
+	sv, err := m.ready(name)
+	if err != nil || seq != float64(view.Seq) {
+		return nil, errors.New("STALE_CONTEXT")
+	}
+	var selected *jsonx.Object
+	for _, s := range view.Servers {
+		if s.Name == name && s.Initialized {
+			for _, def := range s.Tools {
+				if def.Val("name") == tool {
+					selected = def
+				}
+			}
+		}
+	}
+	current := func() bool {
+		authority, ok := m.BoundAuthority(name)
+		if !ok || authority != nil || m.View() != view || m.get(name) != sv {
+			return false
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for _, def := range sv.tools {
+			if def == selected {
+				return true
+			}
+		}
+		return false
+	}
+	if selected == nil || !current() {
+		return nil, errors.New("SCOPE_DENIED")
+	}
+	result, err := m.callOn(ctx, sv, tool, args, true)
+	if !current() {
+		return nil, errors.New("STALE_CONTEXT")
+	}
+	return result, err
 }

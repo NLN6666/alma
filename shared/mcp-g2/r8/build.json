@@ -1,0 +1,14 @@
+{
+  "binaries": {
+    "g2-host.test.exe": "a6c1f97c19f8c1770999c32f1b10a4c644e60ddd2f7e89610b00e5da336b6942",
+    "node_modules/.g2-baseline/B0/desktop.test.exe": "fdfb447cf0518b0bfcf88c738bee7c1abf27a90d469380cdd8c3e676d8998687",
+    "node_modules/.g2-baseline/B1/desktop.test.exe": "77b9933edcd641b54cc1bdb7450f7dcabf8795f6cd12c16c5d66b2aa3e336249",
+    "node_modules/.t29/B0/desktop.test.exe": "cbcf6d5306a2c46ea09098456d09218806832f8a3b9ccc1008ebeeb566685fb1",
+    "node_modules/.t29/B1/desktop.test.exe": "057ad1c94e2da327e24f1daa410115ead706f6196f251c28335d6252750a0383",
+    "node_modules/.t29/native.exe": "a6c1f97c19f8c1770999c32f1b10a4c644e60ddd2f7e89610b00e5da336b6942"
+  },
+  "overlay": [
+    "B0 3485736e04722b65e92ecc422ef56f4918fc6a9a 19",
+    "B1 13982d97abce6f09b6fc372cec8ba8a614cb2f07 14"
+  ]
+}

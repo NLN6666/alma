@@ -12,6 +12,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 )
 
 // ErrToolTextNode: Runner.ToolText sent nothing; the call is Node's.
@@ -57,6 +59,8 @@ var jsObjectProtoKeys = map[string]bool{
 type toolSearchMCP struct {
 	id, name, description, serverName string
 	inputSchema                       any
+	annotations                       any
+	meta                              any
 	hasSchema                         bool
 }
 
@@ -78,20 +82,40 @@ func toolSearchMCPTools(view *mcpclient.Snapshot) []toolSearchMCP {
 			name, _ := t.Val("name").(string)
 			m := toolSearchMCP{id: mcpclient.ToolID(sv.Name, name), name: name, description: mcpclient.ToolDescription(t, sv.Name), serverName: sv.Name}
 			m.inputSchema, m.hasSchema = t.Get("inputSchema")
+			if ann, ok := t.Get("annotations"); ok {
+				m.annotations = ann
+			}
+			if meta, ok := t.Get("_meta"); ok {
+				m.meta = meta
+			}
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-// toolSearchHash stands in for stableToolsSnapshotHash (the cache is Go's own).
+// toolSearchHash stands in for stableToolsSnapshotHash (content-based fingerprint
+// covering description, schema, annotations, _meta, and classification version).
 func toolSearchHash(mcp []toolSearchMCP, ts *nodebridge.TurnNativeToolSearch) string {
 	var parts []string
+	parts = append(parts, "cls\x00"+toolpolicy.ClassificationVersion)
 	for _, t := range mcp {
-		parts = append(parts, "m\x00"+t.id+"\x00"+t.name+"\x00"+t.serverName)
+		schemaStr := ""
+		if t.hasSchema {
+			schemaStr = jsjson.MarshalString(t.inputSchema)
+		}
+		annStr := ""
+		if t.annotations != nil {
+			annStr = jsjson.MarshalString(t.annotations)
+		}
+		metaStr := ""
+		if t.meta != nil {
+			metaStr = jsjson.MarshalString(t.meta)
+		}
+		parts = append(parts, "m\x00"+t.id+"\x00"+t.name+"\x00"+t.serverName+"\x00"+t.description+"\x00"+schemaStr+"\x00"+annStr+"\x00"+metaStr)
 	}
 	for _, t := range ts.Plugin {
-		parts = append(parts, "p\x00"+t.ID+"\x00"+t.PluginID)
+		parts = append(parts, "p\x00"+t.ID+"\x00"+t.PluginID+"\x00"+t.Description)
 	}
 	for _, b := range ts.Builtin {
 		parts = append(parts, "b\x00"+b)
@@ -166,14 +190,31 @@ func toolSearchFail(query, msg string) *jsjson.Object {
 var toolSearchJSONBlock = lazyre.New(`\{[\s\S]*\}`)
 
 type toolSearchEnv struct {
-	mcp   []toolSearchMCP
-	ts    *nodebridge.TurnNativeToolSearch
-	model func() (any, error) // getEffectiveToolModel().model
-	text  func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error)
+	mcp    []toolSearchMCP
+	ts     *nodebridge.TurnNativeToolSearch
+	policy *toolpolicy.Session // optional: enables local BM25 and strict visible filtering
+	model  func() (any, error) // getEffectiveToolModel().model
+	text   func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error)
 }
 
 func (t *turn) nativeToolSearch(ctx context.Context, in *jsjson.Object) (any, error) {
 	r := t.r
+	sess := t.activePolicy()
+	if sess != nil && sess.LocalMode() {
+		if t.p.MCPDirect != nil {
+			var h MCPHost
+			if r.MCP != nil {
+				h = r.MCP()
+			}
+			if h == nil {
+				return toolSearchFail(in.GetString("query"), "SEARCH_UNAVAILABLE"), nil
+			}
+			if v := h.View(); v == nil || len(v.Servers) == 0 {
+				return toolSearchFail(in.GetString("query"), "SEARCH_UNAVAILABLE"), nil
+			}
+		}
+		return localSearchWithBudget(sess, in, t.p.NativeTools.ToolSearch), nil
+	}
 	host := r.MCP()
 	if host == nil {
 		return nil, errNativeFallback
@@ -183,8 +224,9 @@ func (t *turn) nativeToolSearch(ctx context.Context, in *jsjson.Object) (any, er
 		return nil, errNativeFallback
 	}
 	env := &toolSearchEnv{
-		mcp: toolSearchMCPTools(view),
-		ts:  t.p.NativeTools.ToolSearch,
+		mcp:    toolSearchMCPTools(view),
+		ts:     t.p.NativeTools.ToolSearch,
+		policy: sess,
 		model: func() (any, error) {
 			db := r.DB()
 			if db == nil {
@@ -201,13 +243,144 @@ func (t *turn) nativeToolSearch(ctx context.Context, in *jsjson.Object) (any, er
 	return toolSearchRun(ctx, env, in)
 }
 
+// toolSearchLocalRun executes offline BM25 ToolSearch without calling any
+// auxiliary tool model (ARC §4, PRD R2).
+func toolSearchLocalRun(sess *toolpolicy.Session, in *jsjson.Object) *jsjson.Object {
+	return localSearchWithBudget(sess, in, nil)
+}
+
+func localSearchWithBudget(sess *toolpolicy.Session, in *jsjson.Object, limits *nodebridge.TurnNativeToolSearch) *jsjson.Object {
+	si := toolpolicy.SearchInput{
+		Query: in.GetString("query"),
+		Type:  in.GetString("type"),
+	}
+	if lf, ok := in.Get("limit"); ok {
+		if f, isF := lf.(float64); isF {
+			si.Limit = int(f)
+		}
+	}
+	if sb, ok := in.Get("schemaBudget"); ok {
+		if f, isF := sb.(float64); isF {
+			si.SchemaBudget = int(f)
+		}
+	}
+	if sv, ok := in.Get("server"); ok {
+		if arr, isArr := sv.([]any); isArr {
+			for _, x := range arr {
+				if s, isStr := x.(string); isStr {
+					si.Server = append(si.Server, s)
+				}
+			}
+		}
+	}
+	if rv, ok := in.Get("resource"); ok {
+		if arr, isArr := rv.([]any); isArr {
+			for _, x := range arr {
+				if s, isStr := x.(string); isStr {
+					si.Resource = append(si.Resource, s)
+				}
+			}
+		}
+	}
+	if ov, ok := in.Get("operation"); ok {
+		if arr, isArr := ov.([]any); isArr {
+			for _, x := range arr {
+				if s, isStr := x.(string); isStr {
+					si.Operation = append(si.Operation, toolpolicy.Operation(strings.ToUpper(s)))
+				}
+			}
+		}
+	}
+
+	if limits != nil {
+		si.MaxLoad = limits.MaxLoad
+		if limits.SchemaBudget > 0 && (si.SchemaBudget <= 0 || limits.SchemaBudget < si.SchemaBudget) {
+			si.SchemaBudget = limits.SchemaBudget
+		}
+	}
+	res := sess.Search(si)
+	tools := make([]any, 0, len(res.Tools))
+	for _, tl := range res.Tools {
+		o := jsjson.Obj("id", tl.ID, "name", tl.Name, "type", string(tl.Type), "description", tl.Description)
+		if tl.ServerName != "" {
+			o.Set("serverName", tl.ServerName)
+		}
+		tools = append(tools, o)
+	}
+	cands := make([]any, 0, len(res.Candidates))
+	for _, cd := range res.Candidates {
+		o := jsjson.Obj("id", cd.ID, "summary", cd.Summary)
+		if cd.ServerName != "" {
+			o.Set("serverName", cd.ServerName)
+		}
+		if cd.Operation != "" {
+			o.Set("operation", cd.Operation)
+		}
+		cands = append(cands, o)
+	}
+	out := jsjson.Obj(
+		"query", res.Query,
+		"found", float64(res.Found),
+		"tools", tools,
+		"candidates", cands,
+		"catalogRevision", res.CatalogRevision,
+		"tokenizer", res.Tokenizer,
+		"status", res.Status,
+	)
+	if res.Error != "" {
+		out.Set("error", res.Error)
+	}
+	if res.Relaxed {
+		out.Set("relaxed", true)
+	}
+	return out
+}
+
 func toolSearchRun(ctx context.Context, env *toolSearchEnv, in *jsjson.Object) (any, error) {
+	if env.policy != nil && env.policy.LocalMode() {
+		return toolSearchLocalRun(env.policy, in), nil
+	}
 	query := in.GetString("query")
 	searchType := in.GetString("type")
-	limitF, _ := in.Get("limit")
-	limit, _ := limitF.(float64)
+	// Legacy discovery retains the TS default. Local search applies its
+	// independent budget before this branch.
+	limit := float64(20)
+	if value, present := in.Get("limit"); present {
+		limit, _ = value.(float64)
+	}
+	if value, present := in.Get("server"); present {
+		names, _ := value.([]any)
+		filtered := *env
+		ts := *env.ts
+		ts.Builtin, ts.Plugin = nil, nil
+		filtered.ts = &ts
+		filtered.mcp = slices.DeleteFunc(slices.Clone(env.mcp), func(m toolSearchMCP) bool {
+			return !slices.Contains(names, any(m.serverName))
+		})
+		env = &filtered
+	}
 
-	cacheKey := searchType + "|" + jsjson.FormatNumber(limit) + "|" + htmlmd.JSTrim(query) + "|" + toolSearchHash(env.mcp, env.ts)
+	policyPartition := ""
+	var visNames map[string]bool
+	if env.policy != nil {
+		pctx := env.policy.Principal()
+		if pctx == nil || pctx.Revoked || pctx.Role != toolpolicy.RoleMain || env.policy.Revalidate() != toolpolicy.ReasonOK {
+			return toolSearchFail(query, string(toolpolicy.ReasonStaleContext)), nil
+		}
+		visNames = env.policy.VisibleNames()
+		// Filter before building the legacy prompt and cache key as well
+		// as after ranking. Never mutate the caller's shared catalog.
+		filtered := *env
+		ts := *env.ts
+		ts.Builtin = slices.DeleteFunc(slices.Clone(ts.Builtin), func(n string) bool { return !visNames[n] })
+		ts.Plugin = slices.DeleteFunc(slices.Clone(ts.Plugin), func(p nodebridge.TurnNativePluginToolInfo) bool { return !visNames[p.APIName] })
+		filtered.ts = &ts
+		filtered.mcp = slices.DeleteFunc(slices.Clone(env.mcp), func(m toolSearchMCP) bool { return !visNames[m.id] })
+		env = &filtered
+		policyPartition = "|" + pctx.PrincipalID + "|" + pctx.DelegationID + "|" + pctx.PolicyRevision + "|" + pctx.Workspace + "|" + env.policy.CatalogRevision()
+	}
+
+	cacheKey := searchType + "|" + jsjson.FormatNumber(limit) + "|" + htmlmd.JSTrim(query) + "|" + toolSearchHash(env.mcp, env.ts) + policyPartition
 	toolSearchCache.Lock()
 	if c, ok := toolSearchCache.m[cacheKey]; ok {
 		if time.Now().After(c.expires) {
@@ -249,6 +422,9 @@ func toolSearchRun(ctx context.Context, env *toolSearchEnv, in *jsjson.Object) (
 		return toolSearchFail(query, "Tool model provider not available"), nil
 	}
 
+	if env.policy != nil && env.policy.Revalidate() != toolpolicy.ReasonOK {
+		return toolSearchFail(query, string(toolpolicy.ReasonStaleContext)), nil
+	}
 	responseText := htmlmd.JSTrim(text)
 	src := responseText
 	if m := toolSearchJSONBlock.FindString(responseText); m != "" {
@@ -319,6 +495,9 @@ func toolSearchRun(ctx context.Context, env *toolSearchEnv, in *jsjson.Object) (
 		}
 		if jsObjectProtoKeys[id] {
 			return nil, errNativeFallback
+		}
+		if visNames != nil && !visNames[id] {
+			continue
 		}
 		if builtin[id] {
 			if searchType == "builtin" || searchType == "all" {

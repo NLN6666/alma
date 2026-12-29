@@ -249,8 +249,16 @@ func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[s
 	ref := a.ux34RefOf(key)
 	var grant *panelGrant
 	if ref == nil {
+		if old := a.collab.grant; old != nil && old.thread == key {
+			old.clearTurn()
+		}
 		if typ != "stop_generation" && payload["noTools"] != true {
 			grant = a.panelGrantFor(key)
+			if grant != nil {
+				if t := a.threadByID(key); t == nil || !autoPanelTools(t.Tools) {
+					grant = nil
+				}
+			}
 		}
 		if grant == nil && a.ux34S().line[key] == nil {
 			return write

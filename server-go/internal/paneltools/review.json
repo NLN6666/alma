@@ -1,0 +1,7 @@
+{
+  "CollabReview": {
+    "scope": "node",
+    "description": "Request an independent read-only Advisor review of the assigned PR. Returns findings and evidence locations without modifying the project.",
+    "inputSchema": {"type":"object","properties":{},"required":[],"additionalProperties":false}
+  }
+}

@@ -774,3 +774,6 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-28 16:50 · PROJECT-TOOLS：完成原生交互和截图验证。设计画布按任务打开，未选任务时引导选择；未推送、打包或操作真实账号。
 2026-12-28 16:54 · BOT-PROVIDER：Bot 集群复用本机已配置的模型服务，普通 Bot 创建和编辑明确显示服务来源。隔离验证后推送 dev。
 2026-12-28 16:59 · BOT-PROVIDER：实现与本地验证完成。集群不使用插件登录凭据、ACP 或密钥分流配置；保留手动填写。
+2026-12-30 00:14 · MCP-DRAFT · 已从 dev 移植 MCP、原生协同和只读 Advisor，限 Draft 评审。需针对新基线重新回放并核准。
+2026-12-30 00:25 · MCP-PR4 · 修复设置指定的记忆与网页 MCP 读取，保留普通工具授权和批准门禁。
+2026-12-30 00:29 · MCP-PR4 · 适配器修复与定向验证完成；原生协同、Advisor 的批准与回滚验收仍待处理。

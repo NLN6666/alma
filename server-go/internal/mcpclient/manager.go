@@ -2,6 +2,7 @@ package mcpclient
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
@@ -147,17 +148,18 @@ type refreshCall struct {
 
 // server is MCPServerInstance.
 type server struct {
-	name        string
-	conn        *rpc // nil for a placeholder
-	tools       []*jsonx.Object
-	withOutput  map[string]bool // tools with an outputSchema
-	resources   []*jsonx.Object
-	templates   []*jsonx.Object
-	subscribed  map[string]bool
-	supportsSub bool
-	initialized bool
-	lastError   *string
-	listSecs    float64 // each list's timeout (listSecs(config))
+	configDigest [32]byte
+	name         string
+	conn         *rpc // nil for a placeholder
+	tools        []*jsonx.Object
+	withOutput   map[string]bool // tools with an outputSchema
+	resources    []*jsonx.Object
+	templates    []*jsonx.Object
+	subscribed   map[string]bool
+	supportsSub  bool
+	initialized  bool
+	lastError    *string
+	listSecs     float64 // each list's timeout (listSecs(config))
 }
 
 // ServerState is one server as the routes and Node see it.
@@ -550,7 +552,7 @@ func (m *Manager) startServer(name string, c any) {
 		fail(err)
 		return
 	}
-	sv := &server{name: name, conn: conn, listSecs: listTimeout, subscribed: map[string]bool{}, withOutput: map[string]bool{}}
+	sv := &server{name: name, configDigest: sha256.Sum256(jsonx.Marshal(cfg)), conn: conn, listSecs: listTimeout, subscribed: map[string]bool{}, withOutput: map[string]bool{}}
 	m.set(sv)
 	m.publish()
 
@@ -870,6 +872,10 @@ func (m *Manager) CallTool(ctx context.Context, serverName, toolName string, arg
 	if err != nil {
 		return nil, err
 	}
+	return m.callOn(ctx, sv, toolName, args, hasArgs)
+}
+
+func (m *Manager) callOn(ctx context.Context, sv *server, toolName string, args any, hasArgs bool) (any, error) {
 	p := jsonx.NewObject()
 	p.Set("name", toolName)
 	if hasArgs {

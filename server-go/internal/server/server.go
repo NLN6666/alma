@@ -209,6 +209,8 @@ type Config struct {
 
 // Server is the running Go server.
 type Server struct {
+	policyOnce sync.Once
+	policy hostPolicyState
 	cfg      Config
 	Registry *router.Registry
 	Child    *nodechild.Supervisor
@@ -418,6 +420,7 @@ func NewSecret() string {
 // adds ALMA_GO_BRIDGE_SECRET.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, Secret: NewSecret()}
+	cfg.Child.Env = s.p3Environment(cfg.Child.Env)
 	ownports.Add(cfg.PublicPort)
 	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
 	s.Registry = router.New(cfg.Routes)
@@ -720,7 +723,7 @@ func New(cfg Config) *Server {
 	// handoff routes and their WebSocket. ALMA_NODE_TOOL_APPROVAL=1 leaves
 	// them to Node.
 	if toolapproval.Enabled(r.Enabled(toolapproval.Group)) {
-		s.Approvals = &toolapproval.Dispatcher{DB: s.DB, Phones: s.phonesPaired, Notify: s.pushApproval, ShownThread: s.shownThread}
+		s.Approvals = s.newApprovals()
 		if q := s.Questions; q != nil {
 			s.Approvals.OtherWaits = func(threadID string) bool {
 				waiting, _ := q.WaitState(threadID)
@@ -734,7 +737,7 @@ func New(cfg Config) *Server {
 	cookieJar := &toolcookies.Service{DataDir: s.cfg.DataDir, Invalidate: s.Bridge.ToolCookiesWritten}
 	s.remoteFS = &remotehosts.Daemons{DB: s.DB, Report: s.Bridge.RemoteHostReport}
 	if s.goTurns {
-		tr := turns.New(s.Bridge, s.DB, s.Threads)
+		tr := s.newTurnRunner(s.Bridge, s.Threads)
 		s.turns = tr
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
@@ -760,7 +763,6 @@ func New(cfg Config) *Server {
 		// over Go's own remote daemon (turns/native_remote.go).
 		tr.Remote = s.remoteFS
 		tr.Questions = s.Questions
-		tr.Approvals = s.Approvals
 		// runlimits.go: the cost cap prices a turn's steps as the usage page does.
 		tr.Pricing = func(ctx context.Context, model string) any {
 			_, pricing, _, err := s.usagePricer(ctx, []string{model}, nil)
@@ -826,14 +828,6 @@ func New(cfg Config) *Server {
 		tr.Fetch = providers.LLMFetch(providers.LLMFetchOptions{DB: s.DB, DataDir: s.cfg.DataDir,
 			Debug:              func(line string) { th.SSEDebug([]string{line}) },
 			ResolveSystemProxy: s.systemProxy})
-		// B7: a turn runs its MCP calls on s.MCP (set further down, when Go
-		// owns the connections).
-		tr.MCP = func() turns.MCPHost {
-			if s.MCP == nil {
-				return nil
-			}
-			return s.MCP
-		}
 		// The in-app browser host, once the iab routes made it (below).
 		tr.IAB = func() turns.IABHost {
 			if s.Iab == nil {

@@ -112,6 +112,9 @@
     ],
     "ToolSearch": [
       "query",
+      "server",
+      "resource",
+      "operation",
       "type",
       "limit"
     ],
@@ -1297,9 +1300,13 @@
       },
       "output": {
         "query": "files",
-        "type": "all",
-        "limit": 20
+        "type": "all"
       }
+    },
+    {
+      "tool": "ToolSearch",
+      "input": {"query":" get_task ", "server":[" panel "], "resource":["task"], "operation":["READ"]},
+      "output": {"query":"get_task", "server":["panel"], "resource":["task"], "operation":["READ"], "type":"all"}
     },
     {
       "tool": "ToolSearch",

@@ -1,0 +1,28 @@
+✔ commander candidate matches measured bundle (0.6787ms)
+✔ explicit rollback closes a measured candidate (237.2167ms)
+✔ reject failed (2.65ms)
+✔ reject rollback (1.0808ms)
+✔ reject revision (1.7621ms)
+✔ reject source (0.8303ms)
+✔ reject config (0.7966ms)
+✔ reject runtime (0.7316ms)
+✔ reject omitted (0.7186ms)
+✔ reject failedProbe (0.8141ms)
+✔ reject g1 (0.7903ms)
+✔ reject artifact (0.8758ms)
+✔ reject completion (0.8245ms)
+✔ reject latency (1.1022ms)
+✔ reject hot (0.6394ms)
+✔ reject wrong (0.6442ms)
+✔ reject unauthorized (0.649ms)
+✔ reject fallback (0.6165ms)
+✔ missing raw sample fails reconstruction (239.5273ms)
+✔ failed host probe cannot qualify (227.453ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1088.9408

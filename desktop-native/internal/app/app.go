@@ -79,6 +79,8 @@ type threadState struct {
 
 // App is the whole UI state.
 type App struct {
+	reviewOnce sync.Once
+	reviews *reviewAuthority
 	win        *mygo.Window
 	post       func(func()) // tests: where update sends work when there is no window
 	postQuiet  func(func()) // tests: where updateIf sends it, not redrawing
@@ -810,6 +812,12 @@ func (a *App) openThread(id string) {
 	}
 	a.sbLeaveFresh(a.current, id) // sb_fresh.go: an untouched + chat goes
 	a.cv.page = ""
+	if a.current != id {
+		if g := a.collab.grant; g != nil {
+			g.clearTurn()
+		}
+		a.collab.grant = nil
+	}
 	a.current = id
 	a.rsRead(id)  // rs_readsync.go: read on every device
 	ux36Held = "" // ux36_mark_unread.go: opening a thread reads it

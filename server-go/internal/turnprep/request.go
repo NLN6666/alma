@@ -553,7 +553,9 @@ func (q *Request) applyChosen() {
 			}
 		}
 	default:
-		q.Tools = append([]string{}, g.Catalog...)
+		// B2: explicit nil/empty ActiveTools on a manually-chosen turn MUST stay empty
+		// and never restore the full g.Catalog.
+		q.Tools, q.chosenActive, q.chosenKeys, q.chosenGated = []string{}, []string{}, []string{}, true
 	}
 	if q.chosenWhy != "" {
 		q.Tools, q.ToolsWhy = nil, q.chosenWhy
