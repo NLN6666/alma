@@ -777,3 +777,4 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-30 00:14 · MCP-DRAFT · 已从 dev 移植 MCP、原生协同和只读 Advisor，限 Draft 评审。需针对新基线重新回放并核准。
 2026-12-30 00:25 · MCP-PR4 · 修复设置指定的记忆与网页 MCP 读取，保留普通工具授权和批准门禁。
 2026-12-30 00:29 · MCP-PR4 · 适配器修复与定向验证完成；原生协同、Advisor 的批准与回滚验收仍待处理。
+2026-12-30 00:33 · MCP-PR4 · PR 合并并同步至 38a8281bb；补充原生网页适配器授权修复与验证，未变更批准门禁。

@@ -37,12 +37,12 @@ export function mcpWebServer(): string | null {
 /** The server's search tool: web_search first, then a plain search; never a memory search. */
 export function pickSearchTool(tools: ToolLike[]): ToolLike | undefined {
     const ok = tools.filter(t => !/memor/i.test(t.name));
-    return ok.find(t => /web[_-]?search/i.test(t.name)) ?? ok.find(t => /^(search|google_search|bing_search|search_web)$/i.test(t.name));
+    return ok.find(t => /(^|__)web[_-]?search($|[_-])/i.test(t.name)) ?? ok.find(t => /^(search|google_search|bing_search|search_web)$/i.test(t.name));
 }
 
 /** The server's fetch tool: web_fetch first, then fetch / fetch_url / read_url. */
 export function pickFetchTool(tools: ToolLike[]): ToolLike | undefined {
-    return tools.find(t => /web[_-]?fetch/i.test(t.name)) ?? tools.find(t => /^(fetch|fetch_url|read_url|url_fetch)$/i.test(t.name));
+    return tools.find(t => /(^|__)web[_-]?fetch($|[_-])/i.test(t.name)) ?? tools.find(t => /^(fetch|fetch_url|read_url|url_fetch)$/i.test(t.name));
 }
 
 function argKey(tool: ToolLike, names: string[], fallback?: string): string | undefined {

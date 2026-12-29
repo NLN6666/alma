@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/searchlist"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 )
 
 // webMCPInGo: the "mcp" engine's calls run in Go when the turn's MCP
@@ -79,6 +81,18 @@ func mcpWebTools(host MCPHost, server string) []mcpWebTool {
 		}
 		for _, t := range sv.Tools {
 			n, _ := t.Val("name").(string)
+			if hints, ok := jsonx.AsObject(t.Val("annotations")); ok && (hints.Val("readOnlyHint") == false || hints.Val("destructiveHint") == true) {
+				continue
+			}
+			if meta, ok := jsonx.AsObject(t.Val("_meta")); ok {
+				if info, ok := jsonx.AsObject(meta.Val("alma.tool")); ok {
+					switch info.Val("operation") {
+					case nil, "UNKNOWN", "READ", "SEARCH":
+					default:
+						continue
+					}
+				}
+			}
 			s, _ := jsonx.AsObject(t.Val("inputSchema"))
 			out = append(out, mcpWebTool{name: n, schema: s})
 		}
@@ -89,9 +103,9 @@ func mcpWebTools(host MCPHost, server string) []mcpWebTool {
 
 var (
 	mcpWebMemoryRe      = lazyre.New(`memor`)
-	mcpWebSearchRe      = lazyre.New(`web[_-]?search`)
+	mcpWebSearchRe      = lazyre.New(`(^|__)web[_-]?search($|[_-])`)
 	mcpWebPlainSearchRe = lazyre.New(`^(search|google_search|bing_search|search_web)$`)
-	mcpWebFetchRe       = lazyre.New(`web[_-]?fetch`)
+	mcpWebFetchRe       = lazyre.New(`(^|__)web[_-]?fetch($|[_-])`)
 	mcpWebPlainFetchRe  = lazyre.New(`^(fetch|fetch_url|read_url|url_fetch)$`)
 )
 
@@ -297,7 +311,7 @@ func mcpWebCap(found []mcpWebResult, n int) []mcpWebResult {
 type mcpWeb struct {
 	server string
 	host   MCPHost
-	call   func(ctx context.Context, tool string, args *jsjson.Object) (any, error)
+	call   func(ctx context.Context, builtin, tool string, args *jsjson.Object) (any, error)
 }
 
 // newMCPWeb is the turn's mcpWeb for this call (nil: no MCP server
@@ -312,13 +326,47 @@ func (t *turn) newMCPWeb(ctx context.Context) (*mcpWeb, error) {
 	if !webMCPInGo(host) {
 		return nil, errNativeFallback
 	}
-	return &mcpWeb{server: server, host: host, call: func(c context.Context, tool string, args *jsjson.Object) (any, error) {
-		apiName := mcpclient.ToolID(server, tool)
+	view := host.View()
+	return &mcpWeb{server: server, host: host, call: func(c context.Context, builtin, tool string, args *jsjson.Object) (any, error) {
+		// The model selected the builtin, not an independently callable MCP
+		// capability. Only the adapter constructs these search/fetch arguments.
 		final := healMCPInput(host, server, tool, args)
-		if block, blocked := t.checkToolDispatch(apiName, final, "native_mcpweb"); blocked {
-			return block, nil
+		current := func() bool {
+			if c.Err() != nil || host.View() != view || mcpWebServerName(c, t.r.DB) != server {
+				return false
+			}
+			if sess := t.activePolicy(); sess != nil {
+				if sess.Revalidate() != toolpolicy.ReasonOK {
+					return false
+				}
+				p := sess.Principal()
+				if p.Role != toolpolicy.RoleMain || (p.AllowedServers != nil && !slices.Contains(p.AllowedServers, server)) ||
+					slices.Contains(p.DisabledTools, tool) || slices.Contains(p.DisabledTools, mcpclient.ToolID(server, tool)) ||
+					slices.Contains(p.DisabledTools, toolpolicy.CanonicalKey(toolpolicy.SourceMCP, server, tool)) {
+					return false
+				}
+			}
+			return true
 		}
-		return t.sendMCPTool(c, host, server, tool, final)
+		if _, blocked := t.checkToolDispatch(builtin, final, "native_mcpweb"); blocked || !current() {
+			return nil, errors.New("SCOPE_DENIED")
+		}
+		var result any
+		var err error
+		if manager, ok := host.(*mcpclient.Manager); ok {
+			input, parseErr := jsonx.Parse(jsjson.MustMarshal(final))
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			result, err = manager.ConfiguredRead(mcpclient.WithSession(c, turnSession(t.p)), view.Seq, server, tool, input)
+			result = fromJSONX(result)
+		} else {
+			result, err = t.sendMCPTool(c, host, server, tool, final)
+		}
+		if !current() {
+			return nil, errors.New("STALE_CONTEXT")
+		}
+		return result, err
 	}}, nil
 }
 
@@ -342,7 +390,7 @@ func (m *mcpWeb) search(ctx context.Context, query string, maxResults int) ([]mc
 		args.Set(ck, float64(maxResults))
 	}
 	log.Printf("[WebSearch] Using MCP server %s: %s", m.server, tool.name)
-	res, err := m.call(ctx, tool.name, args)
+	res, err := m.call(ctx, "WebSearch", tool.name, args)
 	if err != nil {
 		return nil, false, err
 	}
@@ -368,7 +416,7 @@ func (m *mcpWeb) fetch(ctx context.Context, rawURL string) (string, bool, error)
 	if k == "urls" {
 		value = []string{rawURL}
 	}
-	res, err := m.call(ctx, tool.name, jsjson.Obj(k, value))
+	res, err := m.call(ctx, "WebFetch", tool.name, jsjson.Obj(k, value))
 	if err != nil {
 		return "", false, err
 	}

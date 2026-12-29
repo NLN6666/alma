@@ -153,7 +153,7 @@ func TestConfiguredReadSnapshot(t *testing.T) {
 	m, _, _ := newTestManager(t, `{"mcpServers":{"test":{"command":$EXE,"env":{"MCP_TEST_SERVER":"ok"}}}}`)
 	ctx := context.Background()
 	m.Initialize(ctx)
-	seq := float64(m.View().Seq)
+	seq := m.View().Seq
 	args := jsonx.NewObject()
 	args.Set("text", "bound")
 	body := fmt.Sprintf(`{"op":"configuredRead","seq":%d,"serverName":"test","toolName":"echo","args":{"text":"bound"}}`, m.View().Seq)
@@ -162,11 +162,11 @@ func TestConfiguredReadSnapshot(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"text":"bound"`) {
 		t.Fatalf("configured read: %s", w.Body.String())
 	}
-	if _, err := m.configuredRead(ctx, seq, "test", "absent", args); err == nil {
+	if _, err := m.ConfiguredRead(ctx, seq, "test", "absent", args); err == nil {
 		t.Fatal("accepted an unlisted tool")
 	}
 	m.publish()
-	if _, err := m.configuredRead(ctx, seq, "test", "echo", args); err == nil {
+	if _, err := m.ConfiguredRead(ctx, seq, "test", "echo", args); err == nil {
 		t.Fatal("accepted a stale snapshot")
 	}
 }

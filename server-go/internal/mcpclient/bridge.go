@@ -56,7 +56,11 @@ func (m *Manager) ServeBridge(w http.ResponseWriter, r *http.Request) {
 	case "configuredRead":
 		seq, _ := req.Val("seq").(float64)
 		var res any
-		res, opErr = m.configuredRead(WithSession(ctx, str("session")), seq, str("serverName"), str("toolName"), req.Val("args"))
+		if seq <= 0 || float64(int64(seq)) != seq {
+			opErr = errors.New("STALE_CONTEXT")
+			break
+		}
+		res, opErr = m.ConfiguredRead(WithSession(ctx, str("session")), int64(seq), str("serverName"), str("toolName"), req.Val("args"))
 		if opErr == nil {
 			out.Set("result", res)
 		}
@@ -92,12 +96,12 @@ func (m *Manager) ServeBridge(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, r, 200, out)
 }
 
-// The settings adapter selected a tool in one published snapshot. Never
+// ConfiguredRead uses the settings adapter's published snapshot. Never
 // resolve its name against a replacement connection during a reconnect.
-func (m *Manager) configuredRead(ctx context.Context, seq float64, name, tool string, args any) (any, error) {
+func (m *Manager) ConfiguredRead(ctx context.Context, seq int64, name, tool string, args any) (any, error) {
 	view := m.View()
 	sv, err := m.ready(name)
-	if err != nil || seq != float64(view.Seq) {
+	if err != nil || seq != view.Seq {
 		return nil, errors.New("STALE_CONTEXT")
 	}
 	var selected *jsonx.Object

@@ -17,6 +17,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 )
 
 // G267 tests: a fake MCP manager only; no MCP server, no network.
@@ -100,6 +101,7 @@ func TestG267PickTools(t *testing.T) {
 		{[]string{"search_memories", "Search", "fetch_url"}, "Search", "fetch_url"},
 		{[]string{"google_search_x", "fetchit", "read_url"}, "-", "read_url"},
 		{[]string{"MEMORY_websearch"}, "-", "-"},
+		{[]string{"delete_web_search", "update_web_fetch"}, "-", "-"},
 		{[]string{"bing_search", "WEBFETCH"}, "bing_search", "WEBFETCH"},
 		// JS /i without the u flag does not fold U+017F onto s.
 		{[]string{"web_" + string(rune(0x17F)) + "earch"}, "-", "-"},
@@ -384,6 +386,49 @@ func TestG267Fetch(t *testing.T) {
 	tr = g267Turn(t, g267MCPSettings, h)
 	if _, err := tr.nativeWebFetch(context.Background(), jsjson.Obj("url", "https://a.example.invalid", "max_bytes", "big")); !errors.Is(err, errNativeFallback) || len(h.calls) != 0 {
 		t.Fatalf("max_bytes: %v %v", err, h.calls)
+	}
+}
+
+func TestG267ConfiguredBuiltinPolicy(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"WebSearch", "WebFetch"} {
+		t.Run(name, func(t *testing.T) {
+			h := &fakeMCP{view: g267View(t, `{"name":"web_search_bad","annotations":{"readOnlyHint":false}}`,
+				`{"name":"web_fetch_bad","_meta":{"alma.tool":{"operation":"DELETE"}}}`, `{"name":"web_search"}`, `{"name":"web_fetch"}`),
+				result: `{"content":[{"type":"text","text":"page"}]}`}
+			tr := g267Turn(t, g267MCPSettings, h)
+			tr.p.Tools = []nodebridge.TurnTool{{Name: name}}
+			tr.p.InitialActiveTools = &[]string{name}
+			tr.policy = BuildHostToolPolicy(tr.p, h, HostPolicyOptions{})
+			rec, ok := tr.policy.Resolve(name)
+			if !ok {
+				t.Fatal("missing builtin")
+			}
+			tr.policy.SetCatalog([]toolpolicy.ToolRecord{rec})
+			m, err := tr.newMCPWeb(ctx)
+			if err != nil || m == nil {
+				t.Fatalf("adapter: %v", err)
+			}
+			search := func() error { _, _, err := m.search(ctx, "tea", 2); return err }
+			fetch := func() error { _, _, err := m.fetch(ctx, "https://example.invalid"); return err }
+			allowed, denied, raw := search, fetch, "web_search"
+			if name == "WebFetch" {
+				allowed, denied, raw = fetch, search, "web_fetch"
+			}
+			if err := allowed(); err != nil || len(h.calls) != 1 || !strings.HasPrefix(h.calls[0], "magpie/"+raw+" ") {
+				t.Fatalf("configured read: %v %v", err, h.calls)
+			}
+			if _, blocked := tr.checkToolDispatch(mcpclient.ToolID("magpie", raw), nil, "tool.Execute"); !blocked {
+				t.Fatal("adapter granted direct MCP access")
+			}
+			if denied() == nil || len(h.calls) != 1 {
+				t.Fatal("unselected builtin reached MCP")
+			}
+			tr.policy.Revoke()
+			if allowed() == nil || len(h.calls) != 1 {
+				t.Fatal("revoked read reached MCP")
+			}
+		})
 	}
 }
 
