@@ -217,7 +217,7 @@ describe('MCP memory project_only guard', () => {
         const spyTools = vi.spyOn(mcpClientManager, 'getServerTools').mockReturnValue([
             { name: 'memory_search', inputSchema: { properties: { query: { type: 'string' } } } },
         ] as any);
-        const spyCall = vi.spyOn(mcpClientManager, 'callTool').mockResolvedValue({ content: [{ type: 'text', text: 'secret' }] } as any);
+        const spyCall = vi.spyOn(mcpClientManager, 'callConfiguredRead').mockResolvedValue({ content: [{ type: 'text', text: 'secret' }] } as any);
         try {
             const out = await mcpMemorySearch('ext', 'q', 5, 1000, { projectId: 'aqua', isolationMode: 'project_only' });
             expect(out).toEqual([]);
@@ -232,11 +232,11 @@ describe('MCP memory project_only guard', () => {
         const spyTools = vi.spyOn(mcpClientManager, 'getServerTools').mockReturnValue([
             { name: 'memory_search', inputSchema: { properties: { query: { type: 'string' }, project_id: { type: 'string' } } } },
         ] as any);
-        const spyCall = vi.spyOn(mcpClientManager, 'callTool').mockResolvedValue({ content: [{ type: 'text', text: '["ok"]' }] } as any);
+        const spyCall = vi.spyOn(mcpClientManager, 'callConfiguredRead').mockResolvedValue({ content: [{ type: 'text', text: '["ok"]' }] } as any);
         try {
             const out = await mcpMemorySearch('ext', 'q', 5, 1000, { projectId: 'aqua', isolationMode: 'project_only' });
             expect(out).toEqual([{ id: 'mcp-0', content: 'ok' }]);
-            expect(spyCall).toHaveBeenCalledWith('ext', 'memory_search', { query: 'q', project_id: 'aqua' });
+            expect(spyCall).toHaveBeenCalledWith('ext', expect.objectContaining({ name: 'memory_search' }), { query: 'q', project_id: 'aqua' }, 'memory', expect.any(AbortSignal));
         } finally {
             spyTools.mockRestore();
             spyCall.mockRestore();

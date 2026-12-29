@@ -122,9 +122,9 @@ export function capSearchResults(results: McpWebResult[], max: number): McpWebRe
     return [...results.filter(r => r.url).slice(0, max), ...results.filter(r => !r.url)];
 }
 
-async function call(server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+async function call(server: string, tool: ToolLike, args: Record<string, unknown>, kind: 'search' | 'fetch', signal?: AbortSignal): Promise<unknown> {
     if (signal?.aborted) throw new Error('This operation was aborted');
-    const run = mcpClientManager.callTool(server, tool, args);
+    const run = mcpClientManager.callConfiguredRead(server, tool, args, kind, signal);
     if (!signal) return run;
     return Promise.race([
         run,
@@ -140,7 +140,7 @@ export async function mcpWebSearch(server: string, query: string, maxResults: nu
     const countKey = argKey(tool, ['max_results', 'maxResults', 'count', 'limit', 'num_results', 'numResults']);
     if (countKey) args[countKey] = maxResults;
     console.log(`[WebSearch] Using MCP server ${server}: ${tool.name}`);
-    return capSearchResults(parseSearchResult(await call(server, tool.name, args, signal), query), Math.max(maxResults, 1));
+    return capSearchResults(parseSearchResult(await call(server, tool, args, 'search', signal), query), Math.max(maxResults, 1));
 }
 
 /** Fetch through the chosen server; null when it has no fetch tool. */
@@ -149,7 +149,7 @@ export async function mcpWebFetch(server: string, url: string, signal?: AbortSig
     if (!tool) return null;
     console.log(`[WebFetch] Using MCP server ${server}: ${tool.name}`);
     const key = argKey(tool, ['url', 'uri', 'link', 'urls'], 'url')!;
-    const text = mcpText(await call(server, tool.name, { [key]: key === 'urls' ? [url] : url }, signal));
+    const text = mcpText(await call(server, tool, { [key]: key === 'urls' ? [url] : url }, 'fetch', signal));
     if (!text) throw new Error(`${server} returned nothing for ${url}.`);
     return text;
 }

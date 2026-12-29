@@ -923,14 +923,65 @@ class MCPClientManager extends EventEmitter {
         return records;
     }
 
+    // The settings adapters are not model-selected tools. Bind one read to
+    // the configured source, the selected definition and these exact inputs.
+    async callConfiguredRead(
+        server: string,
+        tool: { name: string },
+        args: Record<string, unknown>,
+        kind: 'memory' | 'search' | 'fetch',
+        signal?: AbortSignal
+    ) {
+        const instance = this.servers.get(server);
+        const raw = instance?.tools.find(t => t === tool);
+        if (!instance?.initialized || !raw || invocation.getStore() || (instance.config && 'authority' in instance.config)) throw Error('SCOPE_DENIED');
+        const record = this.records().get(raw)!;
+        const bridge = this.goMCP;
+        const seq = this.goSeq;
+        const input = digest(args);
+        let configured: () => string | null;
+        let pick: (tools: MCPTool[]) => { name: string } | undefined;
+        if (kind === 'memory') {
+            const memory = await import('./mcpMemory');
+            configured = memory.mcpMemoryServer;
+            pick = memory.pickMemorySearchTool;
+        } else {
+            const web = await import('./tools/mcpWeb');
+            configured = web.mcpWebServer;
+            pick = kind === 'search' ? web.pickSearchTool : web.pickFetchTool;
+        }
+        const current = () =>
+            this.goMCP === bridge && this.goSeq === seq && this.servers.get(server) === instance &&
+            configured() === server && pick(this.getServerTools(server)) === raw;
+        if (!current() || signal?.aborted || !['UNKNOWN', 'SEARCH', 'READ'].includes(record.operation)) throw Error('SCOPE_DENIED');
+        const scope = {
+            principal: `settings:${kind}`, workspace: '', role: 'main' as const, policyRevision: record.revision, current,
+            grants: new Map([[record.key, {
+                revision: record.revision,
+                effect: { readOnly: true, external: true, destructive: false },
+                target: (value: Record<string, unknown>) => digest(value) === input,
+            }]]),
+        };
+        return invocation.run({ scope, name: record.apiName, signal }, () =>
+            this.dispatchTool(instance, raw, args, record, bridge ? seq : undefined)
+        );
+    }
+
     async callTool(serverName: string, toolName: string, args: any, expected?: RecordInfo): Promise<any> {
         const context = invocation.getStore();
         const instance = this.servers.get(serverName);
         const raw = instance?.tools.find(t => t.name === toolName);
         // A bridge with no revision-bound dispatch protocol cannot consume a Node grant.
         if (!context || !expected || !instance?.initialized || !raw || this.goMCP || context.name !== expected.apiName) throw Error('SCOPE_DENIED');
+        return this.dispatchTool(instance, raw, args, expected);
+    }
+
+    private async dispatchTool(instance: MCPServerInstance, raw: MCPTool, args: unknown, expected: RecordInfo, seq?: number) {
+        const context = invocation.getStore()!;
+        const serverName = expected.server;
+        const toolName = raw.name;
         const current = () =>
-            !this.goMCP &&
+            (seq === undefined ? !this.goMCP : this.goSeq === seq) &&
             this.servers.get(serverName) === instance &&
             instance.initialized &&
             instance.currentConfig?.() !== false &&
@@ -954,7 +1005,9 @@ class MCPClientManager extends EventEmitter {
             expected,
             normalized,
             current,
-            () => instance.client.callTool({ name: toolName, arguments: normalized }, undefined, { timeout: 600000, signal: context.signal }),
+            () => seq === undefined
+                ? instance.client.callTool({ name: toolName, arguments: normalized }, undefined, { timeout: 600000, signal: context.signal })
+                : this.goCall('configuredRead', { seq, serverName, toolName, args: normalized, session: currentLlmSession() }).then(r => r.result),
             context.signal,
             authority
         ).finally(() => context.closeStream?.());

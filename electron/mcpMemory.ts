@@ -158,30 +158,26 @@ export async function mcpMemorySearch(
     const folderKey = context?.projectFolder ? projectFolderKey(props) : undefined;
     if (folderKey) args[folderKey] = context?.projectFolder;
     console.log(`[Memory] Using MCP server ${server}: ${tool.name}`);
-    let isLate = false;
     const ask = async () => {
+        const controller = new AbortController();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<never>((_, reject) => {
             timer = setTimeout(() => {
-                isLate = true;
                 reject(new Error(`${server} did not answer within ${Math.round(timeoutMs / 1000)}s`));
+                controller.abort();
             }, timeoutMs);
         });
         try {
-            const result = await Promise.race([mcpClientManager.callTool(server, tool.name, { ...args }), late]);
-            return parseMemoryResult(result).slice(0, Math.max(limit, 1));
+            return await Promise.race([mcpClientManager.callConfiguredRead(server, tool, { ...args }, 'memory', controller.signal), late]);
         } finally {
             clearTimeout(timer);
         }
     };
-    try {
-        return await ask();
-    } catch (error) {
-        // A server that can't take the folder (one on another computer)
-        // still has the memories that belong to no project.
-        if (!folderKey || isLate) throw error;
-        console.warn(`[Memory] ${server} didn't take the project folder, asking without it:`, error);
+    let result = await ask();
+    // Retry only a tool's own refusal, never a timeout or revoked grant.
+    if (folderKey && (result as { isError?: boolean } | null)?.isError) {
         delete args[folderKey];
-        return await ask();
+        result = await ask();
     }
+    return parseMemoryResult(result).slice(0, Math.max(limit, 1));
 }

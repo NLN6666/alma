@@ -872,6 +872,10 @@ func (m *Manager) CallTool(ctx context.Context, serverName, toolName string, arg
 	if err != nil {
 		return nil, err
 	}
+	return m.callOn(ctx, sv, toolName, args, hasArgs)
+}
+
+func (m *Manager) callOn(ctx context.Context, sv *server, toolName string, args any, hasArgs bool) (any, error) {
 	p := jsonx.NewObject()
 	p.Set("name", toolName)
 	if hasArgs {

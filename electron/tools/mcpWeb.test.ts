@@ -8,7 +8,7 @@ vi.mock('../database-sqlite', () => ({
     databaseService: { getSettings: () => (settings ? { settingsData: JSON.stringify(settings) } : null) },
 }));
 vi.mock('../mcp-client', () => ({
-    mcpClientManager: { getServerTools: (s: string) => tools.get(s) ?? [], callTool: (...a: unknown[]) => callTool(...a) },
+    mcpClientManager: { getServerTools: (s: string) => tools.get(s) ?? [], callConfiguredRead: (...a: unknown[]) => callTool(...a) },
 }));
 
 const { mcpWebServer, pickSearchTool, pickFetchTool, parseSearchResult, capSearchResults, mcpWebSearch, mcpWebFetch } = await import('./mcpWeb');
@@ -87,7 +87,7 @@ describe('calls', () => {
         tools.set('magpie', [{ name: 'web_search', inputSchema: { properties: { q: {}, count: {} } } }]);
         callTool.mockResolvedValue(text(JSON.stringify([{ title: 'A', url: 'https://a.test' }])));
         const r = await mcpWebSearch('magpie', 'hello', 5);
-        expect(callTool).toHaveBeenCalledWith('magpie', 'web_search', { q: 'hello', count: 5 });
+        expect(callTool).toHaveBeenCalledWith('magpie', tools.get('magpie')![0], { q: 'hello', count: 5 }, 'search', undefined);
         expect(r).toEqual([{ title: 'A', url: 'https://a.test', snippet: undefined, markdown: undefined }]);
     });
 
@@ -102,7 +102,7 @@ describe('calls', () => {
         tools.set('magpie', [{ name: 'web_fetch', inputSchema: { properties: { url: {} } } }]);
         callTool.mockResolvedValue(text('# Page'));
         expect(await mcpWebFetch('magpie', 'https://a.test')).toBe('# Page');
-        expect(callTool).toHaveBeenCalledWith('magpie', 'web_fetch', { url: 'https://a.test' });
+        expect(callTool).toHaveBeenCalledWith('magpie', tools.get('magpie')![0], { url: 'https://a.test' }, 'fetch', undefined);
     });
 
     it('wraps a single URL for fetch tools that declare urls, such as Exa', async () => {
@@ -111,7 +111,7 @@ describe('calls', () => {
         callTool.mockResolvedValue(text('# Page'));
         expect(await mcpWebFetch('exa', 'https://a.test')).toBe('# Page');
         expect(callTool).toHaveBeenCalledTimes(1);
-        expect(callTool).toHaveBeenCalledWith('exa', 'web_fetch_exa', { urls: ['https://a.test'] });
+        expect(callTool).toHaveBeenCalledWith('exa', tools.get('exa')![0], { urls: ['https://a.test'] }, 'fetch', undefined);
     });
 
     it('stops waiting when the turn is aborted', async () => {
