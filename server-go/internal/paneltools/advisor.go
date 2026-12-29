@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
 )
 
 func AdvisorEnabled() bool {
@@ -20,6 +22,10 @@ func AdvisorEnabled() bool {
 		return false
 	}
 	defer dir.Close()
+	migrated, err := toolpolicy.MigrationArtifacts(dir)
+	if err != nil {
+		return false
+	}
 	read := func(name, hash string) []byte {
 		data, err := dir.ReadFile(name)
 		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
@@ -34,6 +40,9 @@ func AdvisorEnabled() bool {
 		return false
 	}
 	for file, hash := range record.Artifacts {
+		if replacement, ok := migrated[file]; ok {
+			hash = replacement
+		}
 		if read(file, hash) == nil {
 			return false
 		}

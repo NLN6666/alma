@@ -38,6 +38,9 @@ func (s *Server) CheckStageGate(stage, evidencePath string) error {
 		if err := toolpolicy.VerifyG1Gate(evidencePath, "p0-v1", "synthetic-u1-v1"); err != nil {
 			return err
 		}
+		if os.Getenv("ALMA_LOCAL_MODELS_ONLY") != "1" {
+			return fmt.Errorf("G1_GATE_LOCAL_MODELS_REQUIRED")
+		}
 		return nil
 	case "P0", "P1", "P2", "P3", "G1":
 		return nil

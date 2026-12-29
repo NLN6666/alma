@@ -53,6 +53,7 @@ func startPanelRunner(t *testing.T, extra ...string) *g1FixtureHost {
 	}
 	f := newG1Host(t)
 	t.Setenv("ALMA_COLLAB_NATIVE", "1")
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 	t.Setenv("ALMA_G1_GATE_EVIDENCE", "../../../shared/mcp-p0/g1-pass.json")
 	for _, stmt := range []string{"UPDATE chat_threads SET id='bound', workspace_id='workspace', model='test:m'", "UPDATE workspaces SET id='workspace'", "UPDATE providers SET id='test'"} {
 		if _, err := f.s.DB().Exec(stmt); err != nil {

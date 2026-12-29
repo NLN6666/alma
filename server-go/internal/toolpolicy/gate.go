@@ -46,6 +46,18 @@ type G1GateEvidence struct {
 // configuration, failures and all artifact hashes. A replay cannot self-promote.
 const approvedG1 = "998d6ed8fe9e799ba2c226167807e8281a778cb818260a77700f79e49f0e8679"
 
+// The imported records are immutable. Only this separately reviewed delta
+// can bind their historical script and CLI references to the dev checkout.
+func MigrationArtifacts(root *os.Root) (map[string]string, error) {
+	raw, err := root.ReadFile("shared/mcp-g3/dev-migration.json")
+	var migration struct{ Artifacts map[string]string }
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))) != "83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b" ||
+		json.Unmarshal(raw, &migration) != nil {
+		return nil, fmt.Errorf("G1_GATE_INVALID: missing or unapproved dev migration")
+	}
+	return migration.Artifacts, nil
+}
+
 func VerifyG1Gate(path, expectedVersion, expectedPolicy string) error {
 	return checkEvidence(path, expectedVersion, expectedPolicy, true)
 }
@@ -135,6 +147,17 @@ func checkEvidence(path, expectedVersion, expectedPolicy string, requireApproval
 		return err
 	}
 	defer root.Close()
+	if requireApproval || fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))) == "13e4db31bb934a26cdcbbf94c2d826e61748b856aa9f8808b89b534e68c0fd16" {
+		migrated, err := MigrationArtifacts(root)
+		if err != nil {
+			return err
+		}
+		for name, hash := range migrated {
+			if _, exists := ev.Artifacts[name]; exists {
+				ev.Artifacts[name] = hash
+			}
+		}
+	}
 	for _, file := range []string{"server-go/docs/go-g1.json", "server-go/docs/go-normalization.json", "shared/mcp-p0/ts-normalization.json", "shared/mcp-p0/ts-go-diff.json", "shared/mcp-p0/ts-g1.json", "shared/mcp-p0/g1-host.json", "shared/mcp-p0/g1-runs.json", "shared/mcp-p0/ts-go-bridge.json", "shared/mcp-p0/ts-timing.json"} {
 		if ev.Artifacts[file] == "" {
 			return fmt.Errorf("G1_GATE_INVALID: missing %s", file)

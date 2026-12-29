@@ -162,7 +162,8 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 	var r nativeRequest
 	t := g.turn.Load()
 	denied := map[string]string{"error": "SCOPE_DENIED"}
-	if len(raw) > 65536 || json.Unmarshal(raw, &r) != nil || r.Model != g.model || r.WorkspaceID != g.edge.Workspace || !g.live(t) {
+	if !g.localPilot() || len(raw) > 65536 || json.Unmarshal(raw, &r) != nil || r.Model != g.model || r.WorkspaceID != g.edge.Workspace || !g.live(t) ||
+		!g.client.CollabLocalModelsOnly(ctx) {
 		return 403, denied
 	}
 	current := func() bool {
@@ -182,8 +183,7 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 			return 403, denied
 		}
 		if g.edge.Task != "" {
-			scope, err := learningPost(ctx, g.panel, id, learningRequest{Op: "scope"})
-			if err != nil || scope.Policy.LocalOnly && !g.client.CollabLocalModelsOnly(ctx) || !current() {
+			if _, err := learningPost(ctx, g.panel, id, learningRequest{Op: "scope"}); err != nil || !current() {
 				return 403, denied
 			}
 			catalog["scope"] = "node"

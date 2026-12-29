@@ -52,7 +52,9 @@ type Binding struct {
 
 func Enabled() bool {
 	search, policy := os.Getenv("ALMA_MCP_SEARCH"), os.Getenv("ALMA_MCP_POLICY")
-	return os.Getenv("ALMA_COLLAB_NATIVE") == "1" && (search == "" || search == "local") && (policy == "" || policy == "on") && toolpolicy.VerifyG1Gate(os.Getenv("ALMA_G1_GATE_EVIDENCE"), "p0-v1", "synthetic-u1-v1") == nil
+	return os.Getenv("ALMA_LOCAL_MODELS_ONLY") == "1" && os.Getenv("ALMA_COLLAB_NATIVE") == "1" &&
+		(search == "" || search == "local") && (policy == "" || policy == "on") &&
+		toolpolicy.VerifyG1Gate(os.Getenv("ALMA_G1_GATE_EVIDENCE"), "p0-v1", "synthetic-u1-v1") == nil
 }
 func (b Binding) body(name string, args any) map[string]any {
 	return map[string]any{"thread": b.Thread, "action": "native", "model": b.Model, "workspaceId": b.Workspace, "ref": b.Ref, "tool": name, "args": args}

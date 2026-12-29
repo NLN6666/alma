@@ -60,6 +60,7 @@ func TestG2Desktop(t *testing.T) {
 	}
 	r := newRig(t, nil, false)
 	t.Setenv("ALMA_COLLAB_NATIVE", "1")
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 	t.Setenv("ALMA_G1_GATE_EVIDENCE", "../../../shared/mcp-p0/g1-pass.json")
 	cmd := exec.CommandContext(t.Context(), filepath.Join("..", "..", "..", "g2-host.test.exe"), "-test.run=^TestCollabSavedEdgeTurn$", "-test.v")
 	cmd.Env = append(os.Environ(), "G2_HOST_PORT="+strings.TrimPrefix(r.srv.URL, "http://127.0.0.1:"))

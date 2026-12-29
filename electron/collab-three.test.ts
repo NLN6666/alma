@@ -78,6 +78,7 @@ it.runIf(process.env.G2_DESKTOP === '1').each(['node', 'workspace'])(
             const [socket] = await connected;
             iabNativeHost.attach(socket);
             vi.stubEnv('ALMA_G1_GATE_EVIDENCE', 'shared/mcp-p0/g1-pass.json');
+            vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '1');
             vi.stubEnv('ALMA_COLLAB_NATIVE', '1');
             vi.stubEnv('ALMA_COLLAB_CLI', undefined);
             manager.saveConfig({

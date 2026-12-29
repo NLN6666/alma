@@ -36,6 +36,11 @@ func TestG1ApprovedBundle(t *testing.T) {
 	t.Setenv("ALMA_MCP_POLICY", "")
 	path := "../../../shared/mcp-p0/g1-pass.json"
 	t.Setenv("ALMA_G1_GATE_EVIDENCE", path)
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "")
+	if s.CheckStageGate("P4", "") == nil {
+		t.Fatal("pilot admitted without model isolation")
+	}
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 	for _, stage := range []string{"P4", "P5"} {
 		if err := s.CheckStageGate(stage, ""); err != nil {
 			t.Fatal(err)
@@ -44,6 +49,24 @@ func TestG1ApprovedBundle(t *testing.T) {
 	if s.CheckStageGate("P6", "") == nil {
 		t.Fatal("missing G2")
 	}
+	t.Run("local migration", func(t *testing.T) {
+		root, err := filepath.Abs("../../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("ALMA_G3_ROOT", root)
+		t.Setenv("ALMA_MCP_SEARCH", "local")
+		t.Setenv("ALMA_MCP_POLICY", "on")
+		t.Setenv("ALMA_COLLAB_NATIVE", "1")
+		t.Setenv("ALMA_ADVISOR_DELEGATE", "1")
+		if err := s.CheckStageGate("Advisor", ""); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("ALMA_MCP_POLICY", "off")
+		if s.CheckStageGate("Advisor", "") == nil {
+			t.Fatal("rollback left delegation enabled")
+		}
+	})
 	t.Setenv("ALMA_MCP_SEARCH", "legacy")
 	if s.CheckStageGate("P4", "") == nil {
 		t.Fatal("rollback")
@@ -102,6 +125,23 @@ func TestG1ApprovedBundle(t *testing.T) {
 					}
 				}
 				if err := os.WriteFile(p, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.CheckStageGate("P4", p); err == nil || !strings.Contains(err.Error(), "migration") {
+					t.Fatalf("historical evidence alone: %v", err)
+				}
+				const migration = "shared/mcp-g3/dev-migration.json"
+				delta, err := os.ReadFile(filepath.Join("../../..", migration))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Join(dir, "shared/mcp-g3"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, migration), delta, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.CheckStageGate("P4", p); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(filepath.Join(dir, "shared/mcp-p0/g1-host.json"), []byte("{}"), 0600); err != nil {

@@ -27,6 +27,7 @@ export async function runLocalMain(selected: Record<string, any>, initialKeys: s
     if (!addr || typeof addr === 'string') throw Error('no socket');
     for (const [k, v] of Object.entries({
         ALMA_G3_ROOT: process.cwd(),
+        ALMA_LOCAL_MODELS_ONLY: '1',
         ALMA_MCP_SEARCH: 'local',
         ALMA_MCP_POLICY: 'on',
         ALMA_COLLAB_NATIVE: '1',

@@ -1,19 +1,64 @@
-import { expect, it } from 'vitest';
-import { panelEnabled, enforceP3Configuration } from './mcp-stage';
+import { expect, it, vi } from 'vitest';
+import { modelFetch, localModelMessage } from './model-destination';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { advisorEnabled, panelEnabled, enforceP3Configuration } from './mcp-stage';
+
+it('requires the migration for historical evidence and revokes delegation on CLI drift', () => {
+    const root = mkdtempSync(join(tmpdir(), 'alma-migration-'));
+    const env = {
+        ...process.env, ALMA_G3_ROOT: root, ALMA_G1_GATE_EVIDENCE: join(root, 'shared/mcp-p0/g1-pass.json'),
+        ALMA_LOCAL_MODELS_ONLY: '1', ALMA_COLLAB_NATIVE: '1', ALMA_MCP_SEARCH: 'local', ALMA_MCP_POLICY: 'on', ALMA_ADVISOR_DELEGATE: '1',
+    };
+    const copy = (file: string) => cpSync(resolve(file), join(root, file), { recursive: true });
+    try {
+        for (const file of ['shared/mcp-p0', 'shared/mcp-g2', 'server-go/docs', 'server-go/internal/paneltools/catalog.json',
+            'electron/collab-t29-control.cjs', 'electron/mcp-g1-replay.sh', 'bin/alma']) copy(file);
+        expect(panelEnabled(env)).toBe(false);
+        expect(advisorEnabled(env)).toBe(false);
+        copy('shared/mcp-g3/dev-migration.json');
+        expect(panelEnabled(env)).toBe(true);
+        expect(advisorEnabled(env)).toBe(true);
+        expect(advisorEnabled({ ...env, ALMA_LOCAL_MODELS_ONLY: '0' })).toBe(false);
+        expect(advisorEnabled({ ...env, ALMA_MCP_SEARCH: 'legacy' })).toBe(false);
+        writeFileSync(join(root, 'bin/alma'), 'changed');
+        expect(advisorEnabled(env)).toBe(false);
+        writeFileSync(join(root, 'electron/mcp-g1-replay.sh'), 'changed');
+        expect(panelEnabled(env)).toBe(false);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+it('blocks a remote endpoint even for the pilot provider and model', async () => {
+    vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '1');
+    try {
+        const send = vi.fn<typeof fetch>();
+        const provider = { id: 'test', baseURL: 'https://cloud.invalid/v1' };
+        await expect(modelFetch(send)(provider.baseURL + '/chat/completions', {
+            method: 'POST', body: JSON.stringify({ model: 'm' }),
+        })).rejects.toThrow(localModelMessage);
+        expect(send).not.toHaveBeenCalled();
+    } finally {
+        vi.unstubAllEnvs();
+    }
+});
 
 it('C39 rollback restores eligible CLI without overriding explicit disable', () => {
     for (const cli of [undefined, 'off']) {
-        const env = { APP_ROOT: '', VITE_PUBLIC: '', ALMA_G1_GATE_EVIDENCE: 'shared/mcp-p0/g1-record.json', ALMA_COLLAB_NATIVE: '1', ALMA_COLLAB_CLI: cli };
+        const env = { APP_ROOT: '', VITE_PUBLIC: '', ALMA_LOCAL_MODELS_ONLY: '1', ALMA_G1_GATE_EVIDENCE: 'shared/mcp-p0/g1-record.json', ALMA_COLLAB_NATIVE: '1', ALMA_COLLAB_CLI: cli };
         enforceP3Configuration(env);
         expect(env.ALMA_COLLAB_CLI).toBe(cli);
     }
 });
 
 it('C38 accepts only the approved local bundle and closes on rollback', () => {
-    const env = { APP_ROOT: '', VITE_PUBLIC: '', ALMA_G1_GATE_EVIDENCE: 'shared/mcp-p0/g1-pass.json', ALMA_COLLAB_NATIVE: '1', ALMA_ADVISOR: '1' };
+    const env = { APP_ROOT: '', VITE_PUBLIC: '', ALMA_LOCAL_MODELS_ONLY: '1', ALMA_G1_GATE_EVIDENCE: 'shared/mcp-p0/g1-pass.json', ALMA_COLLAB_NATIVE: '1', ALMA_ADVISOR: '1' };
     expect(panelEnabled(env)).toBe(true);
     expect(enforceP3Configuration(env)).toEqual(['ALMA_ADVISOR']);
     for (const change of [
+        { ALMA_LOCAL_MODELS_ONLY: '' },
         { ALMA_G1_GATE_EVIDENCE: '' },
         { ALMA_G1_GATE_EVIDENCE: 'shared/mcp-p0/g1-record.json' },
         { ALMA_MCP_POLICY: 'off' },

@@ -1,8 +1,18 @@
 # MCP 工具发现、原生协同与只读 Advisor 评审说明
 
+## dev 本机迁移批准
+
+`1cce255b27` 基线的[迁移清单](dev-migration.json)仅适用于 Windows amd64、Go 1.27.3、Node 24.22.2 的本机 B3 合成夹具。原生协同只接受 `https://127.0.0.1:端口` 测试面板及 `test:m` 或 `test:alma-g3-2c4a93798`，只读 Advisor 仅接受后者。默认关闭，不授权生产、B4 或发布。未重测模型完成率或延迟。
+
+在仓库根目录运行 `node electron/advisor-approval.mjs` 可复核导入祖先、迁移基线与证据摘要。旧批准包不能单独启用。迁移清单只绑定当前的 `electron/mcp-g1-replay.sh` 和 `bin/alma`，不改写历史成绩。清单缺失或不匹配时拒绝启用；脚本失配同时关闭两级，CLI 失配关闭 Advisor。
+
+本机夹具需显式设置 `ALMA_LOCAL_MODELS_ONLY=1`、`ALMA_COLLAB_NATIVE=1`、`ALMA_G1_GATE_EVIDENCE=<仓库绝对路径>/shared/mcp-p0/g1-pass.json`、`ALMA_MCP_SEARCH=local`、`ALMA_MCP_POLICY=on`。委托还要求 `ALMA_G3_ROOT=<仓库绝对路径>` 和 `ALMA_ADVISOR_DELEGATE=1`。关闭委托用 `ALMA_ADVISOR_DELEGATE=0`；关闭原生协同用 `ALMA_COLLAB_NATIVE=0`，显式禁用 CLI 的设置仍优先。仅在测试进程内设置，不写入日常环境。
+
+## 原 Draft 状态（迁移批准前）
+
 本地 Draft 基于 `dev` 的 `56b19a0d6`，移植 `3485736e0..bfea3651c` 的实现、测试和必要实验记录。未移入宿主快照或原工作台账。桌面端沿用前台线程与 `hasActiveSession()` 预览态限制，写前由 `verifyAvatarToken` 核验账号、项目与权限，派发前再次检查本轮授权。
 
-**当前分支未获 G1/G2 批准，原生协同和 Advisor 不能启用。** 历史材料用于复核实验，原 `g1-pass.json` 和 `r8-pass.json` 不授予此分支权限。按 LF 复算，G1 符合 24/25，R8 符合 75/77。两者均受 `electron/mcp-g1-replay.sh` 移除本机 PATH 影响，R8 还依赖旧版 `bin/alma`。保留 dev CLI 和全部校验。`a16471f18` 不在新分支祖先中。后续应针对实际候选重新生成证据、核准并回归，不能直接沿用历史结论。
+移植时按 LF 复算，G1 符合 24/25，R8 符合 75/77。两者均受 `electron/mcp-g1-replay.sh` 移除本机 PATH 影响，R8 还依赖旧版 `bin/alma`。`a16471f18` 不在新分支祖先中，不能直接沿用历史结论。
 
 ## 2026-12-30 本地定向检查
 

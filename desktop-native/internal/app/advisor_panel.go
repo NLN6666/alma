@@ -28,9 +28,14 @@ func (a *App) localReviewSource() {
 		}
 	})
 }
-func (a *App) reviewAvailable(g *panelGrant) bool {
+func (g *panelGrant) localPilot() bool {
 	u, err := url.Parse(g.panel)
-	if err != nil || u.Scheme != "https" || u.Hostname() != "127.0.0.1" || u.Port() == "" || g.edge.Task == "" || g.model != "test:"+localReviewModel || os.Getenv("ALMA_G3_ROOT") == "" {
+	return err == nil && u.Scheme == "https" && u.Hostname() == "127.0.0.1" && u.Port() != "" && u.User == nil &&
+		(g.model == "test:m" || g.model == "test:"+localReviewModel)
+}
+
+func (a *App) reviewAvailable(g *panelGrant) bool {
+	if !g.localPilot() || g.edge.Task == "" || g.model != "test:"+localReviewModel || os.Getenv("ALMA_G3_ROOT") == "" {
 		return false
 	}
 	a.localReviewSource()

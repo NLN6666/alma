@@ -1,0 +1,19 @@
+{
+  "version": "dev-migration-v1",
+  "base": "1cce255b2732e97398401c662a41a6ff323f5cbe",
+  "import": "e47e556a2ab0287d1686f814fee806af23099a71",
+  "policy": "synthetic-u1-v1",
+  "scope": "Windows amd64 B3 loopback fixtures only",
+  "B4": false,
+  "rolledBack": false,
+  "modelPerformanceRetested": false,
+  "historical": {
+    "shared/mcp-p0/g1-record.json": "13e4db31bb934a26cdcbbf94c2d826e61748b856aa9f8808b89b534e68c0fd16",
+    "shared/mcp-p0/g1-pass.json": "998d6ed8fe9e799ba2c226167807e8281a778cb818260a77700f79e49f0e8679",
+    "shared/mcp-g2/r8-pass.json": "3323c57f6ca83f52f9047a3b9f8e17476fe86fbc23e7b41c16407bce9d11202f"
+  },
+  "artifacts": {
+    "electron/mcp-g1-replay.sh": "5265a7d9dc96e7bfb9bb30edb79b3130f491effa920c28ea11615c46276d61bb",
+    "bin/alma": "d5d7ab80f813c005ee22fc27e649e9052792ebcd958ab679a5cc4bd3f2640948"
+  }
+}

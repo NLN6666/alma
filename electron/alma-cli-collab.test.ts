@@ -16,6 +16,7 @@ const approval = vi.hoisted(() => vi.fn());
 vi.mock('./tool-approval', () => ({ requestToolApproval: approval }));
 
 it('C23/C39 a linked node never suppresses a project-wide service', async () => {
+    vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '1');
     vi.stubEnv('ALMA_COLLAB_NATIVE', '1');
     vi.stubEnv('ALMA_G1_GATE_EVIDENCE', 'shared/mcp-p0/g1-pass.json');
     const signal = new AbortController().signal;
@@ -54,6 +55,7 @@ it('C23/C39 a linked node never suppresses a project-wide service', async () => 
 it.runIf(process.env.G2_DESKTOP === '1')(
     'C21/C22 real native host with desktop and TLS panel fixture',
     async () => {
+        vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '1');
         vi.stubEnv('ALMA_COLLAB_NATIVE', '1');
         vi.stubEnv('ALMA_G1_GATE_EVIDENCE', 'shared/mcp-p0/g1-pass.json');
         const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -147,6 +149,7 @@ it.runIf(process.env.G2_DESKTOP === '1')(
 it.runIf(process.env.G2_DESKTOP === '1')(
     'C37 confirmed command can only reconcile across fresh turns',
     async () => {
+        vi.stubEnv('ALMA_LOCAL_MODELS_ONLY', '1');
         vi.stubEnv('ALMA_COLLAB_NATIVE', '1');
         vi.stubEnv('ALMA_G1_GATE_EVIDENCE', 'shared/mcp-p0/g1-pass.json');
         const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });

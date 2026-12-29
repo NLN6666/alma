@@ -12,6 +12,7 @@ func TestG2CLIRollback(t *testing.T) {
 		t.Skip("uses approved bundle outside G1 candidate generation")
 	}
 	t.Setenv("ALMA_COLLAB_NATIVE", "1")
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 	t.Setenv("ALMA_COLLAB_CLI", "")
 	t.Setenv("ALMA_G1_GATE_EVIDENCE", "../../../shared/mcp-p0/g1-pass.json")
 	if mainCollabProof("bound") != "" {

@@ -20,7 +20,7 @@ func evidenceDigest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256
 func advisorGate(root string) bool {
 	if root == "" || runtime.Version() != "go1.27.3" || runtime.GOOS != "windows" || runtime.GOARCH != "amd64" ||
 		os.Getenv("ALMA_MCP_SEARCH") != "local" || os.Getenv("ALMA_MCP_POLICY") != "on" || os.Getenv("ALMA_COLLAB_NATIVE") != "1" ||
-		os.Getenv("ALMA_ADVISOR_DELEGATE") != "1" {
+		os.Getenv("ALMA_ADVISOR_DELEGATE") != "1" || os.Getenv("ALMA_LOCAL_MODELS_ONLY") != "1" {
 		return false
 	}
 	dir, err := os.OpenRoot(root)
@@ -38,6 +38,10 @@ func advisorGate(root string) bool {
 			return nil
 		}
 		return b
+	}
+	var migration struct{ Artifacts map[string]string }
+	if json.Unmarshal(read("shared/mcp-g3/dev-migration.json", "83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b"), &migration) != nil {
+		return false
 	}
 	var pass struct {
 		G1, G2 struct{ SHA256 string }
@@ -66,6 +70,9 @@ func advisorGate(root string) bool {
 		}
 	}
 	for name, hash := range record.Artifacts {
+		if replacement, ok := migration.Artifacts[name]; ok {
+			hash = replacement
+		}
 		if read(name, hash) == nil {
 			return false
 		}

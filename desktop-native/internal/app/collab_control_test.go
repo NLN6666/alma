@@ -190,6 +190,8 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	task := "33333333-3333-4333-8333-333333333333"
 	version := "2"
 	var restricted atomic.Bool
+	var localModels atomic.Bool
+	localModels.Store(true)
 	node := collab.ProjectTaskView{ID: task, Title: "节点实测", Description: "校对本周样本", Version: 2, State: "InProgress", EffectiveJoin: "ALL", Deliverable: "Text"}
 	var writes, loads, checks, snapshots atomic.Int32
 	var uploads, commands, proofs, policyWrites atomic.Int32
@@ -330,7 +332,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 					Payload              map[string]any
 				}
 			}
-			if json.NewDecoder(r.Body).Decode(&input) != nil || input.User != uid || input.LocalOnly {
+			if json.NewDecoder(r.Body).Decode(&input) != nil || input.User != uid || input.LocalOnly != localModels.Load() {
 				http.Error(w, "invalid workspace actor", 403)
 				return
 			}
@@ -526,7 +528,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		case "/api/threads/bound":
 			_ = json.NewEncoder(w).Encode(api.ThreadWithMessages{Thread: threads[0], Messages: []api.Message{}})
 		case "/api/collab/model-policy":
-			_ = json.NewEncoder(w).Encode(map[string]bool{"localOnly": false})
+			_ = json.NewEncoder(w).Encode(map[string]bool{"localOnly": localModels.Load()})
 		case "/ws/threads":
 			wire.serve(w, r)
 		default:
@@ -815,6 +817,12 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	t.Setenv("ALMA_COLLAB_REUSE", "1")
 	t.Setenv("ALMA_COLLAB_PARALLEL", "1")
 	base := loads.Load()
+	localModels.Store(false)
+	native("CollabRead", `{"field":"description","refresh":true}`, 403)
+	if loads.Load() != base {
+		t.Fatal("non-local model policy reached the panel")
+	}
+	localModels.Store(true)
 	native("CollabRead", `{"field":"description"}`, 200)
 	if loads.Load() != base || !strings.Contains(fmt.Sprint(response), node.Description) {
 		t.Fatal("fresh description missed")
@@ -979,6 +987,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	}
 	a.collab.shown = false
 	restricted.Store(true)
+	localModels.Store(false)
 	a.generating["bound"] = false
 	a.sendTo("bound", "仍在吗")
 	if !wait(func() bool { return len(wire.sent("generate_response", "bound")) == 2 }) {
@@ -989,6 +998,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		t.Fatal("policy failure leaked data or hid the reason", hint)
 	}
 	restricted.Store(false)
+	localModels.Store(true)
 	book.setPanelRead("bound", false)
 	if !book.save(key) {
 		t.Fatal("opt out")
@@ -1149,6 +1159,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		t.Errorf("C37 commands=%d proofs=%d", commands.Load(), proofs.Load())
 	}
 	t.Logf("C37 confirmed disconnect including later turns commands=%d proofs=%d", commands.Load(), proofs.Load())
+	localModels.Store(false) // The CLI caller cannot forge localOnly=true.
 	rawCmd, _ := json.Marshal(map[string]any{"thread": "other", "action": "workspace", "idempotencyKey": collab.NewUUID(), "workspace": map[string]any{"op": "command", "project": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "operationType": "task.comment.add", "payload": map[string]string{"body": "Hello"}, "user": "forged", "currentPassword": "untrusted", "localOnly": true}})
 	status := make(chan int, 1)
 	go func() { code, _ := a.brIabHandle(api.BrIabRequest{Op: "collab", Body: rawCmd}); status <- code }()

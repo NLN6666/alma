@@ -25,6 +25,7 @@ type reviewRig struct {
 }
 
 func newReviewRig(t *testing.T) *reviewRig {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 	for k, v := range map[string]string{"ALMA_MCP_SEARCH": "local", "ALMA_MCP_POLICY": "on", "ALMA_COLLAB_NATIVE": "1", "ALMA_ADVISOR_DELEGATE": "1", "ALMA_ADVISOR_LIVE": "1"} {
 		t.Setenv(k, v)
 	}
@@ -265,7 +266,7 @@ func TestAdvisorConcurrent(t *testing.T) {
 func TestAdvisorRollback(t *testing.T) {
 	f := newReviewRig(t)
 	a := f.app.reviews
-	for _, item := range []struct{ k, v string }{{"ALMA_MCP_SEARCH", "legacy"}, {"ALMA_MCP_POLICY", "off"}, {"ALMA_COLLAB_NATIVE", "0"}, {"ALMA_ADVISOR_DELEGATE", "0"}} {
+	for _, item := range []struct{ k, v string }{{"ALMA_LOCAL_MODELS_ONLY", "0"}, {"ALMA_MCP_SEARCH", "legacy"}, {"ALMA_MCP_POLICY", "off"}, {"ALMA_COLLAB_NATIVE", "0"}, {"ALMA_ADVISOR_DELEGATE", "0"}} {
 		t.Run(item.k, func(t *testing.T) {
 			_, m := f.call(a.issue("A"), "begin")
 			t.Setenv(item.k, item.v)
@@ -317,20 +318,22 @@ func copyReviewRecords(t *testing.T, source string) (string, []string) {
 	}
 	write(record, read(record))
 	write(approval, read(approval))
+	const migration = "shared/mcp-g3/dev-migration.json"
+	write(migration, read(migration))
 	const original = "shared/mcp-p0/g1-pass.json"
 	var g1 struct{ Artifacts map[string]string }
 	if json.Unmarshal(read(original), &g1) != nil {
 		t.Fatal(original)
 	}
 	write(original, read(original))
-	names := []string{approval, record, "shared/mcp-g2/r8-g1/shared/mcp-p0/g1-record.json", "shared/mcp-g2/r8/normal.jsonl", original}
+	names := []string{approval, record, "shared/mcp-g2/r8-g1/shared/mcp-p0/g1-record.json", "shared/mcp-g2/r8/normal.jsonl", original, migration, "bin/alma", "electron/mcp-g1-replay.sh"}
 	for name := range g1.Artifacts {
 		if _, shared := g2.Artifacts[name]; !shared {
 			names = append(names, name)
 			write(name, read(name))
 		}
 	}
-	if len(names) != 11 {
+	if len(names) != 14 {
 		t.Fatal(names)
 	}
 	return root, names

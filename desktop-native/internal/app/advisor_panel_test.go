@@ -96,7 +96,25 @@ func (p *syntheticPanel) serve(t *testing.T, w http.ResponseWriter, r *http.Requ
 	return true
 }
 
+func TestLocalPanelPilot(t *testing.T) {
+	g := &panelGrant{model: "test:m", panel: "https://127.0.0.1:12345"}
+	if !g.localPilot() {
+		t.Fatal("local fixture rejected")
+	}
+	for _, panel := range []string{"https://panel.invalid:12345", "http://127.0.0.1:12345", "https://127.0.0.1", "https://user@127.0.0.1:12345"} {
+		g.panel = panel
+		if g.localPilot() {
+			t.Fatal(panel)
+		}
+	}
+	g.panel, g.model = "https://127.0.0.1:12345", "cloud:m"
+	if g.localPilot() {
+		t.Fatal("non-pilot model admitted")
+	}
+}
+
 func TestAdvisorForeground(t *testing.T) {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 	root, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)

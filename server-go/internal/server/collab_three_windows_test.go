@@ -56,6 +56,7 @@ func TestG2ThreeRoutes(t *testing.T) {
 	for _, mode := range []string{"node", "workspace"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("ALMA_COLLAB_NATIVE", "1")
+			t.Setenv("ALMA_LOCAL_MODELS_ONLY", "1")
 			t.Setenv("ALMA_G1_GATE_EVIDENCE", "../../../shared/mcp-p0/g1-pass.json")
 			f := newG1Host(t)
 			for _, q := range []string{"UPDATE chat_threads SET id='bound',workspace_id='workspace',model='test:m'", "UPDATE workspaces SET id='workspace'", "UPDATE providers SET id='test'"} {

@@ -9,9 +9,17 @@ export const panelAlternatives = new WeakMap<object, { preferNative: boolean; bl
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const read = (file: string) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
 
+function verifyArtifacts(root: string, artifacts: Record<string, string>): boolean {
+    const raw = read(resolve(root, 'shared/mcp-g3/dev-migration.json'));
+    if (digest(raw) !== '83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b') return false;
+    const migrated: Record<string, string> = JSON.parse(raw).artifacts;
+    return Object.entries(artifacts).every(([file, hash]) => digest(read(resolve(root, file))) === (migrated[file] ?? hash));
+}
+
 export function panelEnabled(env = process.env): boolean {
     const path = env.ALMA_G1_GATE_EVIDENCE;
-    if (env.ALMA_COLLAB_NATIVE !== '1' || !path || (env.ALMA_MCP_SEARCH || 'local') !== 'local' || (env.ALMA_MCP_POLICY || 'on') !== 'on') return false;
+    if (env.ALMA_LOCAL_MODELS_ONLY !== '1' || env.ALMA_COLLAB_NATIVE !== '1' || !path ||
+        (env.ALMA_MCP_SEARCH || 'local') !== 'local' || (env.ALMA_MCP_POLICY || 'on') !== 'on') return false;
     try {
         const raw = read(path);
         if (digest(raw) !== approvedG1) return false;
@@ -20,7 +28,7 @@ export function panelEnabled(env = process.env): boolean {
             record.runtime.node === process.version &&
             record.runtime.platform === process.platform &&
             record.runtime.arch === process.arch &&
-            Object.entries(record.artifacts).every(([file, hash]) => digest(read(resolve(dirname(path), '../..', file))) === hash)
+            verifyArtifacts(resolve(dirname(path), '../..'), record.artifacts)
         );
     } catch {
         return false;
@@ -44,7 +52,7 @@ export function advisorEnabled(env = process.env): boolean {
         const record = read(resolve(root, 'shared/mcp-g2/r8/g2-record.json'));
         return (
             digest(record) === JSON.parse(pass).G2.sha256 &&
-            Object.entries(JSON.parse(record).artifacts).every(([file, hash]) => digest(read(resolve(root, file))) === hash)
+            verifyArtifacts(root, JSON.parse(record).artifacts)
         );
     } catch {
         return false;
