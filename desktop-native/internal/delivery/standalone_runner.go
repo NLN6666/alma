@@ -48,88 +48,117 @@ type StandaloneStagedFile struct {
 	ContentSHA256 string `json:"contentSha256,omitempty"`
 }
 
+// StandalonePendingGoalCompletion persists an unconfirmed same-cycle Room/goal
+// completion projection so retries execute ONLY the idempotent projection writeback
+// with the exact frozen 64-hex receipt, version, and executionId (B21 / P1-1).
+type StandalonePendingGoalCompletion struct {
+	ReceiptID   string `json:"receiptId"`
+	TaskID      string `json:"taskId"`
+	ExecutionID string `json:"executionId,omitempty"`
+	Cycle       int64  `json:"cycle"`
+	TaskVersion string `json:"taskVersion,omitempty"`
+	CreatedAt   string `json:"createdAt"`
+}
+
+func frozenRoomReceiptID(panel, user, project, taskID, executionID string, cycle int64, taskVersion string) string {
+	h := sha256.New()
+	for _, part := range []string{"project-receipt-v1", panel, user, project, taskID, executionID, fmt.Sprint(cycle), taskVersion} {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // StandaloneRunRecord mirrors the durable collab-avatars/runs/<full-sha256>.json schema
 // so standalone alma-delivery.exe and legacy tools remain 100% file-compatible.
 type StandaloneRunRecord struct {
-	GrantID              string                 `json:"grantId"`
-	Panel                string                 `json:"panel"`
-	User                 string                 `json:"user"`
-	Project              string                 `json:"project"`
-	Task                 string                 `json:"task"`
-	DeviceID             string                 `json:"deviceId"`
-	LocalState           string                 `json:"localState"`
-	ExecutionID          string                 `json:"executionId,omitempty"`
-	ExecutionCycle       int64                  `json:"executionCycle"`
-	ExecutionVersion     int64                  `json:"executionVersion"`
-	LeaseGeneration      int64                  `json:"leaseGeneration"`
-	LeaseExpiresAt       string                 `json:"leaseExpiresAt,omitempty"`
-	RevisionRound        int                    `json:"revisionRound"`
-	WorktreePath         string                 `json:"worktreePath,omitempty"`
-	BranchName           string                 `json:"branchName,omitempty"`
-	BaseSHA              string                 `json:"baseSha,omitempty"`
-	CommitSHA            string                 `json:"commitSha,omitempty"`
-	HeadSHA              string                 `json:"headSha,omitempty"`
-	TestedSnapshotDigest string                 `json:"testedSnapshotDigest,omitempty"`
-	TestPassed           bool                   `json:"testPassed"`
-	TestOutput           string                 `json:"testOutput,omitempty"`
-	PullBindingID        string                 `json:"pullBindingId,omitempty"`
-	PullNumber           string                 `json:"pullNumber,omitempty"`
-	BoundHeadSHA         string                 `json:"boundHeadSha,omitempty"`
-	SubmissionID         string                 `json:"submissionId,omitempty"`
-	PolicyVersion        string                 `json:"policyVersion,omitempty"`
-	StagedFiles          []StandaloneStagedFile `json:"stagedFiles,omitempty"`
-	CandidateLink        string                 `json:"candidateLink,omitempty"`
-	CandidateNote        string                 `json:"candidateNote,omitempty"`
-	FailureCategory      string                 `json:"failureCategory,omitempty"`
-	LastRevisionReason   string                 `json:"lastRevisionReason,omitempty"`
-	RepairsSubmissionID  string                 `json:"repairsSubmissionId,omitempty"`
-	NeedsRepairBranch    bool                   `json:"needsRepairBranch,omitempty"`
-	UsedModelRequests    int                    `json:"usedModelRequests"`
-	UsedTotalTokens      int64                  `json:"usedTotalTokens"`
-	UsedCostUSDMicros    int64                  `json:"usedCostUsdMicros"`
-	PendingModelOpID     string                 `json:"pendingModelOpId,omitempty"`
-	PendingModelDigest   string                 `json:"pendingModelDigest,omitempty"`
-	PreparingCheckpoint  bool                   `json:"preparingCheckpoint,omitempty"`
-	LastAction           string                 `json:"lastAction,omitempty"`
-	BlockedReason        string                 `json:"blockedReason,omitempty"`
-	PendingOp            *StandalonePendingOp   `json:"pendingOp,omitempty"`
-	UpdatedAt            string                 `json:"updatedAt"`
+	GrantID               string                           `json:"grantId"`
+	Panel                 string                           `json:"panel"`
+	User                  string                           `json:"user"`
+	Project               string                           `json:"project"`
+	Task                  string                           `json:"task"`
+	DeviceID              string                           `json:"deviceId"`
+	LocalState            string                           `json:"localState"`
+	ExecutionID           string                           `json:"executionId,omitempty"`
+	ExecutionCycle        int64                            `json:"executionCycle"`
+	ExecutionVersion      int64                            `json:"executionVersion"`
+	LeaseGeneration       int64                            `json:"leaseGeneration"`
+	LeaseExpiresAt        string                           `json:"leaseExpiresAt,omitempty"`
+	RevisionRound         int                              `json:"revisionRound"`
+	WorktreePath          string                           `json:"worktreePath,omitempty"`
+	BranchName            string                           `json:"branchName,omitempty"`
+	BaseSHA               string                           `json:"baseSha,omitempty"`
+	CommitSHA             string                           `json:"commitSha,omitempty"`
+	HeadSHA               string                           `json:"headSha,omitempty"`
+	TestedSnapshotDigest  string                           `json:"testedSnapshotDigest,omitempty"`
+	TestPassed            bool                             `json:"testPassed"`
+	TestOutput            string                           `json:"testOutput,omitempty"`
+	PullBindingID         string                           `json:"pullBindingId,omitempty"`
+	PullNumber            string                           `json:"pullNumber,omitempty"`
+	BoundHeadSHA          string                           `json:"boundHeadSha,omitempty"`
+	SubmissionID          string                           `json:"submissionId,omitempty"`
+	PolicyVersion         string                           `json:"policyVersion,omitempty"`
+	StagedFiles           []StandaloneStagedFile           `json:"stagedFiles,omitempty"`
+	CandidateLink         string                           `json:"candidateLink,omitempty"`
+	CandidateNote         string                           `json:"candidateNote,omitempty"`
+	FailureCategory       string                           `json:"failureCategory,omitempty"`
+	LastRevisionReason    string                           `json:"lastRevisionReason,omitempty"`
+	RepairsSubmissionID   string                           `json:"repairsSubmissionId,omitempty"`
+	NeedsRepairBranch     bool                             `json:"needsRepairBranch,omitempty"`
+	UsedModelRequests     int                              `json:"usedModelRequests"`
+	UsedTotalTokens       int64                            `json:"usedTotalTokens"`
+	UsedCostUSDMicros     int64                            `json:"usedCostUsdMicros"`
+	PendingModelOpID      string                           `json:"pendingModelOpId,omitempty"`
+	PendingModelDigest    string                           `json:"pendingModelDigest,omitempty"`
+	PreparingCheckpoint   bool                             `json:"preparingCheckpoint,omitempty"`
+	LastAction            string                           `json:"lastAction,omitempty"`
+	BlockedReason         string                           `json:"blockedReason,omitempty"`
+	PendingOp             *StandalonePendingOp             `json:"pendingOp,omitempty"`
+	PendingGoalCompletion *StandalonePendingGoalCompletion `json:"pendingGoalCompletion,omitempty"`
+	UpdatedAt             string                           `json:"updatedAt"`
 }
 
 // StandaloneGrantDoc mirrors avatarGrant JSON on disk so the standalone worker can
 // re-read fresh local grant boundaries without importing internal/app.
 type StandaloneGrantDoc struct {
-	GrantID                string          `json:"grantId"`
-	GrantVersion           int64           `json:"grantVersion"`
-	AgentID                string          `json:"agentId"`
-	DeviceID               string          `json:"deviceId"`
-	Panel                  string          `json:"panel"`
-	User                   string          `json:"user"`
-	Project                string          `json:"project"`
-	Task                   string          `json:"task,omitempty"`
-	AllowedDispatchers     []string        `json:"allowedDispatchers,omitempty"`
-	WorkspaceRootPath      string          `json:"workspaceRootPath,omitempty"`
-	WorkspacePath          string          `json:"workspacePath,omitempty"`
-	ReadableRefs           map[string]bool `json:"readableRefs"`
-	WritablePaths          []string        `json:"writablePaths,omitempty"`
-	TestCommand            string          `json:"testCommand,omitempty"`
-	ModelKey               string          `json:"modelKey,omitempty"`
-	ProviderID             string          `json:"providerId,omitempty"`
-	ProviderEndpointHost   string          `json:"providerEndpointHost,omitempty"`
-	ModelBaseURL           string          `json:"modelBaseUrl,omitempty"`
-	MaxModelRequests       int             `json:"maxModelRequests"`
-	MaxTotalTokens         int64           `json:"maxTotalTokens"`
-	MaxCostUSDMicros       int64           `json:"maxCostUsdMicros"`
-	UsedModelRequests      int             `json:"usedModelRequests"`
-	UsedTotalTokens        int64           `json:"usedTotalTokens"`
-	UsedCostUSDMicros      int64           `json:"usedCostUsdMicros"`
-	BudgetUnknown          bool            `json:"budgetUnknown"`
-	ExpiresAt              string          `json:"expiresAt"`
-	RevisionLimit          int             `json:"revisionLimit"`
-	PilotMode              string          `json:"pilotMode,omitempty"`
-	LeavePolicy            string          `json:"leavePolicy,omitempty"`
-	AllowOnLockScreen      bool            `json:"allowOnLockScreen,omitempty"`
-	PreauthorizedActions   map[string]bool `json:"preauthorizedActions"`
+	GrantID                 string          `json:"grantId"`
+	GrantVersion            int64           `json:"grantVersion"`
+	PolicyGeneration        int64           `json:"policyGeneration,omitempty"`
+	AgentID                 string          `json:"agentId"`
+	DeviceID                string          `json:"deviceId"`
+	Panel                   string          `json:"panel"`
+	User                    string          `json:"user"`
+	Project                 string          `json:"project"`
+	Task                    string          `json:"task,omitempty"`
+	AllowedDispatchers      []string        `json:"allowedDispatchers,omitempty"`
+	WorkspaceRootPath       string          `json:"workspaceRootPath,omitempty"`
+	WorkspacePath           string          `json:"workspacePath,omitempty"`
+	ReadableRefs            map[string]bool `json:"readableRefs"`
+	WritablePaths           []string        `json:"writablePaths,omitempty"`
+	TestCommand             string          `json:"testCommand,omitempty"`
+	ModelKey                string          `json:"modelKey,omitempty"`
+	ProviderID              string          `json:"providerId,omitempty"`
+	ProviderEndpointHost    string          `json:"providerEndpointHost,omitempty"`
+	ModelBaseURL            string          `json:"modelBaseUrl,omitempty"`
+	MaxModelRequests        int             `json:"maxModelRequests"`
+	MaxTotalTokens          int64           `json:"maxTotalTokens"`
+	MaxCostUSDMicros        int64           `json:"maxCostUsdMicros"`
+	PerRequestMaxCostMicros int64           `json:"perRequestMaxCostMicros,omitempty"`
+	InputPriceMicrosPer1K   int64           `json:"inputPriceMicrosPer1k,omitempty"`
+	OutputPriceMicrosPer1K  int64           `json:"outputPriceMicrosPer1k,omitempty"`
+	MaxOutputTokens         int             `json:"maxOutputTokens,omitempty"`
+	UsedModelRequests       int             `json:"usedModelRequests"`
+	UsedTotalTokens         int64           `json:"usedTotalTokens"`
+	UsedCostUSDMicros       int64           `json:"usedCostUsdMicros"`
+	BudgetUnknown           bool            `json:"budgetUnknown"`
+	ExpiresAt               string          `json:"expiresAt"`
+	RevisionLimit           int             `json:"revisionLimit"`
+	PilotMode               string          `json:"pilotMode,omitempty"`
+	LeavePolicy             string          `json:"leavePolicy,omitempty"`
+	AllowOnLockScreen       bool            `json:"allowOnLockScreen,omitempty"`
+	CandidateLink           string          `json:"candidateLink,omitempty"`
+	CandidateNote           string          `json:"candidateNote,omitempty"`
+	PreauthorizedActions    map[string]bool `json:"preauthorizedActions"`
 	BoundPolicyVersion     string          `json:"boundPolicyVersion,omitempty"`
 	BoundAssignmentVersion string          `json:"boundAssignmentVersion,omitempty"`
 	BoundExecutionCycle    string          `json:"boundExecutionCycle,omitempty"`
@@ -156,8 +185,9 @@ type StandaloneRunnerConfig struct {
 	NowFn         func() time.Time
 	// Optional local model credential lookup (never logs keys or writes keys to grant files).
 	ModelAPIKeyFn func(providerID string) (baseURL, apiKey string, ok bool)
-	// Optional Room completion projection callback invoked ONLY after verified same-cycle Done.
-	CompleteGoalFn func(ctx context.Context, sc ScopeRecord, taskID string, cycle int64, taskVersion string) error
+	// Optional Room completion projection callback invoked ONLY after verified same-cycle Done,
+	// receiving the exact frozen 64-hex receiptID, executionID, cycle, and taskVersion persisted before first POST (P1-1).
+	CompleteGoalFn func(ctx context.Context, sc ScopeRecord, taskID, executionID string, cycle int64, taskVersion, receiptID string) error
 	// Optional test-only persistence injector to prove disk failures stop external side effects.
 	SaveRunFn func(path string, rec StandaloneRunRecord) error
 }
@@ -440,6 +470,50 @@ func validateGrantAndPolicyAction(sc ScopeRecord, grant StandaloneGrantDoc, pol 
 	return len(reasons) == 0, reasons
 }
 
+// intersectScopeWithDiskGrant takes the strict minimum-privilege intersection between
+// the worker's in-memory/store ScopeRecord and the freshly read on-disk grant file.
+// If desktop saved a downgrade or narrowing locally while server-go sync failed or a model
+// call was in flight, this closes the failure window immediately and invalidates old approvals (P12-09a / B03 / B08 / B14).
+func intersectScopeWithDiskGrant(sc ScopeRecord, grant StandaloneGrantDoc) (ScopeRecord, bool) {
+	eff := sc
+	narrowed := false
+
+	diskMode := NormalizePilotMode(grant.PilotMode)
+	scMode := NormalizePilotMode(string(sc.PilotMode))
+	if PilotModeRank(diskMode) < PilotModeRank(scMode) {
+		eff.PilotMode = diskMode
+		narrowed = true
+	} else {
+		eff.PilotMode = scMode
+	}
+
+	diskLeave := NormalizeLeavePolicy(grant.LeavePolicy)
+	scLeave := NormalizeLeavePolicy(string(sc.LeavePolicy))
+	if LeavePolicyRank(diskLeave) < LeavePolicyRank(scLeave) {
+		eff.LeavePolicy = diskLeave
+		narrowed = true
+	} else {
+		eff.LeavePolicy = scLeave
+	}
+
+	if sc.AllowOnLockScreen && !grant.AllowOnLockScreen {
+		eff.AllowOnLockScreen = false
+		narrowed = true
+	} else {
+		eff.AllowOnLockScreen = sc.AllowOnLockScreen && grant.AllowOnLockScreen
+	}
+
+	if grant.Task != "" && sc.Task != grant.Task {
+		eff.Task = grant.Task
+		narrowed = true
+	}
+
+	if narrowed {
+		eff.PendingApproval = nil
+	}
+	return eff, narrowed
+}
+
 // verifyLiveAuthority re-reads the live Store scope, LIVE runtime foreground/lock/suspend
 // state, and disk grant RIGHT BEFORE every high-impact side effect so mid-flight downgrade,
 // pause, revoke, lock-screen, leave, or version bump immediately aborts the action (P0-2 / Round-2 #3).
@@ -477,6 +551,24 @@ func (r *StandaloneRunner) verifyLiveAuthority(
 	if reason, ok := r.validateGrantForScope(liveScope, req.TaskID, grant, hasGrant); !ok {
 		return ScopeRecord{}, StandaloneGrantDoc{}, errors.New("delivery: " + reason)
 	}
+	effScope, diskNarrowed := intersectScopeWithDiskGrant(liveScope, grant)
+	if diskNarrowed && r.cfg.Store != nil {
+		// Invalidate stale outbound approvals persisted in Store when disk grant was narrowed out-of-band.
+		_ = r.cfg.Store.Update(func(st *StoreSnapshot) error {
+			if cur, ok := st.Scopes[liveScope.ScopeID]; ok {
+				cur.PilotMode = effScope.PilotMode
+				cur.LeavePolicy = effScope.LeavePolicy
+				cur.AllowOnLockScreen = effScope.AllowOnLockScreen
+				if effScope.Task != "" {
+					cur.Task = effScope.Task
+				}
+				cur.PendingApproval = nil
+				st.Scopes[liveScope.ScopeID] = cur
+			}
+			return nil
+		})
+	}
+	liveScope = effScope
 	cycleStr := ""
 	if execCycle > 0 {
 		cycleStr = fmt.Sprint(execCycle)
@@ -486,11 +578,13 @@ func (r *StandaloneRunner) verifyLiveAuthority(
 		return ScopeRecord{}, StandaloneGrantDoc{}, errors.New("delivery: " + strings.Join(polReasons, ","))
 	}
 	var liveApproved *OutboundApprovalBinding
-	if liveScope.PendingApproval != nil && (liveScope.PendingApproval.Status == "approved" || liveScope.PendingApproval.Status == "rejected") {
-		cp := *liveScope.PendingApproval
-		liveApproved = &cp
-	} else if req.ApprovedOutbound != nil {
-		liveApproved = req.ApprovedOutbound
+	if !diskNarrowed {
+		if liveScope.PendingApproval != nil && (liveScope.PendingApproval.Status == "approved" || liveScope.PendingApproval.Status == "rejected") {
+			cp := *liveScope.PendingApproval
+			liveApproved = &cp
+		} else if req.ApprovedOutbound != nil {
+			liveApproved = req.ApprovedOutbound
+		}
 	}
 	liveInFg, liveLocked, liveSuspended := req.InForeground, req.ScreenLocked, req.SystemSuspended
 	if req.LiveStateFn != nil {
@@ -542,6 +636,29 @@ func (r *StandaloneRunner) StepTask(ctx context.Context, req TaskStepRequest) (T
 	if reason, ok := r.validateGrantForScope(sc, req.TaskID, grant, hasGrantFile); !ok {
 		return TaskStepOutcome{State: "Paused", Action: "grant_invalid", BlockedReason: reason}, nil
 	}
+	// Apply strict disk-grant intersection immediately so out-of-band downgrades/narrowings
+	// take effect on the very next step even when server-go sync failed (P12-09a / B03 / B08 / B14).
+	effSc, diskNarrowed := intersectScopeWithDiskGrant(sc, grant)
+	sc = effSc
+	req.Scope = effSc
+	if diskNarrowed {
+		req.ApprovedOutbound = nil
+		if r.cfg.Store != nil {
+			_ = r.cfg.Store.Update(func(st *StoreSnapshot) error {
+				if cur, ok := st.Scopes[sc.ScopeID]; ok {
+					cur.PilotMode = sc.PilotMode
+					cur.LeavePolicy = sc.LeavePolicy
+					cur.AllowOnLockScreen = sc.AllowOnLockScreen
+					if sc.Task != "" {
+						cur.Task = sc.Task
+					}
+					cur.PendingApproval = nil
+					st.Scopes[sc.ScopeID] = cur
+				}
+				return nil
+			})
+		}
+	}
 
 	// 2. Acquire real single-project non-manage MCP credential & verify whoami.
 	ag, err := r.cfg.Bridge.LoadAgentForScope(sc.Panel, sc.User, sc.Project)
@@ -557,7 +674,8 @@ func (r *StandaloneRunner) StepTask(ctx context.Context, req TaskStepRequest) (T
 
 	// 3. Project-wide scan when TaskID == "": scan unfinished local runs FIRST, then paginated C02.
 	// P0-1: If grant narrows to single task, ONLY that task may be scanned!
-	// P1-1: Never abort task B because task A failed; aggregate cleanly!
+	// P1-1 & B10/P12-11a: Never abort task B because task A failed AND preserve EVERY task outcome
+	// (including billing on failure) via ExtraOutcomes so zero approvals/receipts/PRs/costs are dropped!
 	taskID := req.TaskID
 	if taskID == "" {
 		var candidates []string
@@ -573,7 +691,8 @@ func (r *StandaloneRunner) StepTask(ctx context.Context, req TaskStepRequest) (T
 		if len(candidates) == 0 {
 			return TaskStepOutcome{State: "Idle", Action: "no_candidates"}, nil
 		}
-		var best TaskStepOutcome
+		var allOutcomes []TaskStepOutcome
+		var bestIdx = -1
 		var firstErr error
 		anySucceeded := false
 		for _, tid := range candidates {
@@ -586,17 +705,38 @@ func (r *StandaloneRunner) StepTask(ctx context.Context, req TaskStepRequest) (T
 			subReq := req
 			subReq.TaskID = tid
 			out, serr := r.stepSingleTask(ctx, call, subReq, grant)
+			out.TaskID = tid
 			if serr != nil {
 				if firstErr == nil {
 					firstErr = serr
 				}
+				if out.BillingEvent != nil || out.NeedsApproval != nil || out.ApprovedReceipt != nil || out.PullRequestEvent != nil {
+					allOutcomes = append(allOutcomes, out)
+				}
 				continue
 			}
 			anySucceeded = true
-			// Prefer returning the most actionable outcome (NeedsApproval / ObservePlan / active step).
-			if best.State == "" || out.NeedsApproval != nil || out.ObservePlan != nil || out.ExecutionID != "" {
-				best = out
+			allOutcomes = append(allOutcomes, out)
+			idx := len(allOutcomes) - 1
+			if bestIdx < 0 || out.ApprovedReceipt != nil || out.NeedsApproval != nil || out.ObservePlan != nil || out.ExecutionID != "" {
+				bestIdx = idx
 			}
+		}
+		if len(allOutcomes) == 0 {
+			if firstErr != nil {
+				return TaskStepOutcome{}, firstErr
+			}
+			return TaskStepOutcome{State: "Idle", Action: "no_candidates"}, nil
+		}
+		if bestIdx < 0 {
+			bestIdx = 0
+		}
+		best := allOutcomes[bestIdx]
+		for i, o := range allOutcomes {
+			if i == bestIdx {
+				continue
+			}
+			best.ExtraOutcomes = append(best.ExtraOutcomes, o)
 		}
 		if !anySucceeded && firstErr != nil {
 			return best, firstErr
@@ -604,7 +744,9 @@ func (r *StandaloneRunner) StepTask(ctx context.Context, req TaskStepRequest) (T
 		return best, nil
 	}
 
-	return r.stepSingleTask(ctx, call, req, grant)
+	out, serr := r.stepSingleTask(ctx, call, req, grant)
+	out.TaskID = taskID
+	return out, serr
 }
 
 func (r *StandaloneRunner) discoverProjectCandidates(ctx context.Context, call MCPCallFn, sc ScopeRecord) ([]string, error) {
@@ -705,8 +847,14 @@ type adExecDetail struct {
 	TaskVersion           json.Number `json:"taskVersion"`
 	TaskState             string      `json:"taskState"`
 	CurrentExecutionCycle json.Number `json:"currentExecutionCycle"`
-	Execution             *adExecView `json:"execution"`
-	Pulls                 []struct {
+	SubmissionID          string      `json:"submissionId,omitempty"`
+	LatestSubmissionID    string      `json:"latestSubmissionId,omitempty"`
+	Submissions           []struct {
+		SubmissionID string `json:"submissionId"`
+		ID           string `json:"id"`
+	} `json:"submissions,omitempty"`
+	Execution *adExecView `json:"execution"`
+	Pulls     []struct {
 		PullBindingID string      `json:"pullBindingId"`
 		Number        json.Number `json:"number"`
 		SourceBranch  string      `json:"sourceBranch"`
@@ -714,6 +862,27 @@ type adExecDetail struct {
 		HeadSHA       string      `json:"headSha"`
 	} `json:"pulls"`
 	ServerTime string `json:"serverTime"`
+}
+
+func resolveDetailSubmissionID(d *adExecDetail) string {
+	if d == nil {
+		return ""
+	}
+	if s := strings.TrimSpace(d.LatestSubmissionID); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(d.SubmissionID); s != "" {
+		return s
+	}
+	for i := len(d.Submissions) - 1; i >= 0; i-- {
+		if s := strings.TrimSpace(d.Submissions[i].SubmissionID); s != "" {
+			return s
+		}
+		if s := strings.TrimSpace(d.Submissions[i].ID); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 type adDeliveryEvidencePayload struct {
@@ -844,19 +1013,71 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 		_ = saveRun("WaitingAuthorization", "task_locked", "task_locked")
 		return TaskStepOutcome{State: "WaitingAuthorization", Action: "task_locked", BlockedReason: "task_locked", WaitingExternal: true}, nil
 	case "Done":
-		// P1-3: Verify Done belongs to the SAME execution cycle before emitting receipt or Room projection!
+		// P1-3 / B21: Verify Done belongs to the SAME project, task, valid version, valid execution,
+		// and SAME execution cycle before emitting receipt or Room projection!
 		cyc, _ := detail.CurrentExecutionCycle.Int64()
+		tvStr := strings.TrimSpace(detail.TaskVersion.String())
+		if detail.ProjectID != sc.Project || detail.TaskID != taskID || tvStr == "" || cyc <= 0 {
+			_ = saveRun("Paused", "done_metadata_mismatch", "done_metadata_mismatch")
+			return TaskStepOutcome{State: "Paused", Action: "done_metadata_mismatch", BlockedReason: "done_metadata_mismatch"}, nil
+		}
 		if rec.ExecutionCycle > 0 && cyc != rec.ExecutionCycle {
-			_ = saveRun("Paused", "done_cycle_mismatch", "done_cycle_mismatch")
+			if perr := saveRun("Paused", "done_cycle_mismatch", "done_cycle_mismatch"); perr != nil {
+				return TaskStepOutcome{State: "Paused", Action: "done_cycle_mismatch", BlockedReason: "persist_failed"}, perr
+			}
 			return TaskStepOutcome{State: "Paused", Action: "done_cycle_mismatch", BlockedReason: "done_cycle_mismatch"}, nil
 		}
-		if r.cfg.CompleteGoalFn != nil {
-			if cerr := r.cfg.CompleteGoalFn(ctx, sc, taskID, cyc, detail.TaskVersion.String()); cerr != nil {
-				_ = saveRun("WaitingReview", "room_sync_pending", "room_sync_pending")
-				return TaskStepOutcome{State: "WaitingReview", Action: "room_sync_pending", BlockedReason: "room_sync_pending"}, cerr
-			}
+		if rec.ExecutionID == "" && detail.Execution != nil && detail.Execution.MemberID == sc.User && detail.Execution.DeviceID == sc.DeviceID {
+			rec.ExecutionID = detail.Execution.ExecutionID
 		}
-		_ = saveRun("Completed", "task_done", "")
+		if r.cfg.CompleteGoalFn != nil {
+			if strings.TrimSpace(rec.ExecutionID) == "" {
+				_ = saveRun("Paused", "done_execution_missing", "done_execution_missing")
+				return TaskStepOutcome{State: "Paused", Action: "done_execution_missing", BlockedReason: "done_execution_missing"}, nil
+			}
+			// P1-1 / B21: Freeze exact 64-hex receipt, executionId, cycle, and taskVersion BEFORE
+			// the first outbound Room POST so lost-reply compensation reuses the exact original values
+			// even if the panel's TaskVersion changes within the same Done cycle (preventing 409).
+			if rec.PendingGoalCompletion == nil || rec.PendingGoalCompletion.TaskID != taskID || rec.PendingGoalCompletion.Cycle != cyc {
+				rec.PendingGoalCompletion = &StandalonePendingGoalCompletion{
+					ReceiptID:   frozenRoomReceiptID(sc.Panel, sc.User, sc.Project, taskID, rec.ExecutionID, cyc, tvStr),
+					TaskID:      taskID,
+					ExecutionID: rec.ExecutionID,
+					Cycle:       cyc,
+					TaskVersion: tvStr,
+					CreatedAt:   now.Format(time.RFC3339),
+				}
+			}
+			pg := *rec.PendingGoalCompletion
+			if strings.TrimSpace(pg.ExecutionID) == "" {
+				pg.ExecutionID = rec.ExecutionID
+			}
+			if strings.TrimSpace(pg.TaskVersion) == "" {
+				pg.TaskVersion = tvStr
+			}
+			if len(pg.ReceiptID) != 64 {
+				pg.ReceiptID = frozenRoomReceiptID(sc.Panel, sc.User, sc.Project, pg.TaskID, pg.ExecutionID, pg.Cycle, pg.TaskVersion)
+			}
+			rec.PendingGoalCompletion = &pg
+			if perr := saveRun("CompletingGoal", "room_sync_pending", "room_sync_pending"); perr != nil {
+				return TaskStepOutcome{State: "Paused", Action: "room_sync_persist_failed", BlockedReason: "persist_failed"}, perr
+			}
+			if cerr := r.cfg.CompleteGoalFn(ctx, sc, pg.TaskID, pg.ExecutionID, pg.Cycle, pg.TaskVersion, pg.ReceiptID); cerr != nil {
+				return TaskStepOutcome{
+					State:          "CompletingGoal",
+					Action:         "room_sync_pending",
+					BlockedReason:  "room_sync_pending",
+					ExecutionID:    pg.ExecutionID,
+					ExecutionCycle: pg.Cycle,
+					PendingOpType:  "room.goal.complete",
+				}, cerr
+			}
+			rec.PendingGoalCompletion = nil
+		}
+		doneReceipt := fmt.Sprintf("done_%s_%d", taskID, cyc)
+		if perr := saveRun("Completed", "task_done", ""); perr != nil {
+			return TaskStepOutcome{State: "CompletingGoal", Action: "completed_persist_failed", BlockedReason: "persist_failed"}, perr
+		}
 		return TaskStepOutcome{
 			State:          "Completed",
 			Action:         "task_done",
@@ -869,7 +1090,7 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 				ProjectName:    sc.ProjectName,
 				TaskID:         taskID,
 				ExecutionCycle: cyc,
-				ReceiptID:      fmt.Sprintf("done_%s_%d", taskID, cyc),
+				ReceiptID:      doneReceipt,
 				AvatarName:     sc.AvatarName,
 				OccurredAt:     now.Format(time.RFC3339),
 			},
@@ -877,6 +1098,11 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 	case "InReview":
 		if detail.Execution != nil {
 			adoptStandaloneExec(&rec, detail.Execution)
+		}
+		if rec.SubmissionID == "" {
+			if sid := resolveDetailSubmissionID(&detail); sid != "" {
+				rec.SubmissionID = sid
+			}
 		}
 		_ = saveRun("WaitingReview", "awaiting_human_review", "")
 		return TaskStepOutcome{
@@ -975,6 +1201,10 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 		var claimed struct {
 			Execution adExecView `json:"execution"`
 		}
+		panelGV := sc.PanelGrantVersion
+		if panelGV <= 0 {
+			panelGV = grant.GrantVersion
+		}
 		if err := call(ctx, "claim_task_execution", map[string]any{
 			"projectId":                 sc.Project,
 			"taskId":                    taskID,
@@ -983,7 +1213,7 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 			"expectedPolicyVersion":     pv,
 			"expectedAssignmentVersion": av,
 			"grantId":                   firstNonEmpty(grant.GrantID, sc.ScopeID),
-			"grantVersion":              grant.GrantVersion,
+			"grantVersion":              panelGV,
 			"agentId":                   firstNonEmpty(grant.AgentID, "alma-avatar"),
 			"deviceId":                  sc.DeviceID,
 			"expiresAt":                 firstNonEmpty(grant.ExpiresAt, sc.GrantExpiresAt),
@@ -998,16 +1228,18 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 		}
 		rec.PendingOp = nil
 		adoptStandaloneExec(&rec, &claimed.Execution)
-		// Round-2 #3: Persist PreparingCheckpoint so periodic rechecks hold stably at Preparing
-		// with ZERO model calls until explicitly advanced (or non-periodic authorized progression).
-		rec.PreparingCheckpoint = true
+		// Dual-side contract (#5 B02-B09): ONLY hold at Preparing checkpoint when explicitly
+		// requested via sc.PreparingCheckpoint == true; production default continues automatically
+		// into authorized local development without requiring a second event or manual nudge.
+		holdPreparing := sc.PreparingCheckpoint
+		rec.PreparingCheckpoint = holdPreparing
 		if err := saveRun("Preparing", "claimed", ""); err != nil {
 			return TaskStepOutcome{State: "Paused", BlockedReason: "persist_failed"}, err
 		}
 		return TaskStepOutcome{
 			State:            "Preparing",
 			Action:           "claimed",
-			ContinueLocal:    false,
+			ContinueLocal:    !holdPreparing,
 			ExecutionID:      rec.ExecutionID,
 			ExecutionCycle:   rec.ExecutionCycle,
 			ExecutionVersion: rec.ExecutionVersion,
@@ -1098,8 +1330,30 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 		}
 	}
 
+	// Populate Link / Text candidate fields from authorized grant input if provided (B20).
+	if rec.CandidateLink == "" && strings.TrimSpace(grant.CandidateLink) != "" {
+		rec.CandidateLink = strings.TrimSpace(grant.CandidateLink)
+	}
+	if rec.CandidateNote == "" && strings.TrimSpace(grant.CandidateNote) != "" {
+		rec.CandidateNote = strings.TrimSpace(grant.CandidateNote)
+	}
+
+	// B20 / P12-09a: For Files deliverable, freeze attachment manifest + per-file SHA-256
+	// BEFORE requesting Assisted outbound approval so any post-approval file tampering
+	// immediately invalidates the old approval.
+	var filesManifestDigest, filesManifestSummary string
+	if pol.Deliverable == "Files" {
+		mDigest, mSummary, mErr := r.freezeFilesManifest(grant, &rec, runPath)
+		if mErr != nil {
+			_ = saveRun("Paused", "files_manifest_failed", mErr.Error())
+			return TaskStepOutcome{State: "Paused", Action: "files_manifest_failed", BlockedReason: mErr.Error()}, mErr
+		}
+		filesManifestDigest = mDigest
+		filesManifestSummary = mSummary
+	}
+
 	// Determine next action and enforce full P0-1 grant/policy intersection + PilotMode/LeavePolicy/LockScreen/Assisted Outbound Binding.
-	nextAction, outboundCand := r.classifyNextAction(sc, rec, pol.Deliverable)
+	nextAction, outboundCand := r.classifyNextAction(sc, rec, pol.Deliverable, filesManifestDigest, filesManifestSummary)
 	panelOK, polReasons := validateGrantAndPolicyAction(sc, grant, &pol, fmt.Sprint(rec.ExecutionCycle), nextAction)
 	if !panelOK {
 		reason := strings.Join(polReasons, ",")
@@ -1250,17 +1504,102 @@ func (r *StandaloneRunner) stepSingleTask(ctx context.Context, call MCPCallFn, r
 	return TaskStepOutcome{State: rec.LocalState, Action: rec.LastAction, ExecutionID: rec.ExecutionID, ExecutionCycle: rec.ExecutionCycle, ExecutionVersion: rec.ExecutionVersion, LeaseGeneration: rec.LeaseGeneration}, nil
 }
 
-func (r *StandaloneRunner) classifyNextAction(sc ScopeRecord, rec StandaloneRunRecord, deliverable string) (string, *OutboundApprovalBinding) {
+func (r *StandaloneRunner) freezeFilesManifest(grant StandaloneGrantDoc, rec *StandaloneRunRecord, runPath string) (string, string, error) {
+	if len(grant.WritablePaths) == 0 && len(rec.StagedFiles) == 0 {
+		return "", "", errors.New("delivery: Files deliverable requires writablePaths")
+	}
+	root := firstNonEmpty(grant.WorkspacePath, grant.WorkspaceRootPath)
+	if root == "" {
+		return "", "", errors.New("delivery: workspace directory missing for Files deliverable")
+	}
+	if len(rec.StagedFiles) == 0 {
+		paths := append([]string(nil), grant.WritablePaths...)
+		slices.Sort(paths)
+		for _, rel := range paths {
+			norm := filepath.ToSlash(filepath.Clean(strings.ReplaceAll(rel, "\\", "/")))
+			if strings.HasPrefix(norm, "../") || strings.HasPrefix(norm, "/") || norm == "." {
+				return "", "", fmt.Errorf("delivery: out-of-scope file path: %s", rel)
+			}
+			full := filepath.Join(root, filepath.FromSlash(norm))
+			st, err := os.Lstat(full)
+			if err != nil || st.Mode()&os.ModeSymlink != 0 || st.IsDir() || st.Size() <= 0 || st.Size() > standaloneMaxNonCodeFileBytes {
+				return "", "", fmt.Errorf("delivery: invalid deliverable file %s", norm)
+			}
+			data, err := os.ReadFile(full)
+			if err != nil {
+				return "", "", err
+			}
+			sum := sha256.Sum256(data)
+			rec.StagedFiles = append(rec.StagedFiles, StandaloneStagedFile{
+				RelPath:       norm,
+				Name:          filepath.Base(norm),
+				UploadID:      newOpUUID(),
+				Size:          st.Size(),
+				ContentSHA256: hex.EncodeToString(sum[:]),
+			})
+		}
+		if err := r.persistRun(runPath, *rec); err != nil {
+			return "", "", fmt.Errorf("delivery: persist frozen files manifest: %w", err)
+		}
+	}
+	// Always compute live on-disk digest of the frozen manifest so any file edit
+	// after freeze changes the digest and invalidates prior Assisted approval!
+	digest, summary, err := computeLiveFilesManifestDigest(root, rec.StagedFiles)
+	if err != nil {
+		return "", "", err
+	}
+	return digest, summary, nil
+}
+
+func computeLiveFilesManifestDigest(root string, files []StandaloneStagedFile) (string, string, error) {
+	sorted := append([]StandaloneStagedFile(nil), files...)
+	slices.SortFunc(sorted, func(a, b StandaloneStagedFile) int {
+		return strings.Compare(a.RelPath, b.RelPath)
+	})
+	var parts []string
+	var summaryParts []string
+	for _, sf := range sorted {
+		full := filepath.Join(root, filepath.FromSlash(sf.RelPath))
+		st, err := os.Lstat(full)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 || st.IsDir() || st.Size() <= 0 || st.Size() > standaloneMaxNonCodeFileBytes {
+			return "", "", fmt.Errorf("delivery: invalid deliverable file %s", sf.RelPath)
+		}
+		data, err := os.ReadFile(full)
+		if err != nil {
+			return "", "", err
+		}
+		sum := sha256.Sum256(data)
+		actualSHA := hex.EncodeToString(sum[:])
+		parts = append(parts, fmt.Sprintf("%s:%d:%s", sf.RelPath, len(data), actualSHA))
+		summaryParts = append(summaryParts, fmt.Sprintf("%s(%s)", sf.Name, actualSHA[:12]))
+	}
+	mSum := sha256.Sum256([]byte("files-manifest-v1\x00" + strings.Join(parts, "\n")))
+	return hex.EncodeToString(mSum[:]), strings.Join(summaryParts, ", "), nil
+}
+
+func (r *StandaloneRunner) classifyNextAction(sc ScopeRecord, rec StandaloneRunRecord, deliverable, filesManifestDigest, filesManifestSummary string) (string, *OutboundApprovalBinding) {
 	if deliverable == "Files" || deliverable == "Link" || deliverable == "Text" {
-		digest := rec.TestedSnapshotDigest
-		if digest == "" {
-			sum := sha256.Sum256([]byte(rec.CandidateLink + "\x00" + rec.CandidateNote))
-			digest = hex.EncodeToString(sum[:12])
+		var digest, diffSummary string
+		actions := []string{"submit_review"}
+		switch deliverable {
+		case "Files":
+			digest = filesManifestDigest
+			diffSummary = "files: " + filesManifestSummary
+			actions = []string{"upload_files", "submit_review"}
+		case "Link":
+			sum := sha256.Sum256([]byte("link-v1\x00" + strings.TrimSpace(rec.CandidateLink) + "\x00" + strings.TrimSpace(rec.CandidateNote)))
+			digest = hex.EncodeToString(sum[:])
+			diffSummary = "link: " + strings.TrimSpace(rec.CandidateLink)
+		case "Text":
+			sum := sha256.Sum256([]byte("text-v1\x00" + strings.TrimSpace(rec.CandidateNote)))
+			digest = hex.EncodeToString(sum[:])
+			diffSummary = "note: " + strings.TrimSpace(rec.CandidateNote)
 		}
 		return "submit_review", &OutboundApprovalBinding{
 			ScopeID: sc.ScopeID, TaskID: rec.Task, ExecutionID: rec.ExecutionID, ExecutionCycle: rec.ExecutionCycle,
-			Target: deliverable, ArtifactDigest: digest, Actions: []string{"upload_files", "submit_review"},
+			Target: deliverable, ArtifactDigest: digest, Actions: actions,
 			GrantVersion: sc.GrantVersion, PolicyVersion: rec.PolicyVersion,
+			DiffSummary: diffSummary,
 		}
 	}
 	switch rec.LocalState {
@@ -1445,16 +1784,45 @@ func (r *StandaloneRunner) reconcilePendingOp(ctx context.Context, call MCPCallF
 
 	case "task.execution.submit":
 		var opRes struct {
-			Status string `json:"status"`
+			Status       string `json:"status"`
+			SubmissionID string `json:"submissionId"`
+			Receipt      *struct {
+				SubmissionID string `json:"submissionId"`
+			} `json:"receipt"`
+			Result *struct {
+				SubmissionID string `json:"submissionId"`
+				Receipt      *struct {
+					SubmissionID string `json:"submissionId"`
+				} `json:"receipt"`
+			} `json:"result"`
 		}
 		err := call(ctx, "get_operation_result", map[string]any{"projectId": sc.Project, "operationId": pop.OperationID, "operationType": "task.execution.submit"}, &opRes)
+		recoveredSubID := strings.TrimSpace(opRes.SubmissionID)
+		if recoveredSubID == "" && opRes.Receipt != nil {
+			recoveredSubID = strings.TrimSpace(opRes.Receipt.SubmissionID)
+		}
+		if recoveredSubID == "" && opRes.Result != nil {
+			recoveredSubID = strings.TrimSpace(opRes.Result.SubmissionID)
+			if recoveredSubID == "" && opRes.Result.Receipt != nil {
+				recoveredSubID = strings.TrimSpace(opRes.Result.Receipt.SubmissionID)
+			}
+		}
+		if recoveredSubID == "" {
+			recoveredSubID = resolveDetailSubmissionID(detail)
+		}
 		if err == nil && opRes.Status == "Succeeded" {
+			if recoveredSubID != "" {
+				rec.SubmissionID = recoveredSubID
+			}
 			rec.PendingOp = nil
 			rec.LocalState = "WaitingReview"
 			_ = r.persistRun(runPath, *rec)
 			return true, nil
 		}
 		if detail.TaskState == "InReview" {
+			if recoveredSubID != "" {
+				rec.SubmissionID = recoveredSubID
+			}
 			rec.PendingOp = nil
 			rec.LocalState = "WaitingReview"
 			_ = r.persistRun(runPath, *rec)
@@ -1653,33 +2021,111 @@ func (r *StandaloneRunner) stepDevelopScoped(ctx context.Context, call MCPCallFn
 			filesCtx[rel] = string(data)
 		}
 	}
-	promptPayload, _ := json.Marshal(map[string]any{
+	promptMap := map[string]any{
 		"taskId":        rec.Task,
 		"writablePaths": grant.WritablePaths,
 		"files":         filesCtx,
-	})
+	}
+	if pol != nil && strings.TrimSpace(pol.Deliverable) != "" {
+		promptMap["deliverable"] = pol.Deliverable
+	}
+	allowTitle := len(grant.ReadableRefs) == 0 || grant.ReadableRefs["title"]
+	allowDesc := len(grant.ReadableRefs) == 0 || grant.ReadableRefs["description"]
+	allowChecklist := len(grant.ReadableRefs) == 0 || grant.ReadableRefs["checklist"]
+	if pol != nil && pol.Policy != nil && allowDesc && len(pol.Policy.AcceptanceCriteria) > 0 {
+		promptMap["policyAcceptanceCriteria"] = pol.Policy.AcceptanceCriteria
+	}
+	// P1-2: Include authorized task requirements (title/description/acceptance/checklist)
+	// within grant.ReadableRefs AND concrete formal rejection / CI revision feedback!
+	if call != nil && (allowTitle || allowDesc || allowChecklist) {
+		var taskDoc struct {
+			Title              string `json:"title"`
+			Description        string `json:"description"`
+			AcceptanceCriteria string `json:"acceptanceCriteria"`
+			Checklist          []any  `json:"checklist"`
+		}
+		if call(ctx, "get_task", map[string]any{"projectId": sc.Project, "taskId": rec.Task}, &taskDoc) == nil {
+			if allowTitle && strings.TrimSpace(taskDoc.Title) != "" {
+				promptMap["title"] = strings.TrimSpace(taskDoc.Title)
+			}
+			if allowDesc {
+				if strings.TrimSpace(taskDoc.Description) != "" {
+					promptMap["description"] = strings.TrimSpace(taskDoc.Description)
+				}
+				if strings.TrimSpace(taskDoc.AcceptanceCriteria) != "" {
+					promptMap["acceptanceCriteria"] = strings.TrimSpace(taskDoc.AcceptanceCriteria)
+				}
+			}
+			if allowChecklist && len(taskDoc.Checklist) > 0 {
+				promptMap["checklist"] = taskDoc.Checklist
+			}
+		}
+	}
+	if rec.RevisionRound > 0 || rec.LastRevisionReason != "" || rec.FailureCategory != "" || rec.RepairsSubmissionID != "" {
+		promptMap["revisionFeedback"] = map[string]any{
+			"revisionRound":       rec.RevisionRound,
+			"failureCategory":     rec.FailureCategory,
+			"reason":              rec.LastRevisionReason,
+			"repairsSubmissionId": rec.RepairsSubmissionID,
+		}
+	}
+	promptPayload, _ := json.Marshal(promptMap)
 	endpoint := baseURL + "/v1/chat/completions"
 	if strings.HasSuffix(baseURL, "/v1") {
 		endpoint = baseURL + "/chat/completions"
 	}
+	systemPrompt := `Respond with JSON {"edits":[{"path":"...","content":"..."}]} modifying only writablePaths.`
+	// B15 / P1-2: Provable mathematical hard upper bound on input tokens: in UTF-8 BPE/cl100k/o200k
+	// tokenizers, every token covers >= 1 byte, so len(bytes) + message framing is a strict upper bound!
+	inputTokensUpper := int64(len(systemPrompt)+len(promptPayload)) + 128
+	maxOutputTokens := grant.MaxOutputTokens
+	if maxOutputTokens <= 0 {
+		maxOutputTokens = 4096
+	}
+	if grant.MaxTotalTokens > 0 {
+		remTokens := grant.MaxTotalTokens - grant.UsedTotalTokens - inputTokensUpper
+		if remTokens <= 0 {
+			return nil, errors.New("delivery: budget_exhausted (remaining token budget cannot cover bounded output)")
+		}
+		if int64(maxOutputTokens) > remTokens {
+			maxOutputTokens = int(remTokens)
+		}
+	}
+	if maxOutputTokens <= 0 {
+		return nil, errors.New("delivery: budget_exhausted (max_tokens <= 0)")
+	}
+	estTokens := inputTokensUpper + int64(maxOutputTokens)
+	var estMicros int64
+	if grant.MaxCostUSDMicros > 0 || grant.PerRequestMaxCostMicros > 0 {
+		if grant.InputPriceMicrosPer1K <= 0 || grant.OutputPriceMicrosPer1K <= 0 {
+			return nil, errors.New("delivery: budget_pricing_unverifiable (input/output token pricing required to enforce cost cap)")
+		}
+		estMicros = (inputTokensUpper*grant.InputPriceMicrosPer1K+999)/1000 + (int64(maxOutputTokens)*grant.OutputPriceMicrosPer1K+999)/1000
+		if estMicros <= 0 {
+			return nil, errors.New("delivery: budget_pricing_unverifiable (zero cost upper bound)")
+		}
+		if grant.PerRequestMaxCostMicros > 0 && estMicros > grant.PerRequestMaxCostMicros {
+			return nil, errors.New("delivery: budget_per_request_cap_exceeded")
+		}
+		if grant.MaxCostUSDMicros > 0 && grant.UsedCostUSDMicros+estMicros > grant.MaxCostUSDMicros {
+			return nil, errors.New("delivery: budget_exhausted (worst-case cost exceeds maxCostUsdMicros)")
+		}
+	}
+
 	reqBody, _ := json.Marshal(map[string]any{
-		"model": firstNonEmpty(grant.ModelKey, "default"),
+		"model":      firstNonEmpty(grant.ModelKey, "default"),
+		"max_tokens": maxOutputTokens,
 		"messages": []map[string]string{
-			{"role": "system", "content": `Respond with JSON {"edits":[{"path":"...","content":"..."}]} modifying only writablePaths.`},
+			{"role": "system", "content": systemPrompt},
 			{"role": "user", "content": string(promptPayload)},
 		},
 	})
 
-	// P0-3 & Round-2 #4: Conservative worst-case hard budget reservation BEFORE calling model!
+	// P0-3 & B15: Reserve worst-case hard budget BEFORE calling model!
 	opID := newOpUUID()
 	digest := opRequestDigest(endpoint, string(reqBody))
 	period := r.now().Format(time.DateOnly)
 	providerName := firstNonEmpty(grant.ProviderID, "byok")
-	estTokens := max(int64(len(reqBody)/4)+256, 256)
-	var estMicros int64
-	if grant.MaxCostUSDMicros > 0 {
-		estMicros = max(estTokens*5, 1000)
-	}
 	if r.cfg.Store != nil {
 		if _, err := r.cfg.Store.ReserveSharedBudget(sc.User, providerName, period, opID, sc.ScopeID, rec.Task, "USD", estMicros, estTokens, grant.MaxCostUSDMicros, grant.MaxTotalTokens); err != nil {
 			return nil, err
@@ -2294,18 +2740,30 @@ func (r *StandaloneRunner) tryBeginFormalRejectionRevision(ctx context.Context, 
 }
 
 // tryDiagnoseCiFailure classifies CI failures (code vs credential/service/environment)
-// and ONLY acts on failures bound to a current PR head SHA (ignoring stale older commits, Round-2 #4).
+// and ONLY acts on failures bound to THIS task's exact PR binding AND authoritative current
+// evidence head SHA (rejecting stale local heads and other PR bindings' heads, B17–B19).
 func (r *StandaloneRunner) tryDiagnoseCiFailure(ctx context.Context, call MCPCallFn, ser *ExecutionSerializer, req TaskStepRequest, sc ScopeRecord, grant StandaloneGrantDoc, pol *adPolicyEnvelope, detail *adExecDetail, rec *StandaloneRunRecord, runPath string, ev *adDeliveryEvidencePayload) (bool, error) {
-	validHeads := make(map[string]bool)
-	if rec.HeadSHA != "" {
-		validHeads[strings.ToLower(rec.HeadSHA)] = true
-	}
-	for _, p := range ev.Pulls {
-		if p.HeadSHA != "" {
-			if rec.PullBindingID == "" || p.PullBindingID == rec.PullBindingID || len(ev.Pulls) > 1 {
-				validHeads[strings.ToLower(p.HeadSHA)] = true
+	// Resolve the SINGLE authoritative current head for rec.PullBindingID ONLY!
+	var currentBoundHead string
+	var targetBindingID string
+	if rec.PullBindingID != "" {
+		targetBindingID = rec.PullBindingID
+		for _, p := range ev.Pulls {
+			if p.PullBindingID == rec.PullBindingID {
+				currentBoundHead = strings.ToLower(strings.TrimSpace(p.HeadSHA))
+				break
 			}
 		}
+	} else if len(ev.Pulls) == 1 {
+		targetBindingID = ev.Pulls[0].PullBindingID
+		currentBoundHead = strings.ToLower(strings.TrimSpace(ev.Pulls[0].HeadSHA))
+	}
+	if currentBoundHead == "" {
+		return false, nil
+	}
+	// If local run already moved to a newer head that does not match evidence yet, wait (never act on stale head).
+	if rec.HeadSHA != "" && !strings.EqualFold(strings.TrimSpace(rec.HeadSHA), currentBoundHead) {
+		return false, nil
 	}
 	var failedCheck *ADCheckRun
 	for idx := range ev.Checks {
@@ -2313,8 +2771,10 @@ func (r *StandaloneRunner) tryDiagnoseCiFailure(ctx context.Context, call MCPCal
 		if c.Result != "failure" && c.Result != "error" {
 			continue
 		}
-		// Round-2 #4: Ignore failed checks from stale/unmatched head SHAs!
-		if len(validHeads) > 0 && !validHeads[strings.ToLower(strings.TrimSpace(c.HeadSHA))] {
+		if c.PullBindingID != "" && targetBindingID != "" && c.PullBindingID != targetBindingID {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(c.HeadSHA)) != currentBoundHead {
 			continue
 		}
 		failedCheck = &ev.Checks[idx]
@@ -2436,44 +2896,19 @@ func (r *StandaloneRunner) stepNonCode(ctx context.Context, call MCPCallFn, ser 
 	switch pol.Deliverable {
 	case "Files":
 		if len(rec.StagedFiles) == 0 {
-			if len(grant.WritablePaths) == 0 {
-				return TaskStepOutcome{State: "Paused", BlockedReason: "files_paths_missing"}, errors.New("delivery: Files deliverable requires writablePaths")
-			}
-			if _, _, err := r.verifyLiveAuthority(ctx, req, pol, rec.ExecutionID, rec.ExecutionCycle, "upload_files", outboundCand); err != nil {
-				return TaskStepOutcome{State: "Paused", BlockedReason: err.Error()}, err
-			}
-			root := firstNonEmpty(grant.WorkspacePath, grant.WorkspaceRootPath)
-			if root == "" {
-				return TaskStepOutcome{State: "Paused", BlockedReason: "workspace_missing"}, errors.New("delivery: workspace directory missing for Files deliverable")
-			}
-			for _, rel := range grant.WritablePaths {
-				norm := filepath.ToSlash(filepath.Clean(strings.ReplaceAll(rel, "\\", "/")))
-				if strings.HasPrefix(norm, "../") || strings.HasPrefix(norm, "/") || norm == "." {
-					return TaskStepOutcome{State: "Paused", BlockedReason: "path_out_of_scope"}, fmt.Errorf("delivery: out-of-scope file path: %s", rel)
-				}
-				full := filepath.Join(root, filepath.FromSlash(norm))
-				st, err := os.Lstat(full)
-				if err != nil || st.Mode()&os.ModeSymlink != 0 || st.IsDir() || st.Size() <= 0 || st.Size() > standaloneMaxNonCodeFileBytes {
-					return TaskStepOutcome{State: "Paused", BlockedReason: "invalid_deliverable_file"}, fmt.Errorf("delivery: invalid deliverable file %s", norm)
-				}
-				data, err := os.ReadFile(full)
-				if err != nil {
-					return TaskStepOutcome{State: "Paused", BlockedReason: "invalid_deliverable_file"}, err
-				}
-				sum := sha256.Sum256(data)
-				rec.StagedFiles = append(rec.StagedFiles, StandaloneStagedFile{
-					RelPath:       norm,
-					Name:          filepath.Base(norm),
-					UploadID:      newOpUUID(),
-					Size:          st.Size(),
-					ContentSHA256: hex.EncodeToString(sum[:]),
-				})
-			}
-			if err := r.persistRun(runPath, *rec); err != nil {
-				return TaskStepOutcome{State: "Paused", BlockedReason: "persist_failed"}, err
+			if _, _, err := r.freezeFilesManifest(grant, rec, runPath); err != nil {
+				return TaskStepOutcome{State: "Paused", BlockedReason: "files_manifest_failed"}, err
 			}
 		}
 		root := firstNonEmpty(grant.WorkspacePath, grant.WorkspaceRootPath)
+		// B20 / P12-09a: Re-verify full frozen manifest digest against disk & approved digest right before uploading!
+		liveDigest, _, derr := computeLiveFilesManifestDigest(root, rec.StagedFiles)
+		if derr != nil {
+			return TaskStepOutcome{State: "Paused", BlockedReason: "invalid_deliverable_file"}, derr
+		}
+		if req.ApprovedOutbound != nil && req.ApprovedOutbound.Status == "approved" && req.ApprovedOutbound.ArtifactDigest != "" && liveDigest != req.ApprovedOutbound.ArtifactDigest {
+			return TaskStepOutcome{State: "Paused", BlockedReason: "staged_file_changed_after_approval"}, errors.New("delivery: staged file manifest changed after approval; old approval invalidated")
+		}
 		for idx := range rec.StagedFiles {
 			sf := &rec.StagedFiles[idx]
 			if sf.FileID == "" {
@@ -2484,11 +2919,11 @@ func (r *StandaloneRunner) stepNonCode(ctx context.Context, call MCPCallFn, ser 
 				if err != nil {
 					return TaskStepOutcome{State: "Paused", BlockedReason: err.Error()}, err
 				}
-				// Round-2 #4: Verify file content still matches its bound ContentSHA256 before uploading!
+				// Round-2 #4 & B20: Verify file content still matches its pre-approval ContentSHA256 before uploading!
 				sum := sha256.Sum256(data)
 				actualSHA := hex.EncodeToString(sum[:])
-				if sf.ContentSHA256 != "" && actualSHA != sf.ContentSHA256 {
-					return TaskStepOutcome{State: "Paused", BlockedReason: "staged_file_changed_during_recovery"}, errors.New("delivery: staged file content changed before upload")
+				if sf.ContentSHA256 == "" || actualSHA != sf.ContentSHA256 {
+					return TaskStepOutcome{State: "Paused", BlockedReason: "staged_file_changed_after_approval"}, errors.New("delivery: staged file content changed after manifest freeze/approval")
 				}
 				rec.PendingOp = &StandalonePendingOp{
 					OperationID:   sf.UploadID,

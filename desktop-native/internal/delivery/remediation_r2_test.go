@@ -301,7 +301,8 @@ func TestR2_3ContinueClaimedOnlyLiveLockAndPreparingHold(t *testing.T) {
 	scHold := ScopeRecord{
 		ScopeID: holdSID, Panel: srv.URL + "/", User: "u-hold", Project: "p-hold", Task: "task-hold",
 		DeviceID: "dev-hold", GrantRef: gHoldPath, GrantVersion: 1, PanelGrantVersion: 1,
-		PilotMode: PilotAssisted, LeavePolicy: LeaveAcceptNewTasks, AuthState: "active",
+		PreparingCheckpoint: true,
+		PilotMode:           PilotAssisted, LeavePolicy: LeaveAcceptNewTasks, AuthState: "active",
 	}
 	_ = holdStore.Update(func(s *StoreSnapshot) error { s.Scopes[holdSID] = scHold; return nil })
 

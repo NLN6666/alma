@@ -25,13 +25,14 @@ var (
 
 // ADCheckRun represents one required CI check returned in get_delivery_evidence.
 type ADCheckRun struct {
-	CheckKey string      `json:"checkKey"`
-	Provider string      `json:"provider"`
-	RunID    json.Number `json:"runId"`
-	Attempt  int         `json:"attempt"`
-	HeadSHA  string      `json:"headSha"`
-	Result   string      `json:"result"`
-	URL      string      `json:"url"`
+	PullBindingID string      `json:"pullBindingId,omitempty"`
+	CheckKey      string      `json:"checkKey"`
+	Provider      string      `json:"provider"`
+	RunID         json.Number `json:"runId"`
+	Attempt       int         `json:"attempt"`
+	HeadSHA       string      `json:"headSha"`
+	Result        string      `json:"result"`
+	URL           string      `json:"url"`
 }
 
 func stripCiAnsiAndCtrl(s string) string {

@@ -45,6 +45,7 @@ type TaskStepRequest struct {
 
 // TaskStepOutcome reports what one deterministic executor tick observed or produced.
 type TaskStepOutcome struct {
+	TaskID           string
 	State            string
 	Action           string
 	BlockedReason    string
@@ -61,6 +62,9 @@ type TaskStepOutcome struct {
 	PullRequestEvent *RecapPullRequest
 	BillingEvent     *RecapBillingEntry
 	RetryAfter       time.Duration
+	// ExtraOutcomes preserves every additional task outcome produced during a
+	// multi-task project scan so approvals, receipts, PRs, and billing are never dropped (B10/P12-11a).
+	ExtraOutcomes []TaskStepOutcome
 }
 
 // TaskExecutor is implemented by the extracted AD2-AD6 runner adapter (or loopback fake in tests).
@@ -128,9 +132,10 @@ type ScopeStatusView struct {
 	ModelRecipient    string                   `json:"modelRecipient,omitempty"`
 	WorktreePath      string                   `json:"worktreePath,omitempty"`
 	LastPRNumber      string                   `json:"lastPrNumber,omitempty"`
-	LastPRHeadSHA     string                   `json:"lastPrHeadSha,omitempty"`
-	PendingApproval   *OutboundApprovalBinding `json:"pendingApproval,omitempty"`
-	PreviewPlans      []ObservePlan            `json:"previewPlans,omitempty"`
+	LastPRHeadSHA     string                    `json:"lastPrHeadSha,omitempty"`
+	PendingApproval   *OutboundApprovalBinding  `json:"pendingApproval,omitempty"`
+	PendingApprovals  []OutboundApprovalBinding `json:"pendingApprovals,omitempty"`
+	PreviewPlans      []ObservePlan             `json:"previewPlans,omitempty"`
 	Runs              []RunIndexRecord         `json:"runs,omitempty"`
 	PendingRevokeSync bool                     `json:"pendingRevokeSync"`
 }
@@ -163,15 +168,17 @@ type EngineConfig struct {
 
 // Engine implements the P12 background delivery engine with three decoupled lanes
 // (maintenance, event ingestion, fair multi-project execution) and zero UI dependencies.
+// Project SSE subscriptions are owned solely by server-go's deliveryevents.Broker and
+// delivered into this engine via --stdio-v1 event_hint and session_state commands.
 type Engine struct {
-	store          *Store
-	executor       TaskExecutor
-	revokeSyncer   RevokeSyncer
-	claimedInspect ClaimedInspector
+	store           *Store
+	executor        TaskExecutor
+	revokeSyncer    RevokeSyncer
+	claimedInspect  ClaimedInspector
 	maxSlots        int
 	recheckInterval time.Duration
 	nowFn           func() time.Time
-	onNotify       func(NotificationEvent)
+	onNotify        func(NotificationEvent)
 
 	mu              sync.Mutex
 	generation      int64
@@ -179,6 +186,7 @@ type Engine struct {
 	systemSuspended bool
 	centerOffline   bool
 	running         bool
+	lastStoreErr    string
 	foreground      map[string]ForegroundLease // windowID -> lease
 	grantBusy       map[string]bool            // grantRef -> serial lock
 	activeSlots     int
@@ -211,7 +219,7 @@ func NewEngine(cfg EngineConfig) (*Engine, error) {
 		nowFn = time.Now
 	}
 	// P1-2: Restart NEVER carries over a previously approved one-time outbound confirmation.
-	_ = cfg.Store.Update(func(st *StoreSnapshot) error {
+	if err := cfg.Store.Update(func(st *StoreSnapshot) error {
 		for sid, sc := range st.Scopes {
 			if sc.PendingApproval != nil && sc.PendingApproval.Status == "approved" {
 				sc.PendingApproval.Status = "invalidated"
@@ -219,7 +227,9 @@ func NewEngine(cfg EngineConfig) (*Engine, error) {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return nil, fmt.Errorf("delivery: invalidate pre-restart approvals: %w", err)
+	}
 	snap := cfg.Store.Snapshot()
 	return &Engine{
 		store:           cfg.Store,
@@ -258,6 +268,20 @@ func (e *Engine) Generation() int64 {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.generation
+}
+
+// IsRunning reports whether the background scheduler loop is currently active.
+func (e *Engine) IsRunning() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.running
+}
+
+// LastStoreError returns the most recent background store persistence error, if any.
+func (e *Engine) LastStoreError() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lastStoreErr
 }
 
 // LiveRuntimeState returns live (inForeground, screenLocked, systemSuspended) for scopeID.
@@ -409,6 +433,21 @@ func (e *Engine) RegisterScope(sc ScopeRecord) (ScopeRecord, error) {
 	err := e.store.Update(func(st *StoreSnapshot) error {
 		nowStr := e.now().Format(time.RFC3339)
 		if prev, ok := st.Scopes[sc.ScopeID]; ok {
+			// P0-2: preserve expired session state across cold-start re-registration unless a fresh
+			// non-expired SessionExpiresAt is supplied.
+			if prev.AuthState == "expired" && sc.AuthState == "active" && sc.SessionExpiresAt == "" {
+				sc.AuthState = "expired"
+			}
+			if sc.SessionExpiresAt == "" && prev.SessionExpiresAt != "" {
+				sc.SessionExpiresAt = prev.SessionExpiresAt
+			}
+		}
+		if sc.AuthState != "revoked" && sc.SessionExpiresAt != "" {
+			if exp, perr := time.Parse(time.RFC3339, sc.SessionExpiresAt); perr == nil && !e.now().Before(exp) {
+				sc.AuthState = "expired"
+			}
+		}
+	if prev, ok := st.Scopes[sc.ScopeID]; ok {
 			// P0-2: preserve durable stop/pause/revoke intent across re-registrations.
 			if prev.AuthState == "revoked" {
 				sc.AuthState = "revoked"
@@ -421,11 +460,18 @@ func (e *Engine) RegisterScope(sc ScopeRecord) (ScopeRecord, error) {
 				sc.ExplicitlyPaused = true
 				sc.PausedReason = firstNonEmpty(sc.PausedReason, prev.PausedReason)
 			}
-			if PilotModeRank(sc.PilotMode) < PilotModeRank(prev.PilotMode) || sc.GrantVersion != prev.GrantVersion || sc.ExplicitlyPaused {
+			narrowed := PilotModeRank(sc.PilotMode) < PilotModeRank(prev.PilotMode) ||
+				LeavePolicyRank(sc.LeavePolicy) < LeavePolicyRank(prev.LeavePolicy) ||
+				(prev.AllowOnLockScreen && !sc.AllowOnLockScreen) ||
+				(sc.Task != "" && sc.Task != prev.Task)
+			if narrowed || sc.GrantVersion != prev.GrantVersion || (sc.PanelGrantVersion > 0 && prev.PanelGrantVersion > 0 && sc.PanelGrantVersion != prev.PanelGrantVersion) || sc.ExplicitlyPaused {
 				cancelInFlight = true
 			}
 			if sc.Generation <= prev.Generation {
 				sc.Generation = prev.Generation + 1
+			}
+			if sc.PanelGrantVersion <= 0 {
+				sc.PanelGrantVersion = prev.PanelGrantVersion
 			}
 			if sc.PausedTasks == nil {
 				sc.PausedTasks = prev.PausedTasks
@@ -433,11 +479,21 @@ func (e *Engine) RegisterScope(sc ScopeRecord) (ScopeRecord, error) {
 			if sc.PreviewPlans == nil {
 				sc.PreviewPlans = prev.PreviewPlans
 			}
-			// Grant version bump or mode downgrade invalidates any prior outbound approval (P12-09a).
-			if sc.GrantVersion != prev.GrantVersion || PilotModeRank(sc.PilotMode) < PilotModeRank(prev.PilotMode) {
+			// Grant version bump, panel grant version change, or ANY downgrade/narrowing
+			// immediately invalidates ALL prior outbound approvals across every task/cycle (P12-09a / P1-3).
+			if sc.GrantVersion != prev.GrantVersion || (sc.PanelGrantVersion > 0 && prev.PanelGrantVersion > 0 && sc.PanelGrantVersion != prev.PanelGrantVersion) || narrowed {
 				sc.PendingApproval = nil
-			} else if sc.PendingApproval == nil {
-				sc.PendingApproval = prev.PendingApproval
+				sc.PendingApprovals = nil
+			} else {
+				if sc.PendingApproval == nil {
+					sc.PendingApproval = prev.PendingApproval
+				}
+				if sc.PendingApprovals == nil && len(prev.PendingApprovals) > 0 {
+					sc.PendingApprovals = make(map[string]OutboundApprovalBinding, len(prev.PendingApprovals))
+					for k, v := range prev.PendingApprovals {
+						sc.PendingApprovals[k] = v
+					}
+				}
 			}
 		} else if sc.Generation <= 0 {
 			sc.Generation = st.GlobalGeneration
@@ -451,6 +507,29 @@ func (e *Engine) RegisterScope(sc ScopeRecord) (ScopeRecord, error) {
 		e.cancelScopeInFlight(sc.ScopeID)
 	}
 	return saved, err
+}
+
+// SetScopePriority updates a scope's scheduling priority (0..100) for Main Bot control.
+func (e *Engine) SetScopePriority(scopeID string, priority int) (ScopeRecord, error) {
+	if priority < 0 || priority > 100 {
+		return ScopeRecord{}, errors.New("delivery: priority must be within 0..100")
+	}
+	var updated ScopeRecord
+	err := e.store.Update(func(st *StoreSnapshot) error {
+		sc, ok := st.Scopes[scopeID]
+		if !ok {
+			return errors.New("delivery: scope not found")
+		}
+		if sc.AuthState == "revoked" {
+			return errors.New("delivery: revoked scope cannot change priority")
+		}
+		sc.Priority = priority
+		sc.UpdatedAt = e.now().Format(time.RFC3339)
+		st.Scopes[scopeID] = sc
+		updated = sc
+		return nil
+	})
+	return updated, err
 }
 
 // SetPilotMode updates a scope's trial tier, enforcing explicit human confirmation
@@ -478,6 +557,12 @@ func (e *Engine) SetPilotMode(scopeID string, target PilotMode, humanConfirmed b
 			downgraded = true
 			if sc.PendingApproval != nil {
 				sc.PendingApproval.Status = "invalidated"
+			}
+			for k, pa := range sc.PendingApprovals {
+				if pa.Status == "pending" || pa.Status == "approved" {
+					pa.Status = "invalidated"
+					sc.PendingApprovals[k] = pa
+				}
 			}
 		}
 		sc.UpdatedAt = e.now().Format(time.RFC3339)
@@ -525,10 +610,12 @@ func (e *Engine) OnForegroundChanged(ctx context.Context, windowID, user, scopeI
 
 	// If no window remains in foreground for this user, mark away start (without resetting if already away).
 	if !anyUserForeground && user != "" {
-		_ = e.store.Update(func(st *StoreSnapshot) error {
+		if err := e.store.Update(func(st *StoreSnapshot) error {
 			st.Recap.MarkAway(user, now)
 			return nil
-		})
+		}); err != nil {
+			return fmt.Errorf("delivery: persist away start: %w", err)
+		}
 	}
 
 	// Freeze confirmed claimed cycles for ContinueClaimedOnly scopes upon leaving foreground (ARC 2.2).
@@ -553,7 +640,7 @@ func (e *Engine) OnForegroundChanged(ctx context.Context, windowID, user, scopeI
 					}
 				}
 			}
-			_ = e.store.Update(func(st *StoreSnapshot) error {
+			if err := e.store.Update(func(st *StoreSnapshot) error {
 				cur, exists := st.Scopes[scopeID]
 				if !exists {
 					return nil
@@ -562,7 +649,9 @@ func (e *Engine) OnForegroundChanged(ctx context.Context, windowID, user, scopeI
 				cur.UpdatedAt = now.Format(time.RFC3339)
 				st.Scopes[scopeID] = cur
 				return nil
-			})
+			}); err != nil {
+				return fmt.Errorf("delivery: persist frozen claimed cycles: %w", err)
+			}
 		}
 	}
 	return nil
@@ -608,17 +697,57 @@ func (e *Engine) SetLockScreen(locked bool) {
 	e.mu.Unlock()
 }
 
-// SetCenterOffline updates whether the Alma center cluster is reachable (B16 / CEN07).
-// Group-dependent scopes pause; independent P12 scopes continue.
+// SetCenterOffline updates whether the Alma center cluster is reachable (B16 / CEN07 / P0-2).
+// Group-dependent scopes pause & cancel immediately when offline; recovering to online
+// enqueues fresh re-verification on group-dependent scopes before resuming execution.
 func (e *Engine) SetCenterOffline(offline bool) {
 	e.mu.Lock()
+	wasOffline := e.centerOffline
 	e.centerOffline = offline
 	e.mu.Unlock()
+	if offline {
+		snap := e.store.Snapshot()
+		for sid, sc := range snap.Scopes {
+			if sc.DependsOnGroup {
+				e.cancelScopeInFlight(sid)
+			}
+		}
+		return
+	}
+	if wasOffline {
+		nowStr := e.now().Format(time.RFC3339)
+		_ = e.store.Update(func(st *StoreSnapshot) error {
+			for sid, sc := range st.Scopes {
+				if !sc.DependsOnGroup || sc.AuthState == "revoked" || sc.AuthState == "expired" || sc.ExplicitlyPaused {
+					continue
+				}
+				pKey := PendingKey(sid, "project", sc.Project)
+				prev := st.Pending[pKey]
+				st.Pending[pKey] = PendingItem{
+					Key:          pKey,
+					ScopeID:      sid,
+					ObjectType:   "project",
+					ObjectID:     sc.Project,
+					DirtyVersion: prev.DirtyVersion + 1,
+					DueAt:        nowStr,
+					Reason:       "center_recovered_reverify",
+				}
+			}
+			return nil
+		})
+	}
+	e.notifyWake()
 }
 
 // OnSleep freezes all active executions and bumps generation so pre-sleep callbacks
 // cannot write after wake (B05).
 func (e *Engine) OnSleep() int64 {
+	gen, _ := e.OnSleepErr()
+	return gen
+}
+
+// OnSleepErr freezes all active executions, bumps generation, and returns any store write error.
+func (e *Engine) OnSleepErr() (int64, error) {
 	e.mu.Lock()
 	e.systemSuspended = true
 	e.generation++
@@ -627,7 +756,7 @@ func (e *Engine) OnSleep() int64 {
 		es.Freeze()
 	}
 	e.mu.Unlock()
-	_ = e.store.Update(func(st *StoreSnapshot) error {
+	err := e.store.Update(func(st *StoreSnapshot) error {
 		st.GlobalGeneration = gen
 		for sid, sc := range st.Scopes {
 			sc.Generation = gen
@@ -635,7 +764,12 @@ func (e *Engine) OnSleep() int64 {
 		}
 		return nil
 	})
-	return gen
+	if err != nil {
+		e.mu.Lock()
+		e.lastStoreErr = err.Error()
+		e.mu.Unlock()
+	}
+	return gen, err
 }
 
 // OnWake lifts the suspend freeze and schedules re-verification on all active scopes
@@ -645,9 +779,9 @@ func (e *Engine) OnWake() error {
 	e.mu.Lock()
 	e.systemSuspended = false
 	e.mu.Unlock()
-	return e.store.Update(func(st *StoreSnapshot) error {
+	err := e.store.Update(func(st *StoreSnapshot) error {
 		for sid, sc := range st.Scopes {
-			if sc.AuthState == "revoked" || sc.ExplicitlyPaused {
+			if sc.AuthState == "revoked" || sc.AuthState == "expired" || sc.ExplicitlyPaused {
 				continue
 			}
 			pKey := PendingKey(sid, "project", sc.Project)
@@ -664,6 +798,105 @@ func (e *Engine) OnWake() error {
 		}
 		return nil
 	})
+	if err == nil {
+		e.notifyWake()
+	}
+	return err
+}
+
+// UpdateSessionState applies an authoritative session lifecycle transition pushed
+// by server-go over --stdio-v1 or the trusted loopback proxy (ARC 2.2 / B08).
+// - expired: stops new writes, cancels in-flight work for this scope, drops stream.
+// - active: lifts expired/degraded_sse (NEVER revoked!), records epoch/validUntil,
+//   restarts stream, and enqueues immediate full snapshot + unfinished-runs rescan.
+// - degraded_sse: marks degraded fallback polling (<= 70s) without dropping auth.
+func (e *Engine) UpdateSessionState(scopeID, state string, sessionEpoch int64, validUntil, reason string, needsFullSync bool) (ScopeRecord, error) {
+	state = strings.TrimSpace(state)
+	now := e.now()
+	nowStr := now.Format(time.RFC3339)
+	var updated ScopeRecord
+	cancelWork := false
+	shouldWake := false
+
+	err := e.store.Update(func(st *StoreSnapshot) error {
+		sc, ok := st.Scopes[scopeID]
+		if !ok {
+			return errors.New("delivery: scope not found")
+		}
+		if sc.AuthState == "revoked" {
+			return errors.New("delivery: revoked scope cannot change session state")
+		}
+		if sessionEpoch > 0 && sc.SessionEpoch > 0 && sessionEpoch < sc.SessionEpoch {
+			return ErrVersionMismatch
+		}
+		if sessionEpoch > sc.SessionEpoch {
+			sc.SessionEpoch = sessionEpoch
+		}
+		switch state {
+		case "expired":
+			sc.AuthState = "expired"
+			sc.Generation++
+			sc.DegradedReason = firstNonEmpty(reason, "session_expired")
+			if validUntil != "" {
+				sc.SessionExpiresAt = validUntil
+			}
+			cancelWork = true
+		case "degraded_sse":
+			if sc.AuthState == "active" {
+				sc.AuthState = "degraded_sse"
+				sc.DegradedReason = firstNonEmpty(reason, "sse_disconnected_fallback_poll")
+				sc.NextRetryAt = now.Add(DefaultDegradedFallback).Format(time.RFC3339)
+			}
+		case "active":
+			sc.AuthState = "active"
+			sc.DegradedReason = ""
+			if validUntil != "" {
+				sc.SessionExpiresAt = validUntil
+			}
+			cpKey := scopeID + "\x00project_sse"
+			cp := st.Checkpoints[cpKey]
+			cp.ScopeID = scopeID
+			cp.Stream = "project_sse"
+			if validUntil != "" {
+				cp.ValidUntil = validUntil
+			}
+			if needsFullSync {
+				cp.NeedsFullSync = true
+			}
+			cp.LastEventAt = nowStr
+			st.Checkpoints[cpKey] = cp
+			if !sc.ExplicitlyPaused {
+				pKey := PendingKey(scopeID, "project", sc.Project)
+				prev := st.Pending[pKey]
+				st.Pending[pKey] = PendingItem{
+					Key:          pKey,
+					ScopeID:      scopeID,
+					ObjectType:   "project",
+					ObjectID:     sc.Project,
+					DirtyVersion: prev.DirtyVersion + 1,
+					DueAt:        nowStr,
+					Reason:       firstNonEmpty(reason, "session_reconnected_full_rescan"),
+				}
+				shouldWake = true
+			}
+		default:
+			return fmt.Errorf("delivery: unknown session state %q", state)
+		}
+		sc.UpdatedAt = nowStr
+		st.Scopes[scopeID] = sc
+		updated = sc
+		return nil
+	})
+	if err != nil {
+		return ScopeRecord{}, err
+	}
+	if cancelWork {
+		e.cancelScopeInFlight(scopeID)
+	}
+	if shouldWake {
+		e.notifyWake()
+	}
+	return updated, nil
 }
 
 // PauseScope or PauseTask persists an explicit pause that general reconnects cannot clear (B14).
@@ -699,7 +932,7 @@ func (e *Engine) PauseScope(scopeID, taskID, reason string) error {
 // ResumeScope explicitly lifts a user pause after re-verification (never auto-resumes revoked scopes).
 func (e *Engine) ResumeScope(scopeID, taskID string) error {
 	nowStr := e.now().Format(time.RFC3339)
-	return e.store.Update(func(st *StoreSnapshot) error {
+	err := e.store.Update(func(st *StoreSnapshot) error {
 		sc, ok := st.Scopes[scopeID]
 		if !ok {
 			return errors.New("delivery: scope not found")
@@ -728,6 +961,10 @@ func (e *Engine) ResumeScope(scopeID, taskID string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		e.notifyWake()
+	}
+	return err
 }
 
 // RevokeScope persists local revocation IMMEDIATELY (offline-safe, B12/BG03),
@@ -749,6 +986,8 @@ func (e *Engine) RevokeScope(ctx context.Context, scopeID, remoteOpID, reason st
 		sc.Generation++
 		sc.PendingApproval = nil
 		sc.PreviewPlans = nil
+		sc.PendingApproval = nil
+		sc.PendingApprovals = nil
 		if remoteOpID != "" && sc.PendingRemoteRevokeOp == "" {
 			sc.PendingRemoteRevokeOp = remoteOpID
 		}
@@ -800,35 +1039,86 @@ func (e *Engine) RevokeScope(ctx context.Context, scopeID, remoteOpID, reason st
 	return updated.PendingRemoteRevokeOp == "", nil
 }
 
-// ApproveOutbound records explicit human confirmation bound to the current PendingApproval fingerprint (P12-09a).
+// ApprovalSlotKey returns the unique per-(taskId, executionCycle) map key (P1-3).
+func ApprovalSlotKey(taskID string, cycle int64) string {
+	return strings.TrimSpace(taskID) + "\x00" + fmt.Sprint(cycle)
+}
+
+func syncPrimaryPendingApproval(sc *ScopeRecord) {
+	if sc == nil {
+		return
+	}
+	if len(sc.PendingApprovals) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(sc.PendingApprovals))
+	for k := range sc.PendingApprovals {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		pa := sc.PendingApprovals[k]
+		if pa.Status == "pending" {
+			cp := pa
+			sc.PendingApproval = &cp
+			return
+		}
+	}
+	// If none are pending, keep the last deterministically sorted slot for compatibility.
+	last := sc.PendingApprovals[keys[len(keys)-1]]
+	cp := last
+	sc.PendingApproval = &cp
+}
+
+// ApproveOutbound records explicit human confirmation bound to the matching PendingApproval fingerprint (P12-09a / P1-3).
 func (e *Engine) ApproveOutbound(scopeID, approvalID, expectedFingerprint, actor string) (OutboundApprovalBinding, error) {
 	nowStr := e.now().Format(time.RFC3339)
 	var out OutboundApprovalBinding
 	err := e.store.Update(func(st *StoreSnapshot) error {
 		sc, ok := st.Scopes[scopeID]
-		if !ok || sc.PendingApproval == nil {
+		if !ok {
 			return errors.New("delivery: no pending outbound approval")
 		}
 		if sc.AuthState == "revoked" {
 			return errors.New("delivery: scope revoked")
 		}
-		pa := sc.PendingApproval
-		if pa.ApprovalID != approvalID || pa.Status != "pending" {
+		var slotKey string
+		var pa OutboundApprovalBinding
+		found := false
+		for k, cand := range sc.PendingApprovals {
+			if cand.ApprovalID == approvalID {
+				slotKey = k
+				pa = cand
+				found = true
+				break
+			}
+		}
+		if !found && sc.PendingApproval != nil && sc.PendingApproval.ApprovalID == approvalID {
+			pa = *sc.PendingApproval
+			slotKey = ApprovalSlotKey(pa.TaskID, pa.ExecutionCycle)
+			found = true
+		}
+		if !found || pa.Status != "pending" {
 			return errors.New("delivery: approval id mismatch or no longer pending")
+		}
+		if sc.PendingApprovals == nil {
+			sc.PendingApprovals = make(map[string]OutboundApprovalBinding)
 		}
 		if expectedFingerprint != "" && pa.Fingerprint() != expectedFingerprint {
 			pa.Status = "invalidated"
-			sc.PendingApproval = pa
+			sc.PendingApprovals[slotKey] = pa
+			syncPrimaryPendingApproval(&sc)
 			st.Scopes[scopeID] = sc
 			return errors.New("delivery: outbound binding changed, re-confirmation required")
 		}
 		pa.Status = "approved"
 		pa.DecidedAt = nowStr
 		pa.DecidedBy = actor
-		sc.PendingApproval = pa
+		sc.PendingApprovals[slotKey] = pa
+		syncPrimaryPendingApproval(&sc)
 		sc.UpdatedAt = nowStr
 		st.Scopes[scopeID] = sc
-		out = *pa
+		out = pa
 		// Enqueue task immediately to execute the confirmed outbound step.
 		pKey := PendingKey(scopeID, "task", pa.TaskID)
 		prev := st.Pending[pKey]
@@ -843,33 +1133,55 @@ func (e *Engine) ApproveOutbound(scopeID, approvalID, expectedFingerprint, actor
 		}
 		return nil
 	})
+	if err == nil {
+		e.notifyWake()
+	}
 	return out, err
 }
 
-// RejectOutbound rejects the pending outbound step while preserving all local worktree artifacts (P12-09a).
+// RejectOutbound rejects the matching pending outbound step while preserving all local worktree artifacts (P12-09a / P1-3).
 func (e *Engine) RejectOutbound(scopeID, approvalID, actor string) (OutboundApprovalBinding, error) {
 	nowStr := e.now().Format(time.RFC3339)
 	var out OutboundApprovalBinding
 	err := e.store.Update(func(st *StoreSnapshot) error {
 		sc, ok := st.Scopes[scopeID]
-		if !ok || sc.PendingApproval == nil {
+		if !ok {
 			return errors.New("delivery: no pending outbound approval")
 		}
-		pa := sc.PendingApproval
-		if pa.ApprovalID != approvalID {
+		var slotKey string
+		var pa OutboundApprovalBinding
+		found := false
+		for k, cand := range sc.PendingApprovals {
+			if cand.ApprovalID == approvalID {
+				slotKey = k
+				pa = cand
+				found = true
+				break
+			}
+		}
+		if !found && sc.PendingApproval != nil && sc.PendingApproval.ApprovalID == approvalID {
+			pa = *sc.PendingApproval
+			slotKey = ApprovalSlotKey(pa.TaskID, pa.ExecutionCycle)
+			found = true
+		}
+		if !found {
 			return errors.New("delivery: approval id mismatch")
+		}
+		if sc.PendingApprovals == nil {
+			sc.PendingApprovals = make(map[string]OutboundApprovalBinding)
 		}
 		pa.Status = "rejected"
 		pa.DecidedAt = nowStr
 		pa.DecidedBy = actor
-		sc.PendingApproval = pa
+		sc.PendingApprovals[slotKey] = pa
+		syncPrimaryPendingApproval(&sc)
 		if sc.PausedTasks == nil {
 			sc.PausedTasks = make(map[string]string)
 		}
 		sc.PausedTasks[pa.TaskID] = "outbound_rejected_local_kept"
 		sc.UpdatedAt = nowStr
 		st.Scopes[scopeID] = sc
-		out = *pa
+		out = pa
 		return nil
 	})
 	return out, err
@@ -878,20 +1190,26 @@ func (e *Engine) RejectOutbound(scopeID, approvalID, actor string) (OutboundAppr
 // EventHint represents a normalized external event entering the Event Lane (ARC 2.3).
 type EventHint struct {
 	ScopeID         string `json:"scopeId"`
-	Stream          string `json:"stream"` // project_sse | gitea | manual | timer
-	EventType       string `json:"eventType"` // sync.ready | sync.batch | gitea.changed | view.revoked | session.expired | takeover | sse_disconnected | reverify
+	Stream          string `json:"stream"`    // project_sse | gitea | manual | timer
+	EventType       string `json:"eventType"` // sync.ready | sync.batch | gitea.changed | timed_gate | view.revoked | session.expired | takeover | sse_disconnected | reverify
 	Cursor          string `json:"cursor,omitempty"`
 	SnapshotVersion int64  `json:"snapshotVersion,omitempty"`
 	TaskID          string `json:"taskId,omitempty"`
 	GapDetected     bool   `json:"gapDetected,omitempty"`
 	ValidUntil      string `json:"validUntil,omitempty"`
+	DueAt           string `json:"dueAt,omitempty"` // optional RFC3339 timed gate threshold (B07)
+	Async           bool   `json:"async,omitempty"` // when true, wake scheduler without blocking command stdin
 	Reason          string `json:"reason,omitempty"`
 }
 
 // IngestEvent processes an event hint atomically (updating checkpoint + pending in one transaction, B09).
 // Revocation/expiration/takeover preempts normal coalescing; empty gitea.changed increments dirtyVersion.
 func (e *Engine) IngestEvent(hint EventHint) error {
-	nowStr := e.now().Format(time.RFC3339)
+	now := e.now()
+	nowStr := now.Format(time.RFC3339)
+	cancelWork := false
+	shouldWake := false
+
 	err := e.store.Update(func(st *StoreSnapshot) error {
 		sc, ok := st.Scopes[hint.ScopeID]
 		if !ok {
@@ -904,6 +1222,8 @@ func (e *Engine) IngestEvent(hint EventHint) error {
 			sc.Generation++
 			sc.PendingApproval = nil
 			sc.PreviewPlans = nil
+		sc.PendingApproval = nil
+		sc.PendingApprovals = nil
 			sc.UpdatedAt = nowStr
 			st.Scopes[hint.ScopeID] = sc
 			for k, item := range st.Pending {
@@ -911,12 +1231,15 @@ func (e *Engine) IngestEvent(hint EventHint) error {
 					delete(st.Pending, k)
 				}
 			}
+			cancelWork = true
 			return nil
 		case "session.expired":
 			sc.AuthState = "expired"
 			sc.Generation++
+			sc.DegradedReason = firstNonEmpty(hint.Reason, "session_expired")
 			sc.UpdatedAt = nowStr
 			st.Scopes[hint.ScopeID] = sc
+			cancelWork = true
 			return nil
 		case "takeover":
 			sc.Generation++
@@ -928,13 +1251,14 @@ func (e *Engine) IngestEvent(hint EventHint) error {
 			}
 			sc.UpdatedAt = nowStr
 			st.Scopes[hint.ScopeID] = sc
+			cancelWork = true
 			return nil
 		case "sse_disconnected":
 			// Degrade ONLY when independent auth remains active (B08).
 			if sc.AuthState == "active" {
 				sc.AuthState = "degraded_sse"
 				sc.DegradedReason = firstNonEmpty(hint.Reason, "sse_disconnected_fallback_poll")
-				sc.NextRetryAt = e.now().Add(DefaultDegradedFallback).Format(time.RFC3339)
+				sc.NextRetryAt = now.Add(DefaultDegradedFallback).Format(time.RFC3339)
 				sc.UpdatedAt = nowStr
 				st.Scopes[hint.ScopeID] = sc
 			}
@@ -953,6 +1277,7 @@ func (e *Engine) IngestEvent(hint EventHint) error {
 		cp.LastEventAt = nowStr
 		if hint.ValidUntil != "" {
 			cp.ValidUntil = hint.ValidUntil
+			sc.SessionExpiresAt = hint.ValidUntil
 		}
 		if hint.GapDetected {
 			cp.NeedsFullSync = true
@@ -970,9 +1295,20 @@ func (e *Engine) IngestEvent(hint EventHint) error {
 		if hint.EventType == "sync.ready" && sc.AuthState == "degraded_sse" {
 			sc.AuthState = "active"
 			sc.DegradedReason = ""
-			st.Scopes[hint.ScopeID] = sc
+			sc.NextRetryAt = ""
 		}
 		st.Checkpoints[cpKey] = cp
+
+		dueAtStr := nowStr
+		futureDue := false
+		if strings.TrimSpace(hint.DueAt) != "" {
+			if parsed, perr := time.Parse(time.RFC3339, strings.TrimSpace(hint.DueAt)); perr == nil && parsed.After(now) {
+				dueAtStr = parsed.UTC().Format(time.RFC3339)
+				futureDue = true
+				sc.NextRetryAt = dueAtStr
+			}
+		}
+		st.Scopes[hint.ScopeID] = sc
 
 		objType, objID := "project", sc.Project
 		if hint.TaskID != "" {
@@ -986,14 +1322,20 @@ func (e *Engine) IngestEvent(hint EventHint) error {
 			ObjectType:   objType,
 			ObjectID:     objID,
 			DirtyVersion: prev.DirtyVersion + 1,
-			DueAt:        nowStr,
+			DueAt:        dueAtStr,
 			Attempt:      prev.Attempt,
 			Reason:       firstNonEmpty(hint.Reason, hint.EventType),
 		}
+		shouldWake = !futureDue
 		return nil
 	})
 	if err == nil {
-		e.notifyWake()
+		if cancelWork {
+			e.cancelScopeInFlight(hint.ScopeID)
+		}
+		if shouldWake {
+			e.notifyWake()
+		}
 	}
 	return err
 }
@@ -1100,7 +1442,7 @@ func (e *Engine) StepOnce(ctx context.Context) int {
 		items := byScope[sid]
 		sort.Slice(items, func(i, j int) bool { return items[i].Key < items[j].Key })
 		for _, item := range items {
-			if e.dispatchPendingItem(ctx, snap.Scopes[sid], item) {
+			if e.dispatchPendingItem(ctx, snap.Scopes[sid], item, false) {
 				processed++
 				break // At most one item per scope per round to preserve fairness.
 			}
@@ -1109,7 +1451,74 @@ func (e *Engine) StepOnce(ctx context.Context) int {
 	return processed
 }
 
-func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item PendingItem) bool {
+// stepOnceAsync launches ready items concurrently across independent projects (up to maxSlots)
+// so a long test or model call in Project A NEVER blocks Project B or session expiry timers (B10/B16).
+func (e *Engine) stepOnceAsync(ctx context.Context) int {
+	if e.executor == nil {
+		return 0
+	}
+	now := e.now()
+	snap := e.store.Snapshot()
+	if snap.ExplicitStopAll {
+		return 0
+	}
+	byScope := make(map[string][]PendingItem)
+	var scopeIDs []string
+	for _, item := range snap.Pending {
+		if item.DueAt != "" {
+			if due, err := time.Parse(time.RFC3339, item.DueAt); err == nil && due.After(now) {
+				continue
+			}
+		}
+		if item.BackoffUntil != "" {
+			if bo, err := time.Parse(time.RFC3339, item.BackoffUntil); err == nil && bo.After(now) {
+				continue
+			}
+		}
+		sc, ok := snap.Scopes[item.ScopeID]
+		if !ok || sc.AuthState == "revoked" || sc.AuthState == "expired" || sc.ExplicitlyPaused {
+			continue
+		}
+		if item.ObjectType == "task" && sc.PausedTasks[item.ObjectID] != "" {
+			continue
+		}
+		if _, seen := byScope[item.ScopeID]; !seen {
+			scopeIDs = append(scopeIDs, item.ScopeID)
+		}
+		byScope[item.ScopeID] = append(byScope[item.ScopeID], item)
+	}
+	sort.Slice(scopeIDs, func(i, j int) bool {
+		pi := snap.Scopes[scopeIDs[i]].Priority
+		pj := snap.Scopes[scopeIDs[j]].Priority
+		if pi != pj {
+			return pi > pj
+		}
+		return scopeIDs[i] < scopeIDs[j]
+	})
+	if len(scopeIDs) == 0 {
+		return 0
+	}
+	e.mu.Lock()
+	startIdx := e.rrCursor % len(scopeIDs)
+	e.rrCursor = (e.rrCursor + 1) % len(scopeIDs)
+	e.mu.Unlock()
+
+	dispatched := 0
+	for offset := 0; offset < len(scopeIDs); offset++ {
+		sid := scopeIDs[(startIdx+offset)%len(scopeIDs)]
+		items := byScope[sid]
+		sort.Slice(items, func(i, j int) bool { return items[i].Key < items[j].Key })
+		for _, item := range items {
+			if e.dispatchPendingItem(ctx, snap.Scopes[sid], item, true) {
+				dispatched++
+				break
+			}
+		}
+	}
+	return dispatched
+}
+
+func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item PendingItem, async bool) bool {
 	e.mu.Lock()
 	if e.systemSuspended || (e.centerOffline && sc.DependsOnGroup) {
 		e.mu.Unlock()
@@ -1128,10 +1537,7 @@ func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item P
 	locked := e.screenLocked
 	e.activeSlots++
 	e.grantBusy[grantKey] = true
-	e.mu.Unlock()
-
 	stepCtx, stepCancel := context.WithCancel(ctx)
-	e.mu.Lock()
 	e.cancelSeq++
 	cid := e.cancelSeq
 	if e.scopeCancels[sc.ScopeID] == nil {
@@ -1140,30 +1546,105 @@ func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item P
 	e.scopeCancels[sc.ScopeID][cid] = stepCancel
 	e.mu.Unlock()
 
-	defer func() {
-		stepCancel()
-		e.mu.Lock()
-		if m, ok := e.scopeCancels[sc.ScopeID]; ok {
-			delete(m, cid)
-			if len(m) == 0 {
-				delete(e.scopeCancels, sc.ScopeID)
+	run := func() {
+		defer func() {
+			stepCancel()
+			e.mu.Lock()
+			if m, ok := e.scopeCancels[sc.ScopeID]; ok {
+				delete(m, cid)
+				if len(m) == 0 {
+					delete(e.scopeCancels, sc.ScopeID)
+				}
 			}
-		}
-		e.activeSlots--
-		delete(e.grantBusy, grantKey)
-		e.mu.Unlock()
-	}()
-
-	var approved *OutboundApprovalBinding
-	if sc.PendingApproval != nil && (sc.PendingApproval.Status == "approved" || sc.PendingApproval.Status == "rejected") {
-		cp := *sc.PendingApproval
-		approved = &cp
+			e.activeSlots--
+			delete(e.grantBusy, grantKey)
+			e.mu.Unlock()
+			if async {
+				e.notifyWake()
+			}
+		}()
+		e.executePendingItem(stepCtx, sc, item, inFg, locked)
 	}
+	if async {
+		e.wg.Add(1)
+		go func() {
+			defer e.wg.Done()
+			run()
+		}()
+		return true
+	}
+	run()
+	return true
+}
 
+func (e *Engine) applyOutcomeToStoreLocked(st *StoreSnapshot, curScope *ScopeRecord, defaultTaskID string, outcome TaskStepOutcome, nowStr string) {
+	tid := firstNonEmpty(outcome.TaskID, defaultTaskID)
+	if outcome.ObservePlan != nil {
+		if curScope.PreviewPlans == nil {
+			curScope.PreviewPlans = make(map[string]ObservePlan)
+		}
+		curScope.PreviewPlans[outcome.ObservePlan.TaskID] = *outcome.ObservePlan
+	}
+	if outcome.NeedsApproval != nil {
+		pa := *outcome.NeedsApproval
+		pa.Status = "pending"
+		if curScope.PendingApprovals == nil {
+			curScope.PendingApprovals = make(map[string]OutboundApprovalBinding)
+		}
+		curScope.PendingApprovals[ApprovalSlotKey(pa.TaskID, pa.ExecutionCycle)] = pa
+		syncPrimaryPendingApproval(curScope)
+		e.emitNotification(*curScope, pa.TaskID, "approval_required", "需要确认对外交付："+pa.Target)
+	}
+	if outcome.ApprovedReceipt != nil {
+		st.Recap.RecordApprovedTask(*outcome.ApprovedReceipt)
+		e.emitNotification(*curScope, outcome.ApprovedReceipt.TaskID, "delivered", "任务已完成验收")
+	}
+	if outcome.PullRequestEvent != nil {
+		st.Recap.RecordPullRequest(*outcome.PullRequestEvent)
+		curScope.LastPRNumber = outcome.PullRequestEvent.PRNumber
+		curScope.LastPRHeadSHA = outcome.PullRequestEvent.HeadSHA
+	}
+	if outcome.BillingEvent != nil {
+		st.Recap.RecordBilling(*outcome.BillingEvent)
+	}
+	if outcome.State == "Paused" && (outcome.BlockedReason == "session_unavailable" || outcome.BlockedReason == "token_invalid") {
+		curScope.DegradedReason = outcome.BlockedReason
+	}
+	if tid != "" && outcome.State != "" {
+		st.RunIndex[curScope.ScopeID+"\x00"+tid] = RunIndexRecord{
+			ScopeID:          curScope.ScopeID,
+			TaskID:           tid,
+			Cycle:            outcome.ExecutionCycle,
+			ExecutionID:      outcome.ExecutionID,
+			ExecutionVersion: outcome.ExecutionVersion,
+			LeaseGeneration:  outcome.LeaseGeneration,
+			DeviceID:         curScope.DeviceID,
+			LocalState:       outcome.State,
+			BlockedReason:    outcome.BlockedReason,
+			PendingOpType:    outcome.PendingOpType,
+			LastVerifiedAt:   nowStr,
+		}
+	}
+}
+
+func (e *Engine) executePendingItem(stepCtx context.Context, sc ScopeRecord, item PendingItem, inFg, locked bool) {
 	taskID := sc.Task
 	if item.ObjectType == "task" {
 		taskID = item.ObjectID
 	}
+	var approved *OutboundApprovalBinding
+	for _, cand := range sc.PendingApprovals {
+		if (cand.Status == "approved" || cand.Status == "rejected") && (taskID == "" || cand.TaskID == taskID) {
+			cp := cand
+			approved = &cp
+			break
+		}
+	}
+	if approved == nil && sc.PendingApproval != nil && (sc.PendingApproval.Status == "approved" || sc.PendingApproval.Status == "rejected") && (taskID == "" || sc.PendingApproval.TaskID == "" || sc.PendingApproval.TaskID == taskID) {
+		cp := *sc.PendingApproval
+		approved = &cp
+	}
+
 	var ser *ExecutionSerializer
 	if idx, ok := e.store.Snapshot().RunIndex[sc.ScopeID+"\x00"+taskID]; ok && idx.ExecutionID != "" {
 		ser = e.SerializerForScope(sc.ScopeID, ExecutionLeaseState{
@@ -1189,14 +1670,39 @@ func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item P
 	now := e.now()
 	nowStr := now.Format(time.RFC3339)
 
-	_ = e.store.Update(func(st *StoreSnapshot) error {
+	uerr := e.store.Update(func(st *StoreSnapshot) error {
 		curScope, exists := st.Scopes[sc.ScopeID]
 		if !exists {
 			return nil
 		}
+		// P1-3: Re-verify generation, grantVersion, revocation, and pause BEFORE writing back
+		// async step outcomes. Stale/revoked callbacks preserve ONLY durable billing/audit facts
+		// and NEVER overwrite business state, approvals, PRs, or re-queue work!
+		if curScope.Generation != sc.Generation || curScope.GrantVersion != sc.GrantVersion ||
+			curScope.AuthState == "revoked" || curScope.ExplicitlyPaused {
+			if outcome.BillingEvent != nil {
+				st.Recap.RecordBilling(*outcome.BillingEvent)
+			}
+			for _, extra := range outcome.ExtraOutcomes {
+				if extra.BillingEvent != nil {
+					st.Recap.RecordBilling(*extra.BillingEvent)
+				}
+			}
+			if curScope.AuthState == "revoked" {
+				delete(st.Pending, item.Key)
+			}
+			return nil
+		}
 		curScope.LastVerifiedAt = nowStr
 
+		// ALWAYS persist billing & sibling task outcomes even when a step errors (B10/B15/P12-11a).
+		for _, extra := range outcome.ExtraOutcomes {
+			e.applyOutcomeToStoreLocked(st, &curScope, extra.TaskID, extra, nowStr)
+		}
 		if err != nil {
+			if outcome.BillingEvent != nil {
+				st.Recap.RecordBilling(*outcome.BillingEvent)
+			}
 			// Per-task exponential backoff: project A failing never blocks project B (B16).
 			curP, pExists := st.Pending[item.Key]
 			if !pExists {
@@ -1221,55 +1727,7 @@ func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item P
 			return nil
 		}
 
-		// Record Observe preview plan if produced.
-		if outcome.ObservePlan != nil {
-			if curScope.PreviewPlans == nil {
-				curScope.PreviewPlans = make(map[string]ObservePlan)
-			}
-			curScope.PreviewPlans[outcome.ObservePlan.TaskID] = *outcome.ObservePlan
-		}
-		// Record Assisted pending outbound approval if requested.
-		if outcome.NeedsApproval != nil {
-			pa := *outcome.NeedsApproval
-			pa.Status = "pending"
-			curScope.PendingApproval = &pa
-			e.emitNotification(curScope, pa.TaskID, "approval_required", "需要确认对外交付："+pa.Target)
-		}
-		// Update recap ledger entries (deduplicated!).
-		if outcome.ApprovedReceipt != nil {
-			st.Recap.RecordApprovedTask(*outcome.ApprovedReceipt)
-			e.emitNotification(curScope, outcome.ApprovedReceipt.TaskID, "delivered", "任务已完成验收")
-		}
-		if outcome.PullRequestEvent != nil {
-			st.Recap.RecordPullRequest(*outcome.PullRequestEvent)
-			curScope.LastPRNumber = outcome.PullRequestEvent.PRNumber
-			curScope.LastPRHeadSHA = outcome.PullRequestEvent.HeadSHA
-		}
-		if outcome.BillingEvent != nil {
-			st.Recap.RecordBilling(*outcome.BillingEvent)
-		}
-
-		// If real session/credentials are missing or invalid, explicitly pause and expose reason.
-		if outcome.State == "Paused" && (outcome.BlockedReason == "session_unavailable" || outcome.BlockedReason == "token_invalid") {
-			curScope.DegradedReason = outcome.BlockedReason
-		}
-
-		// Update rebuildable RunIndex with full executionVersion & leaseGeneration (P0-4).
-		if taskID != "" && outcome.State != "" {
-			st.RunIndex[sc.ScopeID+"\x00"+taskID] = RunIndexRecord{
-				ScopeID:          sc.ScopeID,
-				TaskID:           taskID,
-				Cycle:            outcome.ExecutionCycle,
-				ExecutionID:      outcome.ExecutionID,
-				ExecutionVersion: outcome.ExecutionVersion,
-				LeaseGeneration:  outcome.LeaseGeneration,
-				DeviceID:         curScope.DeviceID,
-				LocalState:       outcome.State,
-				BlockedReason:    outcome.BlockedReason,
-				PendingOpType:    outcome.PendingOpType,
-				LastVerifiedAt:   nowStr,
-			}
-		}
+		e.applyOutcomeToStoreLocked(st, &curScope, taskID, outcome, nowStr)
 
 		// Clear pending ONLY if dirtyVersion did NOT change while we ran (ARC 2.4 step 5 / B09).
 		curP, pExists := st.Pending[item.Key]
@@ -1300,7 +1758,11 @@ func (e *Engine) dispatchPendingItem(ctx context.Context, sc ScopeRecord, item P
 		st.Scopes[sc.ScopeID] = curScope
 		return nil
 	})
-	return true
+	if uerr != nil {
+		e.mu.Lock()
+		e.lastStoreErr = uerr.Error()
+		e.mu.Unlock()
+	}
 }
 
 func computeBackoff(attempt int) time.Duration {
@@ -1343,36 +1805,56 @@ func (e *Engine) maintenanceLoop(ctx context.Context) {
 	}
 	ticker := time.NewTicker(tickPeriod)
 	defer ticker.Stop()
+	drain := func() {
+		// Launch ready independent projects concurrently (up to maxSlots) without
+		// blocking the maintenance loop on any single project's model/test call (B10/B16).
+		if ctx.Err() != nil {
+			return
+		}
+		_ = e.stepOnceAsync(ctx)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-e.wakeCh:
-			e.StepOnce(ctx)
+			drain()
 		case <-ticker.C:
-			// Check degraded scopes needing fallback poll <= 70s (B08) AND authorized
-			// away scopes needing periodic background recheck without UI events.
+			// Enforce session expiry, degraded fallback polling <= 70s (B08), timed gates (B07),
+			// and authorized away periodic background rechecks without UI events.
 			now := e.now()
 			snap := e.store.Snapshot()
 			for sid, sc := range snap.Scopes {
 				if sc.AuthState == "revoked" || sc.AuthState == "expired" || sc.ExplicitlyPaused {
 					continue
 				}
+				if sc.SessionExpiresAt != "" {
+					if exp, err := time.Parse(time.RFC3339, sc.SessionExpiresAt); err == nil && !now.Before(exp) {
+						_, _ = e.UpdateSessionState(sid, "expired", sc.SessionEpoch+1, sc.SessionExpiresAt, "session_ttl_expired", false)
+						continue
+					}
+				}
 				if sc.AuthState == "degraded_sse" && sc.NextRetryAt != "" {
 					if due, err := time.Parse(time.RFC3339, sc.NextRetryAt); err == nil && !now.Before(due) {
-						_ = e.IngestEvent(EventHint{
+						if err := e.IngestEvent(EventHint{
 							ScopeID:   sid,
 							Stream:    "fallback_poll",
 							EventType: "reverify",
 							Reason:    "degraded_sse_fallback_poll",
-						})
-						_ = e.store.Update(func(st *StoreSnapshot) error {
-							if cur, ok := st.Scopes[sid]; ok {
-								cur.NextRetryAt = now.Add(DefaultDegradedFallback).Format(time.RFC3339)
-								st.Scopes[sid] = cur
+							Async:     true,
+						}); err == nil {
+							if uerr := e.store.Update(func(st *StoreSnapshot) error {
+								if cur, ok := st.Scopes[sid]; ok {
+									cur.NextRetryAt = now.Add(DefaultDegradedFallback).Format(time.RFC3339)
+									st.Scopes[sid] = cur
+								}
+								return nil
+							}); uerr != nil {
+								e.mu.Lock()
+								e.lastStoreErr = uerr.Error()
+								e.mu.Unlock()
 							}
-							return nil
-						})
+						}
 					}
 					continue
 				}
@@ -1403,13 +1885,14 @@ func (e *Engine) maintenanceLoop(ctx context.Context) {
 									EventType: "reverify",
 									TaskID:    sc.Task,
 									Reason:    "authorized_periodic_recheck",
+									Async:     true,
 								})
 							}
 						}
 					}
 				}
 			}
-			e.StepOnce(ctx)
+			drain()
 		}
 	}
 }
@@ -1485,9 +1968,26 @@ func (e *Engine) StatusSnapshotForIdentity(panelFilter, userFilter string) Engin
 			v.WorktreePath = sc.WorktreePath
 			v.LastPRNumber = sc.LastPRNumber
 			v.LastPRHeadSHA = sc.LastPRHeadSHA
-			if sc.PendingApproval != nil && sc.PendingApproval.Status == "pending" {
+			if len(sc.PendingApprovals) > 0 {
+				keys := make([]string, 0, len(sc.PendingApprovals))
+				for k := range sc.PendingApprovals {
+					keys = append(keys, k)
+				}
+				sort.Strings(keys)
+				for _, k := range keys {
+					pa := sc.PendingApprovals[k]
+					if pa.Status == "pending" {
+						v.PendingApprovals = append(v.PendingApprovals, pa)
+					}
+				}
+				if len(v.PendingApprovals) > 0 {
+					cp := v.PendingApprovals[0]
+					v.PendingApproval = &cp
+				}
+			} else if sc.PendingApproval != nil && sc.PendingApproval.Status == "pending" {
 				pa := *sc.PendingApproval
 				v.PendingApproval = &pa
+				v.PendingApprovals = []OutboundApprovalBinding{pa}
 			}
 			for _, plan := range sc.PreviewPlans {
 				v.PreviewPlans = append(v.PreviewPlans, plan)
@@ -1556,7 +2056,7 @@ func (e *Engine) HandleCommand(ctx context.Context, cmd Command) Result {
 	res := e.dispatchAction(ctx, cmd)
 
 	// Persist command result into durable Controls ledger for idempotent replay.
-	_ = e.store.Update(func(st *StoreSnapshot) error {
+	if uerr := e.store.Update(func(st *StoreSnapshot) error {
 		nowStr := e.now().Format(time.RFC3339)
 		cpRes := res
 		st.Controls[cmd.CommandID] = ControlRecord{
@@ -1571,14 +2071,32 @@ func (e *Engine) HandleCommand(ctx context.Context, cmd Command) Result {
 			UpdatedAt:    nowStr,
 		}
 		return nil
-	})
+	}); uerr != nil {
+		e.mu.Lock()
+		e.lastStoreErr = uerr.Error()
+		e.mu.Unlock()
+		if cmd.Action != "status" && cmd.Action != "away_recap" {
+			return EncodeResult(cmd.CommandID, StatusPendingVerify, map[string]any{
+				"error": "control_ledger_persist_failed: " + uerr.Error(),
+			})
+		}
+	}
 	return res
 }
 
 func (e *Engine) dispatchAction(ctx context.Context, cmd Command) Result {
 	switch cmd.Action {
 	case "reconcile_done":
-		return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{"reconciled": true, "running": e.running})
+		snap := e.store.Snapshot()
+		running := e.IsRunning()
+		if running {
+			e.notifyWake()
+		}
+		return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{
+			"reconciled":      true,
+			"running":         running,
+			"explicitStopAll": snap.ExplicitStopAll,
+		})
 
 	case "status":
 		var req struct {
@@ -1719,6 +2237,16 @@ func (e *Engine) dispatchAction(ctx context.Context, cmd Command) Result {
 		e.SetLockScreen(req.Locked)
 		return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{"locked": req.Locked})
 
+	case "center_state":
+		var req struct {
+			Offline bool `json:"offline"`
+		}
+		if err := json.Unmarshal(cmd.Payload, &req); err != nil {
+			return EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": err.Error()})
+		}
+		e.SetCenterOffline(req.Offline)
+		return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{"offline": req.Offline})
+
 	case "power_event":
 		var req struct {
 			Event string `json:"event"` // sleep | wake
@@ -1728,7 +2256,10 @@ func (e *Engine) dispatchAction(ctx context.Context, cmd Command) Result {
 		}
 		switch req.Event {
 		case "sleep":
-			gen := e.OnSleep()
+			gen, serr := e.OnSleepErr()
+			if serr != nil {
+				return EncodeResult(cmd.CommandID, StatusPendingVerify, map[string]any{"generation": gen, "error": serr.Error()})
+			}
 			return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{"generation": gen})
 		case "wake":
 			if err := e.OnWake(); err != nil {
@@ -1738,6 +2269,66 @@ func (e *Engine) dispatchAction(ctx context.Context, cmd Command) Result {
 		default:
 			return EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": "unknown power event"})
 		}
+
+	case "set_priority":
+		var req struct {
+			Priority int `json:"priority"`
+		}
+		if err := json.Unmarshal(cmd.Payload, &req); err != nil {
+			return EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": err.Error()})
+		}
+		updated, err := e.SetScopePriority(cmd.ScopeRef, req.Priority)
+		if err != nil {
+			return EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": err.Error()})
+		}
+		return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{
+			"scopeId":  updated.ScopeID,
+			"priority": updated.Priority,
+		})
+
+	case "session_state":
+		var req struct {
+			State           string `json:"state"` // active | expired | degraded_sse
+			SessionEpoch    int64  `json:"sessionEpoch"`
+			ValidUntil      string `json:"validUntil"`
+			Cursor          string `json:"cursor,omitempty"`
+			SnapshotVersion int64  `json:"snapshotVersion,omitempty"`
+			Reason          string `json:"reason"`
+			NeedsFullSync   bool   `json:"needsFullSync"`
+		}
+		if err := json.Unmarshal(cmd.Payload, &req); err != nil {
+			return EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": err.Error()})
+		}
+		updated, err := e.UpdateSessionState(cmd.ScopeRef, req.State, req.SessionEpoch, req.ValidUntil, req.Reason, req.NeedsFullSync)
+		if err != nil {
+			st := StatusRejected
+			if errors.Is(err, ErrVersionMismatch) {
+				st = StatusConflict
+			}
+			return EncodeResult(cmd.CommandID, st, map[string]string{"error": err.Error()})
+		}
+		if req.Cursor != "" || req.SnapshotVersion > 0 {
+			_ = e.store.Update(func(st *StoreSnapshot) error {
+				cpKey := cmd.ScopeRef + "\x00project_sse"
+				cp := st.Checkpoints[cpKey]
+				cp.ScopeID = cmd.ScopeRef
+				cp.Stream = "project_sse"
+				if req.Cursor != "" {
+					cp.Cursor = req.Cursor
+				}
+				if req.SnapshotVersion > cp.SnapshotVersion {
+					cp.SnapshotVersion = req.SnapshotVersion
+				}
+				st.Checkpoints[cpKey] = cp
+				return nil
+			})
+		}
+		return EncodeResult(cmd.CommandID, StatusConfirmed, map[string]any{
+			"scopeId":          updated.ScopeID,
+			"authState":        updated.AuthState,
+			"sessionEpoch":     updated.SessionEpoch,
+			"sessionExpiresAt": updated.SessionExpiresAt,
+		})
 
 	case "event_hint":
 		var hint EventHint
@@ -1750,8 +2341,17 @@ func (e *Engine) dispatchAction(ctx context.Context, cmd Command) Result {
 		if err := e.IngestEvent(hint); err != nil {
 			return EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": err.Error()})
 		}
-		// Immediately step once on authoritative event hints so callers do not
-		// merely persist an unacted hint (single-writer synchronous reconciliation).
+		// If caller requested non-blocking async delivery (e.g. server-go SSE bridge)
+		// or event carries a future timed gate (DueAt), let maintenanceLoop dispatch
+		// so stdin remains immediately responsive to pause/revoke/lock_screen.
+		if hint.Async {
+			return EncodeResult(cmd.CommandID, StatusAccepted, map[string]any{"ingested": true, "async": true})
+		}
+		if strings.TrimSpace(hint.DueAt) != "" {
+			if due, perr := time.Parse(time.RFC3339, strings.TrimSpace(hint.DueAt)); perr == nil && due.After(e.now()) {
+				return EncodeResult(cmd.CommandID, StatusAccepted, map[string]any{"ingested": true, "scheduledAt": due.UTC().Format(time.RFC3339)})
+			}
+		}
 		processed := e.StepOnce(ctx)
 		return EncodeResult(cmd.CommandID, StatusAccepted, map[string]any{"ingested": true, "processed": processed})
 

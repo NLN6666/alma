@@ -138,7 +138,19 @@ func (a *App) menusTrayMenu() {
 	}
 	if a.deliveryHasScopes() {
 		st := a.deliveryStatus()
-		key += fmt.Sprintf("+bg:%d:%v", len(st.Scopes), st.ExplicitStopAll)
+		activeCnt, pausedCnt, apprCnt := 0, 0, 0
+		for _, sc := range st.Scopes {
+			if sc.AuthState == "active" && !sc.ExplicitlyPaused {
+				activeCnt++
+			}
+			if sc.ExplicitlyPaused {
+				pausedCnt++
+			}
+			if sc.PendingApproval != nil && sc.PendingApproval.Status == "pending" {
+				apprCnt++
+			}
+		}
+		key += fmt.Sprintf("+bg:%d:%d:%d:%d:%v", len(st.Scopes), activeCnt, pausedCnt, apprCnt, st.ExplicitStopAll)
 	}
 	// The language is part of the key: a switch in Settings rebuilds the
 	// menu in the new language.

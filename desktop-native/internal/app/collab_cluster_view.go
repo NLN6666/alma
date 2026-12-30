@@ -212,7 +212,7 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 		}
 		if g.online() {
 			if len(g.view.Rooms) > 0 {
-				a.collabP14RoomGovCard(c, p, cp, g.view.Rooms[0].ID, project)
+				a.collabP14ClusterRoomsCard(c, p, cp, project, g.view.Rooms)
 			}
 			hint(g.peers.status())
 			if g.policy != nil && g.policy.policy.ProviderID != "" {

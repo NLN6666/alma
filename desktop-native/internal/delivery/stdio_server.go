@@ -66,13 +66,16 @@ func ServeStdioV1(ctx context.Context, stdin io.Reader, stdout io.Writer, cfg St
 	defer lock.Release()
 
 	// Align engine generation with the verified handshake generation.
+	// Fail closed if the durable store cannot persist the new boot generation.
+	if err := cfg.Engine.store.Update(func(st *StoreSnapshot) error {
+		st.GlobalGeneration = hello.Generation
+		return nil
+	}); err != nil {
+		return fmt.Errorf("delivery: persist boot generation: %w", err)
+	}
 	cfg.Engine.mu.Lock()
 	cfg.Engine.generation = hello.Generation
 	cfg.Engine.mu.Unlock()
-	_ = cfg.Engine.store.Update(func(st *StoreSnapshot) error {
-		st.GlobalGeneration = hello.Generation
-		return nil
-	})
 
 	// 3. Echo exact ready frame on stdout.
 	ready := MakeReady(hello)
@@ -107,8 +110,14 @@ func ServeStdioV1(ctx context.Context, stdin io.Reader, stdout io.Writer, cfg St
 			return fmt.Errorf("%w: decode command: %v", ErrInvalidFrame, derr)
 		}
 		if !schedulerStarted && isSchedulerActivationCommand(cmd.Action) {
-			_ = cfg.Engine.Start(ctx)
-			schedulerStarted = true
+			if serr := cfg.Engine.Start(ctx); serr != nil {
+				res := EncodeResult(cmd.CommandID, StatusRejected, map[string]string{"error": serr.Error()})
+				if werr := writeJSONLine(stdout, res); werr != nil {
+					return fmt.Errorf("delivery: write result: %w", werr)
+				}
+				continue
+			}
+			schedulerStarted = cfg.Engine.IsRunning()
 		}
 		res := cfg.Engine.HandleCommand(ctx, cmd)
 		if werr := writeJSONLine(stdout, res); werr != nil {

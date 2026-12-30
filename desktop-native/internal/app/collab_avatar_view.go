@@ -64,7 +64,19 @@ func avatarBudget(g *avatarGrant) string {
 	if leave == "PauseOnLeave" {
 		leave = "离开项目时暂停"
 	}
-	return fmt.Sprintf("上限：%d 次请求，%d Token，%s 美元，%d 分钟。%s。", g.MaxModelRequests, g.MaxTotalTokens, strconv.FormatFloat(float64(g.MaxCostUSDMicros)/1e6, 'f', -1, 64), g.MaxWallMinutes, leave)
+	pricing := "价格未核验（自动模型调用将暂停）"
+	if g.InputPriceMicrosPer1K > 0 && g.OutputPriceMicrosPer1K > 0 {
+		maxOut := g.MaxOutputTokens
+		if maxOut <= 0 {
+			maxOut = 4096
+		}
+		pricing = fmt.Sprintf("输入 %d / 输出 %d 微美元每千 Token，单次输出上限 %d Token",
+			g.InputPriceMicrosPer1K, g.OutputPriceMicrosPer1K, maxOut)
+		if g.PerRequestMaxCostMicros > 0 {
+			pricing += fmt.Sprintf("，单次成本上限 %d 微美元", g.PerRequestMaxCostMicros)
+		}
+	}
+	return fmt.Sprintf("上限：%d 次请求，%d Token，%s 美元，%d 分钟。%s。%s。", g.MaxModelRequests, g.MaxTotalTokens, strconv.FormatFloat(float64(g.MaxCostUSDMicros)/1e6, 'f', -1, 64), g.MaxWallMinutes, pricing, leave)
 }
 
 func avatarConfirmation(c *ui.Context, cp cpTheme, f *linkFlow, panel string) {
@@ -155,6 +167,18 @@ func (a *App) avatarInitDesk(f *linkFlow) *avatarDesk {
 	d.grant = g
 	d.writableText = strings.Join(g.WritablePaths, "\n")
 	d.dispatchText = strings.Join(g.AllowedDispatchers, "\n")
+	if g.InputPriceMicrosPer1K > 0 {
+		d.inputPriceText = strconv.FormatInt(g.InputPriceMicrosPer1K, 10)
+	}
+	if g.OutputPriceMicrosPer1K > 0 {
+		d.outputPriceText = strconv.FormatInt(g.OutputPriceMicrosPer1K, 10)
+	}
+	if g.MaxOutputTokens > 0 {
+		d.maxOutputTokText = strconv.Itoa(g.MaxOutputTokens)
+	}
+	if g.PerRequestMaxCostMicros > 0 {
+		d.perReqMaxCostText = strconv.FormatInt(g.PerRequestMaxCostMicros, 10)
+	}
 	if f.target.Task != "" {
 		runner := &avatarRunner{StoreDir: dir, DeviceID: deviceID}
 		if rec, ok, err := loadAvatarRun(runner.runPath(a.collab.panel, f.target)); err == nil && ok {
@@ -331,7 +355,11 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 				}
 			}
 			d.grant = nextGrant
-			if op == "bind" || op == "run_step" || op == "revoke_sync" {
+			if op == "bind" {
+				// Explicit bind preview confirmation satisfies non-observe confirmation.
+				a.deliverySyncGrantWithConfirm(path, nextGrant, true)
+				a.wakeAvatar()
+			} else if op == "run_step" || op == "revoke_sync" {
 				a.deliverySyncGrant(path, nextGrant)
 				a.wakeAvatar()
 			}
@@ -629,6 +657,11 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					cpCard(c, cp, "avatar-limits", 18, func() {
 						avatarHeading(c, cp, "预算与有效期")
 						muted(avatarBudget(g))
+						// P1-2: Verifiable model pricing & per-request output/cost caps; default 0 stays paused on cost unknown.
+						artGInput(c.Key("avatar-input-price"), p, &d.inputPriceText, "输入单价（微美元/1K Token，0 表示未核验）", 32).Label("输入单价").FillWidth()
+						artGInput(c.Key("avatar-output-price"), p, &d.outputPriceText, "输出单价（微美元/1K Token，0 表示未核验）", 32).Label("输出单价").FillWidth()
+						artGInput(c.Key("avatar-max-output-tok"), p, &d.maxOutputTokText, "单次最大输出 Token（默认 4096）", 32).Label("输出上限").FillWidth()
+						artGInput(c.Key("avatar-per-req-cost"), p, &d.perReqMaxCostText, "单次成本上限（微美元，可选）", 32).Label("单次上限").FillWidth()
 						avatarLimit(c, cp, "rev", "自动修订", g.RevisionLimit, []cpSegItem{{id: "0", label: "不修订"}, {id: "1", label: "1 轮"}, {id: "2", label: "2 轮"}}, func(n int) { g.RevisionLimit = n })
 						avatarLimit(c, cp, "days", "授权期限", g.LifetimeDays, []cpSegItem{{id: "7", label: "7 天"}, {id: "30", label: "30 天"}, {id: "90", label: "90 天"}}, func(n int) {
 							g.LifetimeDays = n
@@ -665,6 +698,42 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					}
 				}
 				g.AllowedDispatchers = dispatchers
+				// P1-2: Parse verifiable pricing & output caps (negative/invalid values rejected; 0 stays unknown-cost paused).
+				parseNonNeg := func(raw string, label string) (int64, error) {
+					s := strings.TrimSpace(raw)
+					if s == "" {
+						return 0, nil
+					}
+					v, perr := strconv.ParseInt(s, 10, 64)
+					if perr != nil || v < 0 {
+						return 0, fmt.Errorf("%s必须为非负整数", label)
+					}
+					return v, nil
+				}
+				inPrice, perr := parseNonNeg(d.inputPriceText, "输入单价")
+				if perr != nil {
+					d.notice = perr.Error()
+					return
+				}
+				outPrice, perr := parseNonNeg(d.outputPriceText, "输出单价")
+				if perr != nil {
+					d.notice = perr.Error()
+					return
+				}
+				maxOut, perr := parseNonNeg(d.maxOutputTokText, "输出上限")
+				if perr != nil {
+					d.notice = perr.Error()
+					return
+				}
+				perReqCap, perr := parseNonNeg(d.perReqMaxCostText, "单次成本上限")
+				if perr != nil {
+					d.notice = perr.Error()
+					return
+				}
+				g.InputPriceMicrosPer1K = inPrice
+				g.OutputPriceMicrosPer1K = outPrice
+				g.MaxOutputTokens = int(maxOut)
+				g.PerRequestMaxCostMicros = perReqCap
 				// Round-2 #1: Only Autonomous mode may set Automatic=true; Observe and Assisted NEVER arm legacy auto-poll.
 				g.Automatic = delivery.NormalizePilotMode(g.PilotMode) == delivery.PilotAutonomous
 				d.confirmOp = "bind"

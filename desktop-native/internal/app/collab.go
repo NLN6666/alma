@@ -25,6 +25,8 @@ type collabState struct {
 	designDrafts              map[string]*designDraft
 	delivery                  *avatarSchedule
 	bg                        *deliveryController
+	p13                       *p13State
+	p14                       *p14State
 	native                    nativeCollabState
 	host                      *App
 }

@@ -285,7 +285,29 @@ func TestStandaloneWorkerRealBinaryEndToEnd(t *testing.T) {
 		t.Fatalf("Observe mode must read policy & preview with ZERO claims: claims=%d policyCalls=%d plans=%+v", cObs, pObs, st2.Scopes[0].PreviewPlans)
 	}
 
-	// 3. Human-confirmed upgrade to Assisted -> Ready task claimed ONCE and persisted to Preparing!
+	// 3. Human-confirmed upgrade to Assisted (persisting upgraded disk grant just like desktop deliverySyncGrantWithConfirm)
+	// -> Ready task claimed ONCE and persisted to Preparing!
+	grantUpRaw, _ := json.Marshal(StandaloneGrantDoc{
+		GrantID:      "grant-synth-1",
+		GrantVersion: 1,
+		AgentID:      "alma-avatar",
+		DeviceID:     "synth-dev-1",
+		Panel:        srv.URL + "/",
+		User:         "synth-user-1",
+		Project:      "synth-proj-1",
+		Task:         "synth-task-1",
+		Status:       "Active",
+		PilotMode:    string(PilotAssisted),
+		LeavePolicy:  string(LeaveAcceptNewTasks),
+		ExpiresAt:    time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339),
+		PreauthorizedActions: map[string]bool{
+			"read_context": true, "call_model": true, "edit_local": true, "run_tests": true,
+			"git_commit": true, "git_push": true, "create_or_reuse_pr": true, "submit_review": true,
+		},
+	})
+	if err := os.WriteFile(grantPath, grantUpRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	upPayload, _ := json.Marshal(map[string]any{"mode": PilotAssisted, "humanConfirmed": true})
 	if res := send(Command{V: 1, Kind: KindCommand, CommandID: "e2e-upgrade", ScopeRef: scopeID, ExpectedGeneration: 1, ExpectedGrantVersion: 1, Action: "set_mode", Payload: upPayload}); res.Status != StatusConfirmed {
 		t.Fatalf("set_mode Assisted failed: %+v", res)

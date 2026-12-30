@@ -112,7 +112,9 @@ func (a *App) menusShowWindow() {
 	winBringOnScreen(a.win) // win_onscreen.go
 	a.win.Show()
 	a.win.Focus()
-	a.deliveryNoteForeground(true, delivery.LeaveReasonNone)
+	if a.collab.shown {
+		a.deliveryNoteForeground(true, delivery.LeaveReasonNone)
+	}
 	a.deliveryRefresh(true)
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/delivery"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -298,6 +297,49 @@ func (a *App) avatarDeliveryControlsView(c *ui.Context, p *theme.Palette, cp cpT
 			a.deliverySyncGrant(avatarGrantPath(avatarStoreDir(), f.key, f.target.Project), *g)
 		}
 
+		// Center group dependency flag (CEN07/GRP01-02: stops automatically when center is offline).
+		if sCheckbox(c.Key("depends-on-group"), p, i18n.T("delivery.settings.dependsOnGroup", "Depends on center group (pause when center is offline)"), g.DependsOnGroup, false) {
+			g.DependsOnGroup = !g.DependsOnGroup
+			a.deliverySyncGrant(avatarGrantPath(avatarStoreDir(), f.key, f.target.Project), *g)
+		}
+
+		// Production renewable project session binding for server-go SSE Broker (#5 B02-B09).
+		// Prefer acquiring a project-scoped token directly from the logged-in authorized native
+		// CollabPanel session (never browser cookies or MCP tokens); mark blocked if panel lacks issuance.
+		if dc != nil {
+			cpDivider(c, cp)
+			ui.Text(c, i18n.T("delivery.settings.sessionTitle", "Project event session (renewable; never uses MCP or control tokens)")).
+				FontSize(12).FontWeight(500).TextColor(cp.ink)
+			if blocked, bmsg := a.deliverySessionGrantStatus(); blocked {
+				ui.Text(c, fmt.Sprintf("%s (%s)",
+					i18n.T("delivery.settings.sessionGrantBlocked", "Project session grant blocked: panel does not support /api/projects/{id}/delivery-session (browser cookies forbidden)."),
+					bmsg)).FontSize(11).TextColor(cp.muted).Wrap().FillWidth()
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+				if mgBtn(c.Key("delivery-acquire-session"), p, btnOpt{Label: i18n.T("delivery.settings.acquireSession", "Acquire from logged-in session"), V: btnPrimary, Sm: true}).Clicked() {
+					ctx, cancel := a.deliveryCtx()
+					key := a.deliveryScopeKeyFor(g.Panel, g.User, g.Project, g.DeviceID)
+					if tok, ttl, err := a.deliveryAcquireProjectSessionToken(ctx, key.InstanceID, key.UserID, key.ProjectID, key.DeviceID, key.MemberEpoch); err != nil {
+						a.deliverySetLastError(err.Error())
+					} else {
+						_ = a.deliveryBindAndSubscribeProject(ctx, *g, tok, ttl)
+						_ = a.deliveryRefreshSync(ctx)
+					}
+					cancel()
+				}
+			})
+		}
+
+		// Production Link / Note candidate input for non-code deliverables (#8 B20).
+		cpDivider(c, cp)
+		ui.Text(c, i18n.T("delivery.settings.nonCodeCandidates", "Non-code deliverable candidate (Link / Text note)")).
+			FontSize(12).FontWeight(500).TextColor(cp.ink)
+		artGInput(c.Key("delivery-candidate-link"), p, &g.CandidateLink, i18n.T("delivery.settings.candidateLinkPlaceholder", "HTTPS deliverable link (for Link tasks)"), 30).FillWidth()
+		artGInput(c.Key("delivery-candidate-note"), p, &g.CandidateNote, i18n.T("delivery.settings.candidateNotePlaceholder", "Deliverable summary note (for Text / Link / Files tasks)"), 30).FillWidth()
+		if mgBtn(c.Key("delivery-save-candidates"), p, btnOpt{Label: i18n.T("delivery.settings.saveCandidates", "Save candidate"), V: btnOutline, Sm: true}).Clicked() {
+			a.deliverySyncGrant(avatarGrantPath(avatarStoreDir(), f.key, f.target.Project), *g)
+		}
+
 		if errMsg := a.deliveryLastError(); errMsg != "" {
 			ui.Text(c, errMsg).FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
 		}
@@ -311,6 +353,33 @@ func (a *App) avatarDeliveryControlsView(c *ui.Context, p *theme.Palette, cp cpT
 			ui.Text(c, fmt.Sprintf("后台状态：%s · 授权 v%d · 最近核对 %s",
 				sc.AuthState, sc.GrantVersion, firstNonEmptyUI(sc.LastVerifiedAt, "尚未核对"))).
 				FontSize(13).TextColor(cp.muted).Wrap().FillWidth()
+			if sub, ok := a.deliveryScopeEventStatus(scopeID); ok {
+				ui.Text(c, fmt.Sprintf("%s: %s · cursor %s",
+					i18n.T("delivery.settings.sseBroker", "Server SSE subscription"),
+					sub.State, firstNonEmptyUI(sub.Cursor, "—"))).
+					FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
+			}
+			curPrio := a.deliveryScopePriority(f.target.Project)
+			prioBucket := "50"
+			if curPrio <= 30 {
+				prioBucket = "20"
+			} else if curPrio >= 70 {
+				prioBucket = "80"
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+				ui.Text(c, fmt.Sprintf("%s (%d)", i18n.T("delivery.settings.priority", "Scheduling priority"), curPrio)).
+					FontSize(13).TextColor(cp.ink).Grow(1)
+				cpSegTabs(c, cp, "bg-priority-"+f.target.Project, []cpSegItem{
+					{id: "20", label: i18n.T("delivery.settings.priorityLow", "Low")},
+					{id: "50", label: i18n.T("delivery.settings.priorityNormal", "Normal")},
+					{id: "80", label: i18n.T("delivery.settings.priorityHigh", "High")},
+				}, prioBucket, func(next string) {
+					val, _ := strconv.Atoi(next)
+					ctx, cancel := a.deliveryCtx()
+					_ = a.deliverySetProjectPriority(ctx, a.collab.panel, f.target.User, f.target.Project, val)
+					cancel()
+				})
+			})
 			if sc.DegradedReason != "" {
 				ui.Text(c, "降级补查中："+sc.DegradedReason+" · 下次重试 "+firstNonEmptyUI(sc.NextRetryAt, "即将")).
 					FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
@@ -326,13 +395,20 @@ func (a *App) avatarDeliveryControlsView(c *ui.Context, p *theme.Palette, cp cpT
 					FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
 			}
 
-			// Assisted outbound approval card bound to cycle/target/SHA/actions/versions (P12-09a).
-			if sc.PendingApproval != nil && sc.PendingApproval.Status == "pending" {
-				pa := *sc.PendingApproval
-				cpSubtleCard(c, cp, "assisted-outbound-approval", 12, func() {
+			// Assisted outbound approval cards bound per (taskId, cycle) (P12-09a / P1-3).
+			pendingApprovals := sc.PendingApprovals
+			if len(pendingApprovals) == 0 && sc.PendingApproval != nil && sc.PendingApproval.Status == "pending" {
+				pendingApprovals = []delivery.OutboundApprovalBinding{*sc.PendingApproval}
+			}
+			for _, item := range pendingApprovals {
+				if item.Status != "pending" {
+					continue
+				}
+				pa := item
+				cpSubtleCard(c, cp, "assisted-outbound-approval-"+pa.ApprovalID, 12, func() {
 					ui.Text(c, "辅助模式对外交付确认（变化即失效）").FontSize(14).FontWeight(600).TextColor(cp.ink)
-					ui.Text(c, fmt.Sprintf("周期 #%d · 目标 %s · 摘要/SHA %s · 动作 %s",
-						pa.ExecutionCycle, pa.Target, pa.ArtifactDigest, strings.Join(pa.Actions, "、"))).
+					ui.Text(c, fmt.Sprintf("任务 %s · 周期 #%d · 目标 %s · 摘要/SHA %s · 动作 %s",
+						pa.TaskID, pa.ExecutionCycle, pa.Target, pa.ArtifactDigest, strings.Join(pa.Actions, "、"))).
 						FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
 					if pa.DiffSummary != "" {
 						ui.Text(c, "差异摘要："+pa.DiffSummary).FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
@@ -341,14 +417,14 @@ func (a *App) avatarDeliveryControlsView(c *ui.Context, p *theme.Palette, cp cpT
 						ui.Text(c, "测试结果："+pa.TestSummary).FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
 					}
 					ui.Row(c).Gap(8).Children(func() {
-						if sButton(c.Key("assisted-approve"), p, btnPrimary, "确认外发", false).Clicked() {
+						if sButton(c.Key("assisted-approve-"+pa.ApprovalID), p, btnPrimary, "确认外发", false).Clicked() {
 							a.deliverySendCommand(scopeID, sc.GrantVersion, "approve_outbound", map[string]string{
 								"approvalId":          pa.ApprovalID,
 								"expectedFingerprint": pa.Fingerprint(),
 								"actor":               f.target.User,
 							})
 						}
-						if sButton(c.Key("assisted-reject"), p, btnOutline, "拒绝（保留本地成果）", false).Clicked() {
+						if sButton(c.Key("assisted-reject-"+pa.ApprovalID), p, btnOutline, "拒绝（保留本地成果）", false).Clicked() {
 							a.deliverySendCommand(scopeID, sc.GrantVersion, "reject_outbound", map[string]string{
 								"approvalId": pa.ApprovalID,
 								"actor":      f.target.User,
@@ -358,14 +434,33 @@ func (a *App) avatarDeliveryControlsView(c *ui.Context, p *theme.Palette, cp cpT
 				})
 			}
 
-			// BG03 quick stop/reverify controls.
+			// BG03 quick stop/pause/revoke/reverify controls (offline-safe).
 			ui.Row(c).Gap(8).Wrap().Children(func() {
 				if mgBtn(c.Key("bg-reverify"), p, btnOpt{Label: "重新核对", V: btnOutline, Sm: true}).Clicked() {
 					a.deliverySendCommand(scopeID, sc.GrantVersion, "reverify", map[string]string{"taskId": f.target.Task, "reason": "settings_reverify"})
 				}
+				if !sc.ExplicitlyPaused && sc.AuthState != "revoked" {
+					if mgBtn(c.Key("bg-pause"), p, btnOpt{Label: "暂停项目", V: btnOutline, Sm: true}).Clicked() {
+						a.deliverySendCommand(scopeID, sc.GrantVersion, "pause", map[string]string{"reason": "bg_controls_pause"})
+					}
+				}
 				if sc.ExplicitlyPaused && sc.AuthState != "revoked" {
 					if mgBtn(c.Key("bg-resume"), p, btnOpt{Label: "恢复后台", V: btnOutline, Sm: true}).Clicked() {
 						a.deliverySendCommand(scopeID, sc.GrantVersion, "resume", map[string]string{})
+					}
+				}
+				if sc.AuthState != "revoked" {
+					if mgBtn(c.Key("bg-revoke"), p, btnOpt{Label: "撤销本机授权", V: btnDanger, Sm: true}).Clicked() {
+						path := avatarGrantPath(avatarStoreDir(), f.key, f.target.Project)
+						if updated, uerr := stopAvatarGrant(path, *g, "Revoked", "bg_controls_revoke"); uerr == nil {
+							*g = updated
+							a.deliverySendCommand(scopeID, sc.GrantVersion, "revoke", map[string]string{
+								"remoteOperationId": updated.PendingOperationID,
+								"reason":            "bg_controls_revoke",
+							})
+						} else {
+							a.deliverySetLastError("本机撤权落盘失败：" + uerr.Error())
+						}
 					}
 				}
 				if mgBtn(c.Key("bg-stop-all"), p, btnOpt{Label: "全部停止", V: btnDanger, Sm: true}).Clicked() {
@@ -376,105 +471,25 @@ func (a *App) avatarDeliveryControlsView(c *ui.Context, p *theme.Palette, cp cpT
 	})
 }
 
-// collabP13IdentityCard displays real server-go persisted P13 clusterstate status
-// and real control actions backed by /api/cluster/health & /api/cluster/bindings.
-// Never guesses Gitea identity from CollabPanel username or ID.
+// collabP13IdentityCard renders the full interactive P13 native MyGo panel
+// (local-only mode, CollabPanel login exchange, explicit Gitea binding & same-name
+// verification, device presence & single-device revoke, device-targeted invites,
+// and center group messaging with catch-up, receipts, recall, and failover).
 func (a *App) collabP13IdentityCard(c *ui.Context, p *theme.Palette, cp cpTheme) {
 	if webBuild {
 		return
 	}
 	a.deliveryRefresh(false)
-	cs, seen := a.deliveryClusterStatus()
-	cpSubtleCard(c, cp, "p13-identity-card", 12, func() {
-		ui.Text(c, i18n.T("delivery.p13.title", "Unified identity & devices")).FontSize(14).FontWeight(600).TextColor(cp.ink)
-		if !seen {
-			ui.Text(c, firstNonEmptyUI(a.deliveryLastError(), "未连接本机中心状态服务，当前保持本地模式。")).
-				FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
-			return
-		}
-		if cs.LocalOnly {
-			ui.Text(c, i18n.T("delivery.p13.localOnly", "Local-only mode: no device registration, discovery, or local history upload.")).
-				FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
-		} else {
-			ui.Text(c, fmt.Sprintf("中心健康：%s · 最近同步：%s · 已验证绑定：%d · 设备：%d · 邀请：%d · 成员：%d",
-				firstNonEmptyUI(cs.CenterHealth, "unknown"), firstNonEmptyUI(cs.LastSyncAt, "—"),
-				cs.BindingCount, cs.DeviceCount, cs.InviteCount, cs.MemberCount)).
-				FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
-			if cs.BindingCount == 0 {
-				ui.Text(c, "Gitea 身份尚未经显式核验绑定（禁止按面板用户名或 ID 猜测）。").
-					FontSize(12).TextColor(cp.muted).Wrap().FillWidth()
-			}
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			toggleLabel := "切换为仅本地使用"
-			nextLocal := true
-			if cs.LocalOnly {
-				toggleLabel = "启用本机中心状态（需经面板登录认证）"
-				nextLocal = false
-			}
-			if mgBtn(c.Key("p13-toggle-local"), p, btnOpt{Label: toggleLabel, V: btnOutline, Sm: true}).Clicked() && a.client != nil {
-				go func(local bool) {
-					ctx, cancel := a.deliveryCtx()
-					defer cancel()
-					_, _ = a.client.ClusterSetHealth(ctx, &local, "")
-					_ = a.deliveryRefreshSync(ctx)
-					a.update(func() {})
-				}(nextLocal)
-			}
-			if mgBtn(c.Key("p13-refresh"), p, btnOpt{Label: "刷新中心状态", V: btnGhost, Sm: true}).Clicked() {
-				a.deliveryRefresh(true)
-			}
-			if cs.BindingCount > 0 && a.collab.activeUserID() != "" {
-				if mgBtn(c.Key("p13-unbind"), p, btnOpt{Label: "解除身份绑定", V: btnOutline, Sm: true}).Clicked() && a.client != nil {
-					uid := a.collab.activeUserID()
-					go func() {
-						ctx, cancel := a.deliveryCtx()
-						defer cancel()
-						_ = a.client.ClusterBind(ctx, "unbind", api.DeliveryClusterIdentityBinding{AlmaUserID: uid}, nil)
-						_ = a.deliveryRefreshSync(ctx)
-						a.update(func() {})
-					}()
-				}
-			}
-		})
-	})
+	a.collabP13CenterPanel(c, p, cp)
 }
 
-// collabP14RoomGovCard displays truthful persisted room-avatar governance backed by
-// server-go /api/room-avatar/* with safe explicit policy refresh & default-off controls.
+// collabP14RoomGovCard renders the full interactive native MyGo P14 room-avatar
+// collaboration panel wired to server-go /api/room-avatar/* and alma-center /v1/summary-leases/*.
 func (a *App) collabP14RoomGovCard(c *ui.Context, p *theme.Palette, cp cpTheme, roomID, projectID string) {
 	if webBuild || roomID == "" {
 		return
 	}
-	cs, seen := a.deliveryClusterStatus()
-	cpSubtleCard(c, cp, "p14-room-gov-"+roomID, 12, func() {
-		ui.Text(c, i18n.T("delivery.p14.title", "Project avatar room policy")).FontSize(13).FontWeight(600).TextColor(cp.ink)
-		if !seen || cs.LocalOnly {
-			ui.Text(c, "项目分身群策略由本机 server-go /api/room-avatar/* 持久管理；未启用中心协作或仅本地模式时保持关闭。").
-				FontSize(11).TextColor(cp.muted).Wrap().FillWidth()
-			return
-		}
-		ui.Text(c, "默认关闭跨 Bot 自动唤醒与主动发言；草稿派发与经验回流经 /api/room-avatar/* 持久校验与撤回级联，主 Bot 私聊、个人凭据与工具权限不随入群复制。").
-			FontSize(11).TextColor(cp.muted).Wrap().FillWidth()
-		if projectID != "" && a.client != nil {
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if mgBtn(c.Key("p14-enforce-safe-"+roomID), p, btnOpt{Label: "写入保守群策略（关主动发言与跨Bot唤醒）", V: btnOutline, Sm: true}).Clicked() {
-					go func() {
-						ctx, cancel := a.deliveryCtx()
-						defer cancel()
-						_ = a.client.RoomAvatarPolicy(ctx, map[string]any{
-							"roomId":                roomID,
-							"projectId":             projectID,
-							"allowCrossBotAutoWake": false,
-							"allowProactiveSpeak":   false,
-							"perBotConfirm":         true,
-						}, nil)
-						a.update(func() {})
-					}()
-				}
-			})
-		}
-	})
+	a.collabP14Panel(c, p, cp, roomID, projectID)
 }
 
 func firstNonEmptyUI(a, b string) string {

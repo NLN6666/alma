@@ -39,17 +39,21 @@ type ScopeRecord struct {
 	LeavePolicy           LeavePolicy              `json:"leavePolicy"`
 	AllowOnLockScreen     bool                     `json:"allowOnLockScreen"`
 	AuthState             string                   `json:"authState"` // active | expired | revoked | degraded_sse | unknown
+	SessionEpoch          int64                    `json:"sessionEpoch,omitempty"`
+	SessionExpiresAt      string                   `json:"sessionExpiresAt,omitempty"`
 	Generation            int64                    `json:"generation"`
 	ExplicitlyPaused      bool                     `json:"explicitlyPaused"`
 	PausedReason          string                   `json:"pausedReason,omitempty"`
 	PausedTasks           map[string]string        `json:"pausedTasks,omitempty"` // taskId -> reason
-	FrozenClaimedCycles   []ClaimedCycleRef        `json:"frozenClaimedCycles,omitempty"`
-	PendingApproval       *OutboundApprovalBinding `json:"pendingApproval,omitempty"`
-	PreviewPlans          map[string]ObservePlan   `json:"previewPlans,omitempty"` // taskId -> read-only plan
+	FrozenClaimedCycles   []ClaimedCycleRef                  `json:"frozenClaimedCycles,omitempty"`
+	PendingApproval       *OutboundApprovalBinding           `json:"pendingApproval,omitempty"`
+	PendingApprovals      map[string]OutboundApprovalBinding `json:"pendingApprovals,omitempty"` // taskId\x00cycle -> approval
+	PreviewPlans          map[string]ObservePlan             `json:"previewPlans,omitempty"` // taskId -> read-only plan
 	LastVerifiedAt        string                   `json:"lastVerifiedAt,omitempty"`
 	NextRetryAt           string                   `json:"nextRetryAt,omitempty"`
 	DegradedReason        string                   `json:"degradedReason,omitempty"`
 	DependsOnGroup        bool                     `json:"dependsOnGroup,omitempty"`
+	PreparingCheckpoint   bool                     `json:"preparingCheckpoint,omitempty"`
 	Priority              int                      `json:"priority,omitempty"`
 	AvatarName            string                   `json:"avatarName,omitempty"`
 	ModelRecipient        string                   `json:"modelRecipient,omitempty"`
@@ -678,6 +682,9 @@ func (s *Store) ReserveSharedBudget(owner, provider, period, opID, scopeID, task
 
 // SettleSharedBudget transitions a reservation to settled (with verified usage) or
 // unknown (retaining reservation hold when response was lost after provider accepted, B15).
+// Per-request state transitions are strictly verified: an already settled or unknown
+// reservation cannot be silently cleared or overwritten, and settling request B NEVER
+// clears request A's unknown hold.
 func (s *Store) SettleSharedBudget(owner, provider, period, opID string, settledMicros, settledTokens int64, unknown bool) error {
 	resKey := owner + "\x00" + provider + "\x00" + period + "\x00" + opID
 	return s.Update(func(st *StoreSnapshot) error {
@@ -685,9 +692,27 @@ func (s *Store) SettleSharedBudget(owner, provider, period, opID string, settled
 		if !ok {
 			return errors.New("delivery: reservation not found")
 		}
+		if rec.Owner != owner || rec.Provider != provider || rec.BudgetPeriod != period || rec.OperationID != opID {
+			return errors.New("delivery: reservation scope mismatch")
+		}
+		if rec.State == "unknown" {
+			if unknown {
+				return nil
+			}
+			return errors.New("delivery: unknown budget hold cannot be cleared by ordinary settlement")
+		}
+		if rec.State == "settled" {
+			if !unknown && rec.SettledMicros == settledMicros && rec.SettledTokens == settledTokens {
+				return nil
+			}
+			return errors.New("delivery: budget reservation already settled")
+		}
 		if unknown {
 			rec.State = "unknown"
 		} else {
+			if settledMicros < 0 || settledTokens < 0 {
+				return errors.New("delivery: negative settlement usage rejected")
+			}
 			rec.State = "settled"
 			rec.SettledMicros = settledMicros
 			rec.SettledTokens = settledTokens

@@ -90,6 +90,39 @@ func PilotModeRank(m PilotMode) int {
 	}
 }
 
+// LeavePolicyRank orders leave policies from most restrictive (PauseOnLeave=0)
+// to least restrictive (AcceptNewTasks=2) for narrowing detection and intersection.
+func LeavePolicyRank(p LeavePolicy) int {
+	switch NormalizeLeavePolicy(string(p)) {
+	case LeaveContinueClaimedOnly:
+		return 1
+	case LeaveAcceptNewTasks:
+		return 2
+	default:
+		return 0
+	}
+}
+
+// MinPilotMode returns the stricter (lower-rank) of two pilot modes.
+func MinPilotMode(a, b PilotMode) PilotMode {
+	na := NormalizePilotMode(string(a))
+	nb := NormalizePilotMode(string(b))
+	if PilotModeRank(nb) < PilotModeRank(na) {
+		return nb
+	}
+	return na
+}
+
+// MinLeavePolicy returns the stricter (lower-rank) of two leave policies.
+func MinLeavePolicy(a, b LeavePolicy) LeavePolicy {
+	na := NormalizeLeavePolicy(string(a))
+	nb := NormalizeLeavePolicy(string(b))
+	if LeavePolicyRank(nb) < LeavePolicyRank(na) {
+		return nb
+	}
+	return na
+}
+
 // IsOutboundDeliveryAction reports actions that push code, create/update PRs,
 // upload submission artifacts, or submit external reviews. In Assisted mode,
 // every outbound action requires an active bound human confirmation.

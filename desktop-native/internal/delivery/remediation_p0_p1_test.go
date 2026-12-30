@@ -195,13 +195,14 @@ func TestP0_1StrictGrantSingleTaskBudgetAndObserveZeroWrites(t *testing.T) {
 		t.Fatalf("Observe mode must produce preview with 0 claims: out=%+v claimed=%v", outObs, claimedTasks)
 	}
 
-	// 7. Project scan with single-task grant in Assisted mode -> claims ONLY task-A and stops at Preparing (P1-2: ContinueLocal=false)!
+	// 7. Project scan with single-task grant in Assisted mode + explicit PreparingCheckpoint -> claims ONLY task-A and stops at Preparing!
 	scAss := sc
 	scAss.PilotMode = PilotAssisted
+	scAss.PreparingCheckpoint = true
 	_ = st.Update(func(s *StoreSnapshot) error { s.Scopes[sid] = scAss; return nil })
 	outScan, err := runner.StepTask(context.Background(), TaskStepRequest{Scope: scAss, TaskID: ""})
 	if err != nil || outScan.State != "Preparing" || outScan.ContinueLocal {
-		t.Fatalf("expected claim to stop cleanly at Preparing (ContinueLocal=false): out=%+v err=%v", outScan, err)
+		t.Fatalf("expected explicit checkpoint claim to stop cleanly at Preparing (ContinueLocal=false): out=%+v err=%v", outScan, err)
 	}
 	if len(claimedTasks) != 1 || claimedTasks[0] != "task-A" {
 		t.Fatalf("single-task scan must claim ONLY task-A, got %v", claimedTasks)
@@ -585,7 +586,7 @@ func TestP1_3GitStageIsolationDoneCycleNonCodeSubmitAndCIClassify(t *testing.T) 
 
 	runner := NewStandaloneRunner(StandaloneRunnerConfig{
 		Store: st, Bridge: bridge, StoreDir: storeDir, HTTPClient: srv.Client(),
-		CompleteGoalFn: func(context.Context, ScopeRecord, string, int64, string) error {
+		CompleteGoalFn: func(context.Context, ScopeRecord, string, string, int64, string, string) error {
 			doneGoalCalled.Add(1)
 			return nil
 		},

@@ -251,9 +251,9 @@ func TestDeliveryProductionWiringAuthPowerAndPersistence(t *testing.T) {
 	}); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("promote must be default-closed 503, got %d %s", rec.Code, rec.Body.String())
 	}
-	// P14 route aliases: /policy is default-closed 503, /wake-check enforces group/owner/epoch, /memory promote is default-closed 503.
-	if rec = doDeliveryReq(t, s, http.MethodPost, "/api/room-avatar/policy", testControlToken, "127.0.0.1:50000", nil, map[string]any{}); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("/api/room-avatar/policy must be default-closed 503, got %d %s", rec.Code, rec.Body.String())
+	// P14 route aliases: /policy is now SQLite-backed and rejects missing identity (400), /wake-check enforces group/owner/epoch, /memory promote is default-closed 503.
+	if rec = doDeliveryReq(t, s, http.MethodPost, "/api/room-avatar/policy", testControlToken, "127.0.0.1:50000", nil, map[string]any{}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("/api/room-avatar/policy without identity must return 400, got %d %s", rec.Code, rec.Body.String())
 	}
 	if rec = doDeliveryReq(t, s, http.MethodPost, "/api/room-avatar/wake-check", testControlToken, "127.0.0.1:50000", nil, map[string]any{
 		"binding": map[string]any{}, "expectedEpoch": 0,

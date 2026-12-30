@@ -373,6 +373,17 @@ func main() {
 	deliveryControlToken := strings.TrimSpace(os.Getenv("ALMA_DELIVERY_CONTROL_TOKEN"))
 	os.Unsetenv("ALMA_DELIVERY_CONTROL_TOKEN")
 	env = deleteEnv(env, "ALMA_DELIVERY_CONTROL_TOKEN")
+	// Strip BYOK summary secrets from the Node child env snapshot before
+	// server.New consumes them in Go memory and unsets the process env key.
+	filteredEnv := env[:0]
+	for _, kv := range env {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(k)), "ALMA_BYOK_") {
+			continue
+		}
+		filteredEnv = append(filteredEnv, kv)
+	}
+	env = filteredEnv
 	env, dataDir := prepareDaemonEnv(context.Background(), env, o)
 	fixed, _ := strconv.Atoi(os.Getenv("ALMA_NODE_PORT"))
 

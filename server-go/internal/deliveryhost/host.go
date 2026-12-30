@@ -48,6 +48,10 @@ type Config struct {
 	HandshakeTimeout time.Duration
 	StopTimeout      time.Duration
 	Stderr           io.Writer
+	// ExtraEnv appends explicitly scoped variables (e.g. ALMA_DELIVERY_COMPLETION_TOKEN,
+	// loopback ALMA_SERVER_URL) to the child process environment. Parent global control
+	// secrets are always stripped from the inherited environment.
+	ExtraEnv []string
 
 	// siblingResolver is overridden only in unit tests to exercise the real
 	// stdio-v1 pipe using a helper executable. Production always resolves the
@@ -183,6 +187,13 @@ func (h *Host) Suspended() bool {
 	return h.suspended
 }
 
+// SetExtraEnv updates the scoped child environment list before Start spawns the worker.
+func (h *Host) SetExtraEnv(extra []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cfg.ExtraEnv = append([]string(nil), extra...)
+}
+
 // Enabled reports whether launching the worker process is opted in.
 func (h *Host) Enabled() bool {
 	h.mu.Lock()
@@ -267,6 +278,7 @@ func (h *Host) Start(ctx context.Context) error {
 		}
 	}
 	cmd := exec.Command(bin, args...)
+	cmd.Env = buildSanitizedChildEnv(os.Environ(), h.cfg.ExtraEnv)
 	configureChildProc(cmd)
 
 	stdin, err := cmd.StdinPipe()
@@ -411,6 +423,30 @@ func (h *Host) Send(ctx context.Context, cmd Command) (Result, error) {
 	}
 	h.ledger[cmd.CommandID] = ledgerEntry{hash: hash, result: res, done: true}
 	return res, nil
+}
+
+func buildSanitizedChildEnv(base, extra []string) []string {
+	blocked := map[string]bool{
+		"ALMA_DELIVERY_CONTROL_TOKEN":    true,
+		"ALMA_GO_SECRET":                 true,
+		"ALMA_SERVER_SECRET":             true,
+		"ALMA_INTERNAL_SECRET":           true,
+		"ALMA_DELIVERY_COMPLETION_TOKEN": true,
+		"ALMA_SERVER_URL":                true,
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		upper := strings.ToUpper(strings.TrimSpace(k))
+		if blocked[upper] || strings.HasPrefix(upper, "ALMA_BYOK_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, extra...)
 }
 
 func isControlSafeAction(action string) bool {

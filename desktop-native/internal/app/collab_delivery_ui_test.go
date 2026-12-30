@@ -695,3 +695,109 @@ func TestR2_1LegacyAutoScheduleAndRunnerNeverBypassAssistedApproval(t *testing.T
 		t.Fatalf("Assisted mode leaked %d unconfirmed outbound writes!", outboundWrites.Load())
 	}
 }
+
+// TestCollabDeliveryClientLeaveReturnOfflineRevoke verifies real MyGo client wiring:
+//   - foreground transitions forward Reason + LeaseSeconds=45;
+//   - LeaveReasonDrawerClosed makes ZERO HTTP requests;
+//   - locally revoked grant NEVER re-registers as active and reports pending remote revoke honestly.
+func TestCollabDeliveryClientLeaveReturnOfflineRevoke(t *testing.T) {
+	t.Setenv("ALMA_DATA_DIR", t.TempDir())
+	var mu sync.Mutex
+	var fgReqs []api.DeliveryForegroundReq
+	var registerHits, revokeHits int
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(api.DeliveryControlHeader) != "tok-leave-revoke" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/delivery/status":
+			_ = json.NewEncoder(w).Encode(api.DeliveryServiceStatus{
+				Host: api.DeliveryHostStatus{Enabled: true, Ready: true, Reconciled: true, Generation: 1},
+			})
+		case "/api/delivery/scopes/foreground":
+			var req api.DeliveryForegroundReq
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			fgReqs = append(fgReqs, req)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(api.DeliveryForegroundResp{OK: true, WorkerSynced: true})
+		case "/api/delivery/scopes":
+			mu.Lock()
+			registerHits++
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(api.DeliveryRegisterScopeResp{WorkerSynced: true})
+		case "/api/delivery/scopes/revoke":
+			mu.Lock()
+			revokeHits++
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(api.DeliveryRevokeResp{Revoked: true, RemotePending: true, WorkerRevoked: true, RemoteConfirmed: false})
+		case "/api/delivery/command":
+			_ = json.NewEncoder(w).Encode(delivery.EncodeResult("cmd", delivery.StatusConfirmed, delivery.EngineStatusSnapshot{Running: true, Generation: 1}))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	a, _ := liveApp()
+	a.ctx = t.Context()
+	a.client = api.NewClient(srv.URL)
+	a.SetDeliveryControlAuth(srv.URL, "tok-leave-revoke")
+	a.client.DeliveryControlBase = srv.URL
+	a.client.DeliveryControlToken = "tok-leave-revoke"
+	a.collab.host = a
+	a.collab.panel = "https://panel.local/"
+	a.collab.native.connected = true
+	a.collab.native.session = &collab.SessionState{
+		Base:    "https://panel.local/",
+		Session: collab.SessionView{UserID: "u-lr"},
+	}
+	a.collab.native.projects = []collab.ProjectSummary{{ProjectID: "proj-lr", Name: "LR"}}
+	a.collab.native.ws.syncProjID = "proj-lr"
+	defer a.deliveryStopForegroundHeartbeat()
+
+	// 1. Drawer close MUST NOT trigger leave policy or HTTP request (BG01).
+	a.deliveryNoteForegroundForProject("proj-lr", false, delivery.LeaveReasonDrawerClosed)
+	mu.Lock()
+	if len(fgReqs) != 0 {
+		t.Fatalf("LeaveReasonDrawerClosed must send 0 requests, got %d", len(fgReqs))
+	}
+	mu.Unlock()
+
+	// 2. Enter foreground -> Leave to private chat -> verify Reason & LeaseSeconds=45!
+	a.deliveryNoteForegroundForProject("proj-lr", true, delivery.LeaveReasonNone)
+	a.deliveryNoteForegroundForProject("proj-lr", false, delivery.LeaveReasonSwitchChat)
+	mu.Lock()
+	if len(fgReqs) != 2 {
+		t.Fatalf("expected 2 foreground requests, got %d", len(fgReqs))
+	}
+	if !fgReqs[0].Active || fgReqs[0].LeaseSeconds != 45 {
+		t.Fatalf("enter foreground must send Active=true LeaseSeconds=45, got %+v", fgReqs[0])
+	}
+	if fgReqs[1].Active || fgReqs[1].Reason != string(delivery.LeaveReasonSwitchChat) || fgReqs[1].LeaseSeconds != 45 {
+		t.Fatalf("leave foreground must send Active=false Reason=switch_chat LeaseSeconds=45, got %+v", fgReqs[1])
+	}
+	mu.Unlock()
+
+	// 3. Offline revoke safety: syncing a locally Revoked grant MUST call /revoke (NEVER /scopes register)!
+	id := linkIdentity{User: "u-lr", Project: "proj-lr", Task: "task-lr"}
+	g := defaultAvatarGrant("https://panel.local/", id, "dev-lr")
+	g.Status = "Revoked"
+	g.PendingSyncOp = "revoke"
+	g.PendingOperationID = "op-rev-offline-1"
+	grantPath := avatarGrantPath(avatarStoreDir(), "k-lr", "proj-lr")
+	a.deliverySyncGrantWithConfirm(grantPath, g, false)
+
+	mu.Lock()
+	reg, rev := registerHits, revokeHits
+	mu.Unlock()
+	if reg != 0 || rev != 1 {
+		t.Fatalf("revoked grant must route strictly to /revoke (register=%d revoke=%d)", reg, rev)
+	}
+	if !strings.Contains(a.deliveryLastError(), "远端撤权待确认") {
+		t.Fatalf("expected pending remote revoke notice, got %q", a.deliveryLastError())
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/yetone/alma/server-go/internal/archiver"
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/computeruse"
@@ -2925,6 +2926,15 @@ func (s *Server) Run(ctx context.Context) error {
 	s.bootPending.Store(true)
 	s.migrateSchema(ctx)
 	if s.Delivery != nil {
+		if s.cfg.PublicPort > 0 {
+			s.Delivery.SetLoopbackServerURL(fmt.Sprintf("http://127.0.0.1:%d", s.cfg.PublicPort))
+		}
+		if s.Bots != nil {
+			s.Delivery.SetBots(s.Bots.Registry)
+			s.Delivery.SetRoomAdvancer(func(ctx context.Context, req RoomCompletionRequest) error {
+				return s.Bots.CompleteProjectTask(ctx, req.RoomID, req.GoalTaskID, req.Receipt, req.Goal, req.Owner, req.Version)
+			})
+		}
 		s.Delivery.Start(ctx, s.DB())
 	}
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it

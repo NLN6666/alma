@@ -212,3 +212,60 @@ func (c *Client) doStream(ctx context.Context, method, rel string, body any, csr
 	c.captureCookies(resp)
 	return resp, nil
 }
+
+// ErrProjectSessionGrantUnsupported indicates the CollabPanel server does not
+// implement project-scoped renewable session issuance (/api/projects/{id}/delivery-session).
+// Callers MUST mark the capability blocked and NEVER fall back to browser cookies or MCP tokens.
+var ErrProjectSessionGrantUnsupported = errors.New("collab: panel does not support project-scoped renewable session issuance")
+
+// ProjectSessionGrant holds a short-lived project-scoped renewable token issued
+// directly from an authenticated native CollabPanel session.
+type ProjectSessionGrant struct {
+	Token     string `json:"token"`
+	Kind      string `json:"kind"`
+	ProjectID string `json:"projectId"`
+	ExpiresAt string `json:"expiresAt,omitempty"`
+	TTLSec    int    `json:"ttlSec,omitempty"`
+}
+
+// IssueProjectSessionToken requests a short-lived, project-scoped renewable session token
+// from POST /api/projects/{projectID}/delivery-session using ONLY this native client's
+// sealed in-memory session and CSRF token (never browser cookies).
+func (c *Client) IssueProjectSessionToken(ctx context.Context, projectID, deviceID string) (ProjectSessionGrant, error) {
+	pid := strings.TrimSpace(projectID)
+	dev := strings.TrimSpace(deviceID)
+	if pid == "" {
+		return ProjectSessionGrant{}, errors.New("collab: projectId is required to request project session token")
+	}
+	var out ProjectSessionGrant
+	err := c.PostProjectJSON(ctx, pid, "delivery-session", map[string]any{
+		"deviceId": dev,
+		"kind":     "renewable_project",
+	}, func(body io.Reader) error {
+		return json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&out)
+	})
+	if err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusMethodNotAllowed || apiErr.Status == http.StatusNotImplemented) {
+			return ProjectSessionGrant{}, fmt.Errorf("%w (HTTP %d)", ErrProjectSessionGrantUnsupported, apiErr.Status)
+		}
+		return ProjectSessionGrant{}, err
+	}
+	out.Token = strings.TrimSpace(out.Token)
+	if out.Token == "" {
+		return ProjectSessionGrant{}, fmt.Errorf("%w: empty token returned", ErrProjectSessionGrantUnsupported)
+	}
+	if strings.HasPrefix(strings.ToLower(out.Token), "cpat_") {
+		return ProjectSessionGrant{}, errors.New("collab: refusing MCP token returned as project session token")
+	}
+	if out.ProjectID != "" && out.ProjectID != pid {
+		return ProjectSessionGrant{}, errors.New("collab: project session token projectId mismatch")
+	}
+	if out.Kind != "" && out.Kind != "renewable_project" {
+		return ProjectSessionGrant{}, fmt.Errorf("collab: unexpected project session kind %q", out.Kind)
+	}
+	if out.TTLSec <= 0 {
+		out.TTLSec = 3600
+	}
+	return out, nil
+}

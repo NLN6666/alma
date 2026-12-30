@@ -209,13 +209,22 @@ func (b *RuntimeBridge) SyncRevoke(ctx context.Context, sc ScopeRecord) (bool, e
 		return true, nil
 	}
 	grantID := sc.ScopeID
+	panelGrantVersion := sc.PanelGrantVersion
 	if sc.GrantRef != "" {
 		if raw, rerr := os.ReadFile(sc.GrantRef); rerr == nil {
 			var lg LegacyGrantDoc
-			if json.Unmarshal(raw, &lg) == nil && lg.GrantID != "" {
-				grantID = lg.GrantID
+			if json.Unmarshal(raw, &lg) == nil {
+				if lg.GrantID != "" {
+					grantID = lg.GrantID
+				}
+				if panelGrantVersion <= 0 && lg.GrantVersion > 0 {
+					panelGrantVersion = lg.GrantVersion
+				}
 			}
 		}
+	}
+	if panelGrantVersion <= 0 {
+		panelGrantVersion = sc.GrantVersion
 	}
 	var ack struct {
 		Revoked bool `json:"revoked"`
@@ -224,11 +233,14 @@ func (b *RuntimeBridge) SyncRevoke(ctx context.Context, sc ScopeRecord) (bool, e
 		"projectId":            sc.Project,
 		"operationId":          sc.PendingRemoteRevokeOp,
 		"grantId":              grantID,
-		"expectedGrantVersion": sc.GrantVersion,
+		"expectedGrantVersion": panelGrantVersion,
 		"reason":               firstNonEmpty(sc.PausedReason, "member_revoked_local"),
 	}, &ack)
 	if err != nil {
 		return false, err
+	}
+	if !ack.Revoked {
+		return false, errors.New("delivery: remote revoke_execution_grant returned revoked=false")
 	}
 	return true, nil
 }

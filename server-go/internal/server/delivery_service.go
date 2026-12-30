@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +20,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/bots"
 	"github.com/yetone/alma/server-go/internal/clusterstate"
 	"github.com/yetone/alma/server-go/internal/deliveryauth"
+	"github.com/yetone/alma/server-go/internal/deliveryevents"
 	"github.com/yetone/alma/server-go/internal/deliveryhost"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/roomavatar"
@@ -43,22 +46,53 @@ type DeliveryService struct {
 	dataDir      string
 	controlToken string
 
-	host       *deliveryhost.Host
-	auth       *deliveryauth.Controller
-	cluster    *clusterstate.Store
-	avatar     *roomavatar.Engine
-	inited     bool
-	reconciled bool
-	bootID     string
-	cmdSeq     atomic.Uint64
+	host            *deliveryhost.Host
+	auth            *deliveryauth.Controller
+	cluster         *clusterstate.Store
+	avatar          *roomavatar.Engine
+	events          *deliveryevents.Broker
+	roomCompletions *roomCompletionStore
+	roomAdvancer    GoalTaskAdvancer
+	bots            *bots.Registry
+	p14             *p14RuntimeState
+	completionToken string
+	serverLoopback  string
+	sessionEpochs   map[string]int64
+	inited          bool
+	reconciled      bool
+	bootID          string
+	cmdSeq          atomic.Uint64
+}
+
+func newRandomTokenHex(nBytes int) string {
+	b := make([]byte, nBytes)
+	if _, err := rand.Read(b); err == nil {
+		return hex.EncodeToString(b)
+	}
+	return fmt.Sprintf("t%d", time.Now().UTC().UnixNano())
 }
 
 func newBootID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err == nil {
-		return hex.EncodeToString(b[:])
+	return newRandomTokenHex(8)
+}
+
+func sanitizeLoopbackServerURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
 	}
-	return fmt.Sprintf("t%d", time.Now().UTC().UnixNano())
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return ""
+	}
+	h := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if h != "localhost" {
+		ip := net.ParseIP(h)
+		if ip == nil || !ip.IsLoopback() {
+			return ""
+		}
+	}
+	return strings.TrimRight(raw, "/")
 }
 
 func newDeliveryService(dataDir, controlToken string) *DeliveryService {
@@ -69,20 +103,41 @@ func newDeliveryService(dataDir, controlToken string) *DeliveryService {
 	if dataDir != "" {
 		lockDir = filepath.Join(dataDir, "delivery-locks")
 	}
-	return &DeliveryService{
-		dataDir:      dataDir,
-		controlToken: strings.TrimSpace(controlToken),
-		bootID:       newBootID(),
+	loopbackURL := sanitizeLoopbackServerURL(os.Getenv("ALMA_SERVER_URL"))
+	compTok := newRandomTokenHex(32)
+	var extraEnv []string
+	if loopbackURL != "" {
+		extraEnv = []string{
+			"ALMA_DELIVERY_COMPLETION_TOKEN=" + compTok,
+			"ALMA_SERVER_URL=" + loopbackURL,
+		}
+	} else {
+		compTok = "" // disabled when host loopback URL is unavailable
+	}
+	d := &DeliveryService{
+		dataDir:         dataDir,
+		controlToken:    strings.TrimSpace(controlToken),
+		completionToken: compTok,
+		serverLoopback:  loopbackURL,
+		sessionEpochs:   make(map[string]int64),
+		bootID:          newBootID(),
 		host: deliveryhost.New(deliveryhost.Config{
 			Enabled:    enabled,
 			UserRef:    userRef,
 			ProfileRef: profileRef,
 			DataDir:    dataDir,
 			LockDir:    lockDir,
+			ExtraEnv:   extraEnv,
 		}),
-		cluster: clusterstate.NewStore(nil),
-		avatar:  roomavatar.NewEngine(nil),
+		cluster:         clusterstate.NewStore(nil),
+		avatar:          roomavatar.NewEngine(nil),
+		roomCompletions: newRoomCompletionStore(),
+		p14:             newP14RuntimeState(),
 	}
+	d.events = deliveryevents.NewBroker(deliveryevents.Config{
+		OnEventAck: d.forwardBrokerEvent,
+	})
+	return d
 }
 
 func (d *DeliveryService) init(ctx context.Context, db *sql.DB) error {
@@ -107,9 +162,65 @@ func (d *DeliveryService) init(ctx context.Context, db *sql.DB) error {
 		if err := d.avatar.AttachDB(ctx, db); err != nil {
 			return err
 		}
+		if err := d.roomCompletions.attachDB(ctx, db); err != nil {
+			return err
+		}
+		if err := d.p14.attachDB(ctx, db); err != nil {
+			return err
+		}
+		if err := d.syncP14BotBindingsFromEnv(ctx); err != nil {
+			log.Printf("[alma-server] delivery P14 bot bindings sync failed closed: %v", err)
+		}
+	}
+	if centerURL := strings.TrimSpace(os.Getenv("ALMA_CENTER_URL")); centerURL != "" {
+		if err := d.p14.setCenterURL(centerURL); err != nil {
+			log.Printf("[alma-server] delivery P14 center URL rejected: %v", err)
+		}
+	}
+	if panelURL := strings.TrimSpace(os.Getenv("ALMA_PANEL_URL")); panelURL != "" {
+		if err := d.p14.setPanelURL(panelURL); err != nil {
+			log.Printf("[alma-server] delivery P14 panel URL rejected: %v", err)
+		} else if d.roomAdvancer != nil {
+			if v, verr := NewPanelRoomCompletionVerifier(panelURL, nil, d.roomAdvancer); verr == nil {
+				d.roomCompletions.setVerifier(v)
+			} else {
+				log.Printf("[alma-server] delivery room completion verifier rejected: %v", verr)
+			}
+		}
 	}
 	d.inited = true
 	return nil
+}
+
+// SetRoomAdvancer injects the real Room goal-task advancement callback (e.g.
+// s.Bots.CompleteProjectTask) before Start runs.
+func (d *DeliveryService) SetRoomAdvancer(fn GoalTaskAdvancer) {
+	d.mu.Lock()
+	d.roomAdvancer = fn
+	d.mu.Unlock()
+}
+
+// SetLoopbackServerURL configures the actual loopback listener URL from server.go
+// when ALMA_SERVER_URL was not provided via environment, generating a scoped
+// ephemeral completion token for the worker child environment.
+func (d *DeliveryService) SetLoopbackServerURL(raw string) {
+	clean := sanitizeLoopbackServerURL(raw)
+	if clean == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.serverLoopback != "" {
+		return
+	}
+	d.serverLoopback = clean
+	if d.completionToken == "" {
+		d.completionToken = newRandomTokenHex(32)
+	}
+	d.host.SetExtraEnv([]string{
+		"ALMA_DELIVERY_COMPLETION_TOKEN=" + d.completionToken,
+		"ALMA_SERVER_URL=" + d.serverLoopback,
+	})
 }
 
 // Start initializes persistent stores and starts the sibling alma-delivery
@@ -141,6 +252,9 @@ func (d *DeliveryService) Start(ctx context.Context, db *sql.DB) {
 	d.mu.Lock()
 	d.reconciled = true
 	d.mu.Unlock()
+	if d.events != nil {
+		d.events.Start(ctx)
+	}
 }
 
 func (d *DeliveryService) reconcileWorker(ctx context.Context) error {
@@ -162,9 +276,12 @@ func (d *DeliveryService) reconcileWorker(ctx context.Context) error {
 			"project":           sc.Key.ProjectID,
 			"projectName":       sc.Key.ProjectID,
 			"deviceId":          sc.Key.DeviceID,
-			"grantRef":          sc.GrantRef,
-			"grantVersion":      sc.GrantVersion,
-			"pilotMode":         workerPilotMode(sc.Mode),
+			"grantRef":            sc.GrantRef,
+			"grantVersion":        sc.GrantVersion,
+			"panelGrantVersion":   sc.PanelGrantVersion,
+			"dependsOnGroup":      sc.DependsOnGroup,
+			"preparingCheckpoint": sc.PreparingCheckpoint,
+			"pilotMode":           workerPilotMode(sc.Mode),
 			"leavePolicy":       workerLeavePolicy(sc.LeavePolicy),
 			"allowOnLockScreen": sc.LockScreenAllow,
 			"authState":         "active",
@@ -176,6 +293,8 @@ func (d *DeliveryService) reconcileWorker(ctx context.Context) error {
 			regPayload["authState"] = "revoked"
 		} else if sc.ManualPaused {
 			regPayload["authState"] = "paused"
+		} else if sc.SessionKind != "" && sc.SessionExpired {
+			regPayload["authState"] = "expired"
 		}
 		rp, _ := json.Marshal(regPayload)
 		rres, rerr := d.host.Send(ctx, deliveryhost.Command{
@@ -273,6 +392,9 @@ func (d *DeliveryService) Stop() {
 	d.mu.Lock()
 	d.reconciled = false
 	d.mu.Unlock()
+	if d.events != nil {
+		d.events.Stop()
+	}
 	d.host.Stop()
 }
 
@@ -365,6 +487,9 @@ func (d *DeliveryService) register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/room-avatar/drafts/confirm", deliveryGroup, true, d.handleAvatarConfirm)
 	r.Handle(http.MethodPost, "/api/room-avatar/candidates", deliveryGroup, true, d.handleAvatarCandidate)
 	r.Handle(http.MethodPost, "/api/room-avatar/revoke-source", deliveryGroup, true, d.handleAvatarRevokeSource)
+
+	d.registerP12Routes(r)
+	d.registerP14Routes(r)
 }
 
 func isLoopbackAddr(remoteAddr string) bool {
@@ -608,6 +733,7 @@ func (d *DeliveryService) handleRegisterScope(w http.ResponseWriter, r *http.Req
 		TaskID            string                   `json:"taskId"`
 		Task              string                   `json:"task"`
 		PanelGrantVersion int64                    `json:"panelGrantVersion"`
+		DependsOnGroup    bool                     `json:"dependsOnGroup"`
 		GrantRef          string                   `json:"grantRef"`
 		Mode              deliveryauth.TrialMode   `json:"mode"`
 		LeavePolicy       deliveryauth.LeavePolicy `json:"leavePolicy"`
@@ -632,14 +758,29 @@ func (d *DeliveryService) handleRegisterScope(w http.ResponseWriter, r *http.Req
 	targetMode := deliveryauth.NormalizeMode(in.Mode)
 	confirmed := in.UserConfirmed && strings.TrimSpace(in.ConfirmSummary) == "confirm:"+string(targetMode)
 	isDowngrade := false
+	leavePolicyRank := func(p deliveryauth.LeavePolicy) int {
+		switch deliveryauth.NormalizeLeavePolicy(p) {
+		case deliveryauth.LeaveAcceptNew:
+			return 2
+		case deliveryauth.LeaveContinueClaimed:
+			return 1
+		default:
+			return 0
+		}
+	}
+	targetLeave := deliveryauth.NormalizeLeavePolicy(in.LeavePolicy)
 	if prev, err := d.auth.GetScope(in.Key); err == nil {
 		if deliveryauth.ModeRank(targetMode) > deliveryauth.ModeRank(prev.Mode) && !confirmed {
 			httpx.Error(w, r, http.StatusConflict, "mode upgrade requires userConfirmed=true and matching confirmSummary")
 			return nil
 		}
-		// Treat ALL rank downgrades (auto->assist, auto->observe, assist->observe)
-		// as safety downgrades requiring immediate fail-closed worker protection.
-		if deliveryauth.ModeRank(targetMode) < deliveryauth.ModeRank(prev.Mode) {
+		// Treat ANY authority narrowing (mode downgrade, leave-policy narrowing,
+		// lock-screen disable, or task-scope narrowing) as fail-closed.
+		if deliveryauth.ModeRank(targetMode) < deliveryauth.ModeRank(prev.Mode) ||
+			leavePolicyRank(targetLeave) < leavePolicyRank(prev.LeavePolicy) ||
+			(prev.LockScreenAllow && !in.LockScreenAllow) ||
+			(prev.TaskID == "" && task != "") ||
+			(prev.TaskID != "" && task != "" && prev.TaskID != task) {
 			isDowngrade = true
 		}
 	} else if (targetMode == deliveryauth.ModeAssist || targetMode == deliveryauth.ModeAuto) && !confirmed {
@@ -657,6 +798,9 @@ func (d *DeliveryService) handleRegisterScope(w http.ResponseWriter, r *http.Req
 			st.PanelGrantVersion = in.PanelGrantVersion
 		}
 	}
+	if err := d.auth.SetScopeDependsOnGroup(in.Key, in.DependsOnGroup); err == nil {
+		st.DependsOnGroup = in.DependsOnGroup
+	}
 	workerSynced := false
 	workerStopped := false
 	pendingSync := false
@@ -668,9 +812,12 @@ func (d *DeliveryService) handleRegisterScope(w http.ResponseWriter, r *http.Req
 			"project":           in.Key.ProjectID,
 			"projectName":       in.Key.ProjectID,
 			"deviceId":          in.Key.DeviceID,
-			"grantRef":          st.GrantRef,
-			"grantVersion":      st.GrantVersion,
-			"pilotMode":         workerPilotMode(st.Mode),
+			"grantRef":            st.GrantRef,
+			"grantVersion":        st.GrantVersion,
+			"panelGrantVersion":   st.PanelGrantVersion,
+			"dependsOnGroup":      st.DependsOnGroup,
+			"preparingCheckpoint": st.PreparingCheckpoint,
+			"pilotMode":           workerPilotMode(st.Mode),
 			"leavePolicy":       workerLeavePolicy(st.LeavePolicy),
 			"allowOnLockScreen": st.LockScreenAllow,
 			"authState":         "active",
@@ -822,6 +969,9 @@ func (d *DeliveryService) handlePause(w http.ResponseWriter, r *http.Request, b 
 		httpx.Error(w, r, http.StatusConflict, err.Error())
 		return nil
 	}
+	if in.Paused && d.events != nil {
+		d.events.Unsubscribe(toEventScopeKey(in.Key))
+	}
 	workerSynced := false
 	workerStopped := false
 	pendingSync := false
@@ -876,6 +1026,9 @@ func (d *DeliveryService) handleRevoke(w http.ResponseWriter, r *http.Request, b
 		httpx.Error(w, r, http.StatusConflict, err.Error())
 		return nil
 	}
+	if d.events != nil {
+		d.events.Revoke(toEventScopeKey(in.Key))
+	}
 	workerRevoked := false
 	workerStopped := false
 	remoteConfirmed := false
@@ -891,7 +1044,11 @@ func (d *DeliveryService) handleRevoke(w http.ResponseWriter, r *http.Request, b
 			Action:               "revoke",
 			Payload:              payload,
 		})
-		if serr == nil && (res.Status == deliveryhost.StatusConfirmed || res.Status == deliveryhost.StatusPendingVerify) {
+		var revAck struct {
+			Revoked bool `json:"revoked"`
+		}
+		if serr == nil && (res.Status == deliveryhost.StatusConfirmed || res.Status == deliveryhost.StatusPendingVerify) &&
+			json.Unmarshal(res.Data, &revAck) == nil && revAck.Revoked {
 			workerRevoked = true
 			remoteConfirmed = res.Status == deliveryhost.StatusConfirmed
 		} else {
@@ -1260,6 +1417,20 @@ func (d *DeliveryService) handleClusterHealth(w http.ResponseWriter, r *http.Req
 	}
 	if in.Health != "" {
 		d.cluster.SetCenterHealth(in.Health)
+		if d.host.Ready() {
+			offline := in.Health != clusterstate.CenterOnline
+			payload, _ := json.Marshal(map[string]any{"offline": offline})
+			_, _ = d.host.Send(r.Context(), deliveryhost.Command{
+				V:                    deliveryhost.ProtocolVersion,
+				Kind:                 deliveryhost.KindCommand,
+				CommandID:            d.workerCmdID("srv-ctr"),
+				ScopeRef:             "global",
+				ExpectedGeneration:   d.host.Generation(),
+				ExpectedGrantVersion: 0,
+				Action:               "center_state",
+				Payload:              payload,
+			})
+		}
 	}
 	writeJSON(w, http.StatusOK, d.cluster.Status())
 	return nil
@@ -1280,6 +1451,10 @@ func (d *DeliveryService) handleClusterBind(w http.ResponseWriter, r *http.Reque
 	if in.Op == "unbind" {
 		d.cluster.UnbindIdentity(in.Binding.AlmaUserID)
 		writeJSON(w, http.StatusOK, map[string]any{"unbound": true})
+		return nil
+	}
+	if strings.TrimSpace(in.Binding.GiteaUserID) != "" {
+		httpx.Error(w, r, http.StatusForbidden, "authoritative Gitea identity proof verifier not configured")
 		return nil
 	}
 	got, err := d.cluster.BindIdentity(in.Binding)
@@ -1486,12 +1661,83 @@ func (d *DeliveryService) handleClusterCatchUp(w http.ResponseWriter, r *http.Re
 	return nil
 }
 
-func (d *DeliveryService) handleAvatarPolicy(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+func (d *DeliveryService) handleAvatarPolicy(w http.ResponseWriter, r *http.Request, b []byte, _ bool) error {
 	if !d.requireNativeAuth(w, r) {
 		return nil
 	}
-	// Default-closed: authoritative room wake policy store is not yet connected.
-	httpx.Error(w, r, http.StatusServiceUnavailable, "room avatar policy store not configured")
+	var in struct {
+		Key               deliveryauth.ScopeKey `json:"key"`
+		GroupID           string                `json:"groupId"`
+		CenterToken       string                `json:"centerToken"`
+		AllowListen       bool                  `json:"allowListen"`
+		AllowMention      bool                  `json:"allowMention"`
+		AllowBotRequest   bool                  `json:"allowBotRequest"`
+		AllowProactive    bool                  `json:"allowProactive"`
+		AllowTaskExec     bool                  `json:"allowTaskExec"`
+		DailyBudgetMicros int64                 `json:"dailyBudgetMicroUsd"`
+		MaxRequestMicros  int64                 `json:"maxRequestMicroUsd"`
+		Paused            bool                  `json:"paused"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		httpx.Error(w, r, http.StatusBadRequest, "invalid json")
+		return nil
+	}
+	if err := validateScopeIdentity(in.Key); err != nil {
+		httpx.Error(w, r, http.StatusBadRequest, err.Error())
+		return nil
+	}
+	groupID := strings.TrimSpace(in.GroupID)
+	if groupID == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "groupId is required")
+		return nil
+	}
+	if status, _, verr := d.verifyCenterMember(r.Context(), in.CenterToken, in.Key, groupID); verr != nil {
+		httpx.Error(w, r, status, verr.Error())
+		return nil
+	}
+	sc, err := d.auth.GetScope(in.Key)
+	if err != nil || sc.Revoked {
+		httpx.Error(w, r, http.StatusForbidden, "scope not authorized or revoked")
+		return nil
+	}
+	if in.DailyBudgetMicros < 0 || in.MaxRequestMicros < 0 {
+		httpx.Error(w, r, http.StatusBadRequest, "budget values must be non-negative")
+		return nil
+	}
+	d.p14.mu.Lock()
+	defer d.p14.mu.Unlock()
+	if d.p14.db == nil {
+		httpx.Error(w, r, http.StatusServiceUnavailable, "room avatar policy store unavailable")
+		return nil
+	}
+	b2i := func(v bool) int {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	if _, err := d.p14.db.ExecContext(r.Context(), `
+		INSERT INTO p14_room_policies (instance_id, group_id, allow_listen, allow_mention, allow_bot_request, allow_proactive, allow_task_exec, daily_budget_micros, max_request_micros, paused, updated_by, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(instance_id, group_id) DO UPDATE SET
+			allow_listen=excluded.allow_listen, allow_mention=excluded.allow_mention,
+			allow_bot_request=excluded.allow_bot_request, allow_proactive=excluded.allow_proactive,
+			allow_task_exec=excluded.allow_task_exec, daily_budget_micros=excluded.daily_budget_micros,
+			max_request_micros=excluded.max_request_micros, paused=excluded.paused,
+			updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+		in.Key.InstanceID, groupID,
+		b2i(in.AllowListen), b2i(in.AllowMention), b2i(in.AllowBotRequest),
+		b2i(in.AllowProactive), b2i(in.AllowTaskExec),
+		in.DailyBudgetMicros, in.MaxRequestMicros, b2i(in.Paused),
+		in.Key.UserID, nowStr,
+	); err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, "failed to persist room avatar policy")
+		return nil
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "instanceId": in.Key.InstanceID, "groupId": groupID, "paused": in.Paused, "updatedAt": nowStr,
+	})
 	return nil
 }
 

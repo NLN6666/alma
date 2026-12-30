@@ -111,21 +111,37 @@ func (c *StandaloneGitClient) redact(s string) string {
 	return s
 }
 
+// sanitizedChildEnv strips control secrets, completion tokens, and internal Alma
+// environment variables so derived git or user test processes can NEVER inherit
+// or leak parent/worker credentials.
+func sanitizedChildEnv(stripGitConfig bool) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		ku := strings.ToUpper(strings.TrimSpace(k))
+		if strings.HasPrefix(ku, "ALMA_DELIVERY_") ||
+			strings.HasPrefix(ku, "ALMA_COLLAB_") ||
+			strings.HasPrefix(ku, "ALMA_AVATAR_") ||
+			strings.HasPrefix(ku, "ALMA_INTERNAL_") ||
+			ku == "ALMA_GO_SECRET" ||
+			ku == "ALMA_SERVER_URL" {
+			continue
+		}
+		if stripGitConfig && strings.HasPrefix(ku, "GIT_CONFIG_") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
 func runLocalCmd(ctx context.Context, dir string, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
 	cmd.WaitDelay = 2 * time.Second
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		ku := strings.ToUpper(k)
-		if strings.HasPrefix(ku, "GIT_CONFIG_") || strings.HasPrefix(ku, "ALMA_COLLAB_") {
-			continue
-		}
-		cmd.Env = append(cmd.Env, kv)
-	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GCM_INTERACTIVE=never")
+	cmd.Env = append(sanitizedChildEnv(true), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GCM_INTERACTIVE=never")
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
@@ -148,6 +164,7 @@ func runShellTestCmd(ctx context.Context, dir, commandLine string) (string, erro
 		cmd = exec.CommandContext(ctx, "sh", "-c", commandLine)
 	}
 	cmd.Dir = dir
+	cmd.Env = sanitizedChildEnv(false)
 	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out

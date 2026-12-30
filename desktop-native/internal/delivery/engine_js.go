@@ -34,8 +34,9 @@ type ScopeRecord struct {
 	ExplicitlyPaused  bool                     `json:"explicitlyPaused"`
 	PausedReason      string                   `json:"pausedReason,omitempty"`
 	PausedTasks       map[string]string        `json:"pausedTasks,omitempty"`
-	DegradedReason    string                   `json:"degradedReason,omitempty"`
-	PendingApproval   *OutboundApprovalBinding `json:"pendingApproval,omitempty"`
+	DegradedReason    string                             `json:"degradedReason,omitempty"`
+	PendingApproval   *OutboundApprovalBinding           `json:"pendingApproval,omitempty"`
+	PendingApprovals  map[string]OutboundApprovalBinding `json:"pendingApprovals,omitempty"`
 }
 
 // ObservePlan mirrors the native read-only preview structure for WASM compilation.
@@ -98,8 +99,9 @@ type ScopeStatusView struct {
 	ModelRecipient    string                   `json:"modelRecipient,omitempty"`
 	WorktreePath      string                   `json:"worktreePath,omitempty"`
 	LastPRNumber      string                   `json:"lastPrNumber,omitempty"`
-	LastPRHeadSHA     string                   `json:"lastPrHeadSha,omitempty"`
-	PendingApproval   *OutboundApprovalBinding `json:"pendingApproval,omitempty"`
+	LastPRHeadSHA     string                    `json:"lastPrHeadSha,omitempty"`
+	PendingApproval   *OutboundApprovalBinding  `json:"pendingApproval,omitempty"`
+	PendingApprovals  []OutboundApprovalBinding `json:"pendingApprovals,omitempty"`
 	PreviewPlans      []ObservePlan            `json:"previewPlans,omitempty"`
 	Runs              []RunIndexRecord         `json:"runs,omitempty"`
 	PendingRevokeSync bool                     `json:"pendingRevokeSync"`

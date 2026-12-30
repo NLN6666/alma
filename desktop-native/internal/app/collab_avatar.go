@@ -41,41 +41,50 @@ var (
 type avatarGrant struct {
 	Executor               *projectExecutor `json:"projectBot,omitempty"`
 	Automatic              bool            `json:"automatic,omitempty"`
-	GrantID                string          `json:"grantId"`
-	GrantVersion           int64           `json:"grantVersion"`
-	AgentID                string          `json:"agentId"`
-	DeviceID               string          `json:"deviceId"`
-	Panel                  string          `json:"panel"`
-	User                   string          `json:"user"`
-	Project                string          `json:"project"`
-	Task                   string          `json:"task,omitempty"`
-	AllowedDispatchers     []string        `json:"allowedDispatchers,omitempty"`
-	WorkspaceRootID        string          `json:"workspaceRootId,omitempty"`
-	WorkspaceRootPath      string          `json:"workspaceRootPath,omitempty"`
-	WorkspacePath          string          `json:"workspacePath,omitempty"`
-	ReadableRefs           map[string]bool `json:"readableRefs"`
-	WritablePaths          []string        `json:"writablePaths,omitempty"`
-	TestCommand            string          `json:"testCommand,omitempty"`
-	ModelKey               string          `json:"modelKey,omitempty"`
-	ProviderID             string          `json:"providerId,omitempty"`
-	ProviderName           string          `json:"providerName,omitempty"`
-	ProviderType           string          `json:"providerType,omitempty"`
-	ProviderEndpointHost   string          `json:"providerEndpointHost,omitempty"`
-	ModelBaseURL           string          `json:"modelBaseUrl,omitempty"`
-	MaxModelRequests       int             `json:"maxModelRequests"`
-	MaxTotalTokens         int64           `json:"maxTotalTokens"`
-	MaxCostUSDMicros       int64           `json:"maxCostUsdMicros"`
-	UsedModelRequests      int             `json:"usedModelRequests"`
-	UsedTotalTokens        int64           `json:"usedTotalTokens"`
-	UsedCostUSDMicros      int64           `json:"usedCostUsdMicros"`
-	BudgetUnknown          bool            `json:"budgetUnknown"`
-	MaxWallMinutes         int             `json:"maxWallMinutes"`
-	LifetimeDays           int             `json:"lifetimeDays"`
-	ExpiresAt              string          `json:"expiresAt"`
-	RevisionLimit          int             `json:"revisionLimit"`
-	PilotMode              string          `json:"pilotMode,omitempty"` // Observe (default) | Assisted | Autonomous
-	LeavePolicy            string          `json:"leavePolicy"`
-	AllowOnLockScreen      bool            `json:"allowOnLockScreen,omitempty"`
+	GrantID                 string          `json:"grantId"`
+	GrantVersion            int64           `json:"grantVersion"`
+	PolicyGeneration        int64           `json:"policyGeneration,omitempty"`
+	AgentID                 string          `json:"agentId"`
+	DeviceID                string          `json:"deviceId"`
+	Panel                   string          `json:"panel"`
+	User                    string          `json:"user"`
+	Project                 string          `json:"project"`
+	Task                    string          `json:"task,omitempty"`
+	DependsOnGroup          bool            `json:"dependsOnGroup,omitempty"`
+	PreparingCheckpoint     bool            `json:"preparingCheckpoint,omitempty"`
+	AllowedDispatchers      []string        `json:"allowedDispatchers,omitempty"`
+	WorkspaceRootID         string          `json:"workspaceRootId,omitempty"`
+	WorkspaceRootPath       string          `json:"workspaceRootPath,omitempty"`
+	WorkspacePath           string          `json:"workspacePath,omitempty"`
+	ReadableRefs            map[string]bool `json:"readableRefs"`
+	WritablePaths           []string        `json:"writablePaths,omitempty"`
+	TestCommand             string          `json:"testCommand,omitempty"`
+	ModelKey                string          `json:"modelKey,omitempty"`
+	ProviderID              string          `json:"providerId,omitempty"`
+	ProviderName            string          `json:"providerName,omitempty"`
+	ProviderType            string          `json:"providerType,omitempty"`
+	ProviderEndpointHost    string          `json:"providerEndpointHost,omitempty"`
+	ModelBaseURL            string          `json:"modelBaseUrl,omitempty"`
+	MaxModelRequests        int             `json:"maxModelRequests"`
+	MaxTotalTokens          int64           `json:"maxTotalTokens"`
+	MaxCostUSDMicros        int64           `json:"maxCostUsdMicros"`
+	PerRequestMaxCostMicros int64           `json:"perRequestMaxCostMicros,omitempty"`
+	InputPriceMicrosPer1K   int64           `json:"inputPriceMicrosPer1k,omitempty"`
+	OutputPriceMicrosPer1K  int64           `json:"outputPriceMicrosPer1k,omitempty"`
+	MaxOutputTokens         int             `json:"maxOutputTokens,omitempty"`
+	UsedModelRequests       int             `json:"usedModelRequests"`
+	UsedTotalTokens         int64           `json:"usedTotalTokens"`
+	UsedCostUSDMicros       int64           `json:"usedCostUsdMicros"`
+	BudgetUnknown           bool            `json:"budgetUnknown"`
+	MaxWallMinutes          int             `json:"maxWallMinutes"`
+	LifetimeDays            int             `json:"lifetimeDays"`
+	ExpiresAt               string          `json:"expiresAt"`
+	RevisionLimit           int             `json:"revisionLimit"`
+	PilotMode               string          `json:"pilotMode,omitempty"` // Observe (default) | Assisted | Autonomous
+	LeavePolicy             string          `json:"leavePolicy"`
+	AllowOnLockScreen       bool            `json:"allowOnLockScreen,omitempty"`
+	CandidateLink           string          `json:"candidateLink,omitempty"`
+	CandidateNote           string          `json:"candidateNote,omitempty"`
 	AllowPersonalMemory    bool            `json:"allowPersonalMemory"`
 	AllowProjectMemory     bool            `json:"allowProjectMemory"`
 	PreauthorizedActions   map[string]bool `json:"preauthorizedActions"`
@@ -113,20 +122,24 @@ type avatarAuthorityVerdict struct {
 }
 
 type avatarDesk struct {
-	stepping     bool
-	grant        avatarGrant
-	loaded       bool
-	remotePolicy *deliveryPolicyEnvelope
-	providers    []api.ProvConfig
-	writableText string
-	dispatchText string
-	confirmOp    string
-	showIDs      bool
-	notice       string
-	status       string
-	verdict      avatarAuthorityVerdict
-	run          avatarRunRecord
-	hasRun       bool
+	stepping           bool
+	grant              avatarGrant
+	loaded             bool
+	remotePolicy       *deliveryPolicyEnvelope
+	providers          []api.ProvConfig
+	writableText       string
+	dispatchText       string
+	inputPriceText     string
+	outputPriceText    string
+	maxOutputTokText   string
+	perReqMaxCostText  string
+	confirmOp          string
+	showIDs            bool
+	notice             string
+	status             string
+	verdict            avatarAuthorityVerdict
+	run                avatarRunRecord
+	hasRun             bool
 }
 
 func defaultAvatarGrant(panel string, i linkIdentity, deviceID string) avatarGrant {

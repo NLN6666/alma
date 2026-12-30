@@ -157,15 +157,18 @@ func DecideStreamMode(s ProjectSession, sseHealthy bool, now time.Time) (StreamM
 type ScopeState struct {
 	Key               ScopeKey        `json:"key"`
 	TaskID            string          `json:"taskId,omitempty"`
-	GrantRef          string          `json:"grantRef"`
-	GrantVersion      int64           `json:"grantVersion"`
-	PanelGrantVersion int64           `json:"panelGrantVersion,omitempty"`
-	PolicyGen         int64           `json:"policyGen"`
+	GrantRef            string          `json:"grantRef"`
+	GrantVersion        int64           `json:"grantVersion"`
+	PanelGrantVersion   int64           `json:"panelGrantVersion,omitempty"`
+	DependsOnGroup      bool            `json:"dependsOnGroup,omitempty"`
+	PreparingCheckpoint bool            `json:"preparingCheckpoint,omitempty"`
+	PolicyGen           int64           `json:"policyGen"`
 	Generation        int64           `json:"generation"`
 	Mode              TrialMode       `json:"mode"`
 	LeavePolicy       LeavePolicy     `json:"leavePolicy"`
 	LockScreenAllow   bool            `json:"lockScreenAllow"`
 	ManualPaused      bool            `json:"manualPaused"`
+	Priority          int             `json:"priority,omitempty"`
 	Revoked           bool            `json:"revoked"`
 	RemotePending     bool            `json:"remotePending"`
 	RevokeReason      string          `json:"revokeReason,omitempty"`
@@ -210,15 +213,18 @@ func NormalizeLeavePolicy(p LeavePolicy) LeavePolicy {
 type ScopeSummary struct {
 	Key               ScopeKey    `json:"key"`
 	TaskID            string      `json:"taskId,omitempty"`
-	GrantRef          string      `json:"grantRef"`
-	GrantVersion      int64       `json:"grantVersion"`
-	PanelGrantVersion int64       `json:"panelGrantVersion,omitempty"`
-	PolicyGen         int64       `json:"policyGen"`
+	GrantRef            string      `json:"grantRef"`
+	GrantVersion        int64       `json:"grantVersion"`
+	PanelGrantVersion   int64       `json:"panelGrantVersion,omitempty"`
+	DependsOnGroup      bool        `json:"dependsOnGroup,omitempty"`
+	PreparingCheckpoint bool        `json:"preparingCheckpoint,omitempty"`
+	PolicyGen           int64       `json:"policyGen"`
 	Generation        int64       `json:"generation"`
 	Mode              TrialMode   `json:"mode"`
 	LeavePolicy       LeavePolicy `json:"leavePolicy"`
 	LockScreenAllow   bool        `json:"lockScreenAllow"`
 	ManualPaused      bool        `json:"manualPaused"`
+	Priority          int         `json:"priority"`
 	Revoked           bool        `json:"revoked"`
 	RemotePending     bool        `json:"remotePending"`
 	RevokeReason      string      `json:"revokeReason,omitempty"`
@@ -228,19 +234,32 @@ type ScopeSummary struct {
 	UpdatedAt         time.Time   `json:"updatedAt"`
 }
 
+func normalizePriority(p int) int {
+	if p <= 0 {
+		return 50
+	}
+	if p > 100 {
+		return 100
+	}
+	return p
+}
+
 func summarizeScope(st *ScopeState, now time.Time) ScopeSummary {
 	return ScopeSummary{
 		Key:               st.Key,
 		TaskID:            st.TaskID,
-		GrantRef:          st.GrantRef,
-		GrantVersion:      st.GrantVersion,
-		PanelGrantVersion: st.PanelGrantVersion,
-		PolicyGen:         st.PolicyGen,
+		GrantRef:            st.GrantRef,
+		GrantVersion:        st.GrantVersion,
+		PanelGrantVersion:   st.PanelGrantVersion,
+		DependsOnGroup:      st.DependsOnGroup,
+		PreparingCheckpoint: st.PreparingCheckpoint,
+		PolicyGen:           st.PolicyGen,
 		Generation:        st.Generation,
 		Mode:              st.Mode,
 		LeavePolicy:       st.LeavePolicy,
 		LockScreenAllow:   st.LockScreenAllow,
 		ManualPaused:      st.ManualPaused,
+		Priority:          normalizePriority(st.Priority),
 		Revoked:           st.Revoked,
 		RemotePending:     st.RemotePending,
 		RevokeReason:      st.RevokeReason,
@@ -287,6 +306,19 @@ func (c *Controller) SetScopeMeta(key ScopeKey, taskID string, panelGrantVersion
 	if panelGrantVersion > 0 {
 		st.PanelGrantVersion = panelGrantVersion
 	}
+	return c.saveLocked()
+}
+
+// SetScopeDependsOnGroup persists whether the scope depends on center group authority.
+func (c *Controller) SetScopeDependsOnGroup(key ScopeKey, depends bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, ok := c.scopes[key.ID()]
+	if !ok {
+		return ErrUnknownScope
+	}
+	st.DependsOnGroup = depends
+	st.UpdatedAt = c.now()
 	return c.saveLocked()
 }
 
@@ -559,6 +591,26 @@ func (c *Controller) SetPaused(key ScopeKey, paused bool) error {
 	}
 	st.ManualPaused = paused
 	st.Generation++
+	st.UpdatedAt = c.now()
+	return c.saveLocked()
+}
+
+// SetPriority updates a scope's scheduling priority (0..100, default 50).
+// Revoked scopes cannot be reprioritized.
+func (c *Controller) SetPriority(key ScopeKey, priority int) error {
+	if priority < 0 || priority > 100 {
+		return errors.New("deliveryauth: priority must be between 0 and 100")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, ok := c.scopes[key.ID()]
+	if !ok {
+		return ErrUnknownScope
+	}
+	if st.Revoked {
+		return ErrRevoked
+	}
+	st.Priority = priority
 	st.UpdatedAt = c.now()
 	return c.saveLocked()
 }
