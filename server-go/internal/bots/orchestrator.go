@@ -107,6 +107,9 @@ type StartBotTurnOpts struct {
 	// thread as it stands.
 	UserText  string
 	FileParts []any
+	// AdvisorQuestion is only the new human text that triggered this lane
+	// call. The model-facing UserText can contain earlier and Bot messages.
+	AdvisorQuestion string
 }
 
 // DispatchGoalTaskInput requests a background run for one goal task.

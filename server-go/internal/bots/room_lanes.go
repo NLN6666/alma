@@ -1110,6 +1110,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	out := o.laneTurn(ctx, host, StartBotTurnOpts{
 		ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
 		Source: "bot-room", EphemeralContext: eph, UserText: delta, FileParts: files,
+		AdvisorQuestion: roomAdvisorQuestion(log, seen),
 	})
 	o.setInCall(r, false)
 	// Every turn is paid for, posted or not (held, dropped, silent, failed),
@@ -2043,6 +2044,13 @@ func roomFiles(lines []RoomLine) []any {
 		files = append(files, l.FileParts...)
 	}
 	return files
+}
+
+func roomAdvisorQuestion(log []RoomLine, seen int64) string {
+	if h := lastHumanIndex(log); h >= 0 && log[h].Seq > seen && log[h].Text != "[attachment]" {
+		return log[h].Text
+	}
+	return ""
 }
 
 // roomDelta is the lane's new user message: the room's messages since

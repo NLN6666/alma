@@ -6,6 +6,7 @@ import { bindMainTurn } from './mcp-host';
 import { discoverPanel, initialPanelReads } from './collab-native';
 import { pluginProviderModelsKey, productionPanelEnabled } from './collab-production';
 import { registerCollabReviewBridge } from './collab-advisor';
+import { advisorCorrection, captureAdvisorInput, registerAdvisorBridge, reviewFinalAnswer } from './advisor-turn';
 import { panelEnabled } from './mcp-stage';
 import { afterActive, userWaitState } from './user-wait';
 import { messagesSinceAgentCompaction } from './agent-compaction';
@@ -6124,6 +6125,7 @@ export class APIServer {
             next();
         });
         registerCollabReviewBridge(this.app, isGoBridgeRequest);
+        registerAdvisorBridge(this.app, isGoBridgeRequest, { base: GO_TOOL_APPROVAL_URL, secret: GO_BRIDGE_SECRET });
         // Increase payload size limit for image uploads (50MB)
         // herdr's uploads (and the tunnel to another computer's) read the raw
         // bytes themselves: a .json file must not arrive parsed.
@@ -22887,6 +22889,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // A bot's turn (Go's StartBotTurn): whose side the history is seen from.
                     ...(typeof botId === 'string' && botId ? { botId } : {}),
                     ...(typeof roomThreadId === 'string' && roomThreadId ? { roomThreadId } : {}),
+                    ...(source === 'bot-room' && this.goBridgeSockets.has(sourceClient) && typeof payload.data.advisorQuestion === 'string'
+                        ? { advisorQuestion: payload.data.advisorQuestion } : {}),
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
                     ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
                     ...(goClaim?.entered ? { goEntered: goClaim.entered } : {}),
@@ -28208,6 +28212,7 @@ ${memoryList}`;
         // Lifecycle slice C: Go decides (goTurnBridge.stopGate).
         const finalizing = this.goTurnBridge?.stopGate(threadId);
         if (finalizing) await finalizing;
+        const advisorInput = captureAdvisorInput(threadId, userMessage, opts);
         // Track user message ID for snapshot association later (declared here for proper scoping)
         let savedUserMessageId: string | undefined;
         const _genStart = Date.now();
@@ -29060,6 +29065,7 @@ ${memoryList}`;
         const turn: TurnContext = {
             savedUserMessageId,
             withUserMessage: !!userMessage,
+            advisorInput,
             messages,
             analysisMessages,
             abortController,
@@ -31572,6 +31578,10 @@ ${memoryList}`;
                 }
                 return part;
             });
+            if (outcome.advisorCorrection && !turn.abortController.signal.aborted && this.liveBubbleOnPath(threadId) === messageStorageId) {
+                next.push({ type: 'text', text: '\n\n' + outcome.advisorCorrection, state: 'done' });
+                changed = true;
+            }
             if (changed) {
                 fixedParts = next as UIMessage['parts'];
             }
@@ -34245,6 +34255,7 @@ ${memoryList}`;
                         // turn started), so without this the folded steers would silently
                         // drop out of the model context on retry.
                         turn.messages.push(...steers);
+                        turn.advisorInput = undefined;
 
                         // The post-generation settle (reasoning streaming -> done)
                         // only ever sees the LAST bubble, and we are about to
@@ -34517,6 +34528,40 @@ ${memoryList}`;
                 }
             }
 
+            let correction: string | undefined;
+            if (turn.advisorInput && !isAcpProvider && !isLeadThread(threadId) && !turn.capturedStreamError &&
+                hasVisibleAssistantOutput && (allSteps.at(-1)?.finishReason === 'stop' ||
+                    (isGeminiTextModel && allSteps.at(-1)?.finishReason === 'tool-calls' &&
+                        allSteps.at(-1)?.toolCalls?.length === 1 && allSteps.at(-1).toolCalls[0].toolName === 'AttemptCompletion'))) {
+                const interrupted = () => stopOnPendingSteering() || this.liveBubbleOnPath(threadId) !== attempt.messageStorageId;
+                const advice = await reviewFinalAnswer(turn, latestStreamedMessage, selectedTools, (keys, signal) => {
+                    // Rebind only the selected MCP definitions, never the main agent's
+                    // discovery state or a replacement server using the same tool ID.
+                    const available = mcpClientManager.getMCPToolSet();
+                    const ids = mcpClientManager.getAllTools().map(({ serverName, tool }) => buildMCPToolId(serverName, tool.name));
+                    const thread = databaseService.getThreadById(threadId);
+                    const exact = keys.filter(key => {
+                        const parent = recordOf(selectedTools?.[key]);
+                        return parent && ids.indexOf(key) >= 0 && ids.indexOf(key) === ids.lastIndexOf(key) &&
+                            parent.revision === recordOf(available[key])?.revision &&
+                            selectedTools?.[key]?.[Symbol.for('alma.mcpCurrent')]?.(thread?.workspaceId ?? '');
+                    });
+                    const catalog = wrapToolsWithHooks(Object.fromEntries(exact.map(key => [key, available[key]])));
+                    return bindMainTurn(catalog, thread, providerId, signal, exact, [], exact, false).catalog;
+                }, interrupted);
+                if (advice) {
+                    const response = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS).catch(() => undefined);
+                    if (response?.messages && !interrupted()) {
+                        const base = continuationBase(currentModelMessages, response.messages, latestStepInput, allSteps);
+                        const fix = await advisorCorrection(prepared, sanitizeStatelessResponseMessages(base), advice, turn.abortController.signal);
+                        if (fix && !interrupted()) {
+                            allSteps = [...allSteps, fix.step];
+                            correction = fix.text;
+                        }
+                    }
+                }
+            }
+
             // Exit the retry loop - either AttemptCompletion was called or max retries reached
             attemptCompletionRetryLoop = false;
 
@@ -34603,6 +34648,7 @@ ${memoryList}`;
             return {
                 messageStorageId: attempt.messageStorageId,
                 uiMessageId,
+                advisorCorrection: correction,
                 liveCompaction,
                 toolTimingTracker,
                 firstTokenTimestamp,

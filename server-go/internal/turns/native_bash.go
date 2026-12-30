@@ -1453,6 +1453,23 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		}
 	}
 	bg, _ := in.Get("run_in_background")
+	if t.advisorOwner != nil {
+		// Node has already obtained explicit approval for this command and
+		// tool.Execute has applied the primary policy. No CLI session grant,
+		// PR discovery, streaming events or detached subprocesses here.
+		if bg == true || ctx.Err() != nil || !t.advisorCurrent() || t.staleAfterApproval() {
+			return nil, &nativeToolError{Msg: "Advisor Bash requires a current foreground command"}
+		}
+		timeout := time.Duration(bashDefaultTimeoutMs) * time.Millisecond
+		if explicit > 0 && explicit < float64(bashDefaultTimeoutMs) {
+			timeout = time.Duration(explicit) * time.Millisecond
+		}
+		res, err := runBashForeground(ctx, spawn(command, nil), bashFgOpts{timeout: timeout, explicit: true, command: command})
+		if err != nil {
+			return nil, err
+		}
+		return bashForegroundResult(res, root), nil
+	}
 	if bg == true && t.nodeLess() && t.bashCtx == nil && t.r.BgShells == nil {
 		// G28a: a background shell's completion resumes the thread from
 		// Node's shell bookkeeping; Node runs it unless Go keeps that
@@ -1566,6 +1583,10 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			bashNotify(b, req)
 		}
 	}
+	return bashForegroundResult(res, root), nil
+}
+
+func bashForegroundResult(res *bashFgResult, root string) *jsjson.Object {
 	stdout, outElided := clipOutputForModel(res.stdout)
 	stderr, errElided := clipOutputForModel(res.stderr)
 	o := jsjson.NewObject()
@@ -1578,7 +1599,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	o.Set("timedOut", res.timedOut)
 	o.Set("cwd", root)
 	o.Set("background", false)
-	return o, nil
+	return o
 }
 
 // nativeBashOutput is bashOutput.ts execute; errNativeFallback for a shell

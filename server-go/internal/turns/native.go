@@ -375,7 +375,8 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if lockPath != "" {
 			unlock = nativeFileLocks.lock(lockPath)
 		}
-		if sess := t.activePolicy(); sess != nil && (callCtx.Err() != nil || sess.Revalidate() != toolpolicy.ReasonOK) {
+		sess := t.activePolicy()
+		if callCtx.Err() != nil || (t.advisorCurrent != nil && !t.advisorCurrent()) || (sess != nil && sess.Revalidate() != toolpolicy.ReasonOK) {
 			if unlock != nil {
 				unlock()
 			}

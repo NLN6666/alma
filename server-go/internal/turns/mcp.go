@@ -103,7 +103,7 @@ func (t *turn) execMCP(def nodebridge.TurnTool, input any, opts ai.ToolExecution
 	sess := t.activePolicy()
 	var bound *boundCall
 	var guarded bool
-	if isTool {
+	if isTool && t.advisorOwner == nil { // Advisor sessions already reserved the healed input.
 		input = healMCPInput(host, m.Server, m.Tool, input)
 	}
 	args := inputToArgsMap(input)
@@ -147,7 +147,8 @@ func (t *turn) execMCP(def nodebridge.TurnTool, input any, opts ai.ToolExecution
 	var raw any
 	var callErr error
 	if isTool {
-		if bound != nil && !bound.ready(callCtx, args) || callCtx.Err() != nil || sess != nil && sess.Revalidate() != toolpolicy.ReasonOK {
+		if bound != nil && !bound.ready(callCtx, args) || callCtx.Err() != nil || sess != nil && sess.Revalidate() != toolpolicy.ReasonOK ||
+			t.advisorCurrent != nil && !t.advisorCurrent() {
 			return finish(policyDenied(toolpolicy.ReasonStaleContext))
 		}
 		if guarded && !sess.ReserveWrite(name, args) {
@@ -251,6 +252,9 @@ func (t *turn) setModelOutput(id string, mo provider.ToolResultOutput) {
 // a secret (the masks are Node's process-local references) or a cut that
 // would split a surrogate pair.
 func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string) (any, bool, error) {
+	if t.advisorOwner != nil {
+		return nil, true, errors.New("Advisor tool output could not be sanitized")
+	}
 	res, err := jsjson.Marshal(raw)
 	if err != nil {
 		return nil, true, err

@@ -214,6 +214,7 @@ var settingsExtra = []struct {
 }{
 	{"general", "settings-general-collab-native", "settings.collabAgent.nativeTitle", "Native collaboration", "CollabPanel native collaboration task tool 原生协作 协同 工具", ""},
 	{"general", "settings-general-collab-advisor", "settings.collabAgent.advisorTitle", "Advisor PR review", "advisor PR review pull request model Codex BYOK 审查 审核 评审 模型", ""},
+	{"general", settingsAdvisorsAnchor, "settings.advisors.title", "Automatic Advisors", "review roster watchdog models bots tools mcp 自动 对话 顾问 机器人 审查 自動 アドバイザー レビュー", ""},
 	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model", ""},
 	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate To", "translate translation", ""},
 	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login", ""},
@@ -377,6 +378,7 @@ func (a *App) settingsIndex() []settingsHit {
 	for _, it := range settingsExtra {
 		if it.goos != "" && it.goos != runtime.GOOS ||
 			strings.HasPrefix(it.anchor, "settings-general-collab-") && !a.collabAgentSettingsShown() ||
+			it.anchor == settingsAdvisorsAnchor && a.swClientOnly() ||
 			it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() ||
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue

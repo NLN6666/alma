@@ -1073,6 +1073,9 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	}
 	data.Set("source", opts.Source)
 	data.Set("botId", opts.BotID)
+	if opts.Source == "bot-room" && len(opts.AdvisorQuestion) > 0 && len(opts.AdvisorQuestion) <= nodebridge.AdvisorQuestionBytes {
+		data.Set("advisorQuestion", opts.AdvisorQuestion)
+	}
 	if opts.RoomThreadID != "" {
 		data.Set("roomThreadId", opts.RoomThreadID)
 	}

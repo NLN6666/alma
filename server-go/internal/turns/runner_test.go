@@ -64,6 +64,14 @@ type fakeBridge struct {
 	takeBodies  [][]json.RawMessage
 	// setup adjusts the runner before the turn starts.
 	setup func(r *Runner)
+	review func(context.Context, nodebridge.AdvisorReviewRequest) (string, error)
+}
+
+func (b *fakeBridge) AdvisorReview(ctx context.Context, req nodebridge.AdvisorReviewRequest) (string, error) {
+	if b.review == nil {
+		return "", nil
+	}
+	return b.review(ctx, req)
 }
 
 func (b *fakeBridge) TurnToolContextOpen(_ context.Context, turnID string) (*nodebridge.TurnToolContextOpenResponse, error) {

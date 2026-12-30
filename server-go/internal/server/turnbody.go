@@ -62,21 +62,22 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	}
 	var f struct {
 		Data struct {
-			Model        string          `json:"model"`
-			Effort       json.RawMessage `json:"reasoningEffort"`
-			Tools        json.RawMessage `json:"tools"`
-			EnabledMCP   json.RawMessage `json:"enabledMCPServerIds"`
-			User         json.RawMessage `json:"userMessage"`
-			Source       json.RawMessage `json:"source"`
-			UserMeta     json.RawMessage `json:"userMessageMetadata"`
-			RetryOf      json.RawMessage `json:"retryOfMessageId"`
-			Replace      json.RawMessage `json:"replaceMessageId"`
-			Regenerate   json.RawMessage `json:"regenerate"`
-			Ephemeral    json.RawMessage `json:"ephemeralContext"`
-			FastMode     json.RawMessage `json:"fastMode"`
-			BotID        json.RawMessage `json:"botId"`
-			RoomThreadID json.RawMessage `json:"roomThreadId"`
-			StandIn      json.RawMessage `json:"standInModel"`
+			Model           string          `json:"model"`
+			Effort          json.RawMessage `json:"reasoningEffort"`
+			Tools           json.RawMessage `json:"tools"`
+			EnabledMCP      json.RawMessage `json:"enabledMCPServerIds"`
+			User            json.RawMessage `json:"userMessage"`
+			Source          json.RawMessage `json:"source"`
+			UserMeta        json.RawMessage `json:"userMessageMetadata"`
+			RetryOf         json.RawMessage `json:"retryOfMessageId"`
+			Replace         json.RawMessage `json:"replaceMessageId"`
+			Regenerate      json.RawMessage `json:"regenerate"`
+			Ephemeral       json.RawMessage `json:"ephemeralContext"`
+			FastMode        json.RawMessage `json:"fastMode"`
+			BotID           json.RawMessage `json:"botId"`
+			RoomThreadID    json.RawMessage `json:"roomThreadId"`
+			AdvisorQuestion string          `json:"advisorQuestion"`
+			StandIn         json.RawMessage `json:"standInModel"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -127,6 +128,23 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	eph, _ := raw(f.Data.Ephemeral).(string)
 	botID, _ := raw(f.Data.BotID).(string)
 	roomThreadID, _ := raw(f.Data.RoomThreadID).(string)
+	source, sourceIsString := facts.Source.(string)
+	if (facts.Source == nil || sourceIsString) && !facts.HasCronRunID && !facts.HasCronAttemptID &&
+		retryOf == "" && raw(f.Data.Regenerate) != true && !strings.Contains(eph, "[协同面板") {
+		var question string
+		switch source {
+		case "", "app", "chat", "desktop":
+			question = turns.AdvisorUserText(f.Data.User)
+		case "bot-room":
+			if botID != "" && roomThreadID != "" {
+				question = f.Data.AdvisorQuestion
+			}
+		}
+		question = strings.TrimSpace(question)
+		if question != "" && len(question) <= nodebridge.AdvisorQuestionBytes {
+			facts.AdvisorInput = &nodebridge.TurnAdvisorInput{Question: question, Source: source}
+		}
+	}
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
 		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
 		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User)),

@@ -80,10 +80,11 @@ type ModelFunc func(p *nodebridge.TurnPrepareResponse, fetch providerutils.Fetch
 
 // Runner runs the turns Node hands to Go; it implements threads.TurnRunner.
 type Runner struct {
-	AdmitTool func(string) bool
-	Bridge    Bridge
-	Threads   Broadcaster
-	DB        func() *sql.DB
+	AdmitTool       func(string) bool
+	Bridge          Bridge
+	Threads         Broadcaster
+	DB              func() *sql.DB
+	advisorSessions sync.Map
 	// RowReindex (go-bridge(row-reindex)) is msgindex.Reindex, which turns
 	// cannot import (msgindex → refs → threadshttp → toolgen → turns):
 	// the settle-time search reindex of row id; inGo=false hands it to
@@ -1113,6 +1114,10 @@ type turn struct {
 	// bashCtx: a subagent run's tool context for native Bash (nil on a main
 	// turn: the thread and the row are the turn's own).
 	bashCtx *subagentBashCtx
+	// advisorOwner identifies a private tool call backed by the primary turn's
+	// policy. It receives neither the primary's shell environment nor its rows.
+	advisorOwner   *turn
+	advisorCurrent func() bool
 	// bashSeq is a Node-less turn's bashDeltaSeq (localbash.go).
 	bashSeq atomic.Int64
 	// builtModel is the turn's model as stream built it (its modelId and
@@ -1628,6 +1633,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		cutStreak     int
 		prevReasoning bool
 		acpDenials    int
+		reviewed      bool
 		// firstWaiting is a first row held for the next chunk (firstRowWaits).
 		firstWaiting *ai.UIMessage
 		firstEnded   bool
@@ -2091,26 +2097,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				notification = n
 			}
 			eff := mergeInjectedParts(parts, t.getInjected())
-			emittedDelta := false
-			if tr != nil && t.inActivePath() {
-				if deltas := tr.deltas(t.storageID, p.ThreadID, eff); len(deltas) > 0 {
-					emittedDelta = true
-					// Publish the watermarked live snapshot before broadcasting
-					// so a client resyncing immediately upon seeing a later seq
-					// observes at least this seq even on loopback.
-					t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), eff)
-					types := make([]string, len(eff))
-					for i := range eff {
-						types[i] = eff[i].Type
-					}
-					bctx, bcancel := context.WithTimeout(context.Background(), broadcastTimeout)
-					if err := t.r.Threads.Broadcast(bctx, "message_delta",
-						jsjson.Obj("messageId", t.storageID, "threadId", p.ThreadID, "deltas", deltas), types); err != nil {
-						log.Printf("[turns] turn %s: delta broadcast: %v", p.TurnID, err)
-					}
-					bcancel()
-				}
-			}
+			emittedDelta := t.publishSnapshotDelta(tr, eff)
 			t.applyApprovals(eff)
 			t.annotateToolDurations(eff)
 			t.annotateReasoningDurations(eff)
@@ -2276,6 +2263,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		// Steering: fold the user's mid-turn messages in, continue in a new bubble.
 		// A steer sent after a model switch is not folded: the turn ends and
 		// the follow-up turn runs it on the new model (steermodel.go).
+	checkSteering:
 		pending := t.steeringPending()
 		steerSwitch := pending && t.steerModelSwitch() != ""
 		if pending && !steerSwitch {
@@ -2519,6 +2507,62 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 		}
 
+		if !reviewed && !pending && !steerSwitch && cut == "" && !rewrite && !announces && !brokeOff && advisorCompleted(last, latest, geminiCompletion) {
+			reviewed = true
+			if req, reviewer, defs := t.advisorRequest(latest); reviewer != nil {
+				advice := t.runAdvisorReview(req, reviewer, defs)
+				if t.isAborted() {
+					return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
+				}
+				if t.steeringPending() {
+					goto checkSteering
+				}
+				if advice != "" && t.advisorReviewCurrent(req) {
+					headers := baseHeaders
+					if fast := t.stepFastHeaders(baseHeaders, supportsFast, initialFastVal, initialFastSet); fast != nil {
+						headers = fast
+					}
+					opts := ai.StreamTextOptions{
+						Model: model, Headers: headers, ProviderOptions: providerOptions,
+						PromptOptions: ai.PromptOptions{Instructions: instructions, AllowSystemInMessages: true},
+						CallSettings: ai.CallSettings{MaxOutputTokens: maxOut},
+					}
+					t.mu.Lock()
+					if t.thinkingDisabled {
+						opts.ProviderOptions = thinkingDisabledProviderOptions()
+					}
+					t.mu.Unlock()
+					next := stripImagesForNonVisionModel(stripUnpersistedResponseItemIDs(continuationBase(), statelessKeys), p.TurnVisionInput)
+					next, _, _ = dropUnboundThinking(next, isStaleThinking)
+					fixCtx, stopFix := t.advisorWait()
+					step, correction := advisorCorrection(fixCtx, opts, next, advice)
+					stopFix()
+					if step != nil {
+						t.addSpend(step)
+						t.recordTraceStep(step)
+					}
+					currentCorrection := step != nil && correction != "" && t.advisorReviewCurrent(req)
+					if t.isAborted() {
+						return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
+					}
+					if t.steeringPending() {
+						goto checkSteering
+					}
+					if currentCorrection {
+						msg := *latest
+						msg.Parts = append(slices.Clone(latest.Parts), ai.UIMessagePart{Type: "text", Text: "\n\n" + correction, State: "done"})
+						t.publishSnapshotDelta(tr, msg.Parts)
+						t.writeStream(&msg, false)
+						t.flushPending()
+						t.reindex("settle", t.storageID)
+						steps = append(steps, step)
+						now := epochMsFine(time.Now())
+						lastStr = &now
+					}
+				}
+			}
+		}
+
 		out := &nodebridge.TurnOutcome{
 			MessageStorageID: t.storageID,
 			UIMessageID:      t.uiMessageID,
@@ -2572,6 +2616,30 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		return out, nil
 	}
+}
+
+func (t *turn) publishSnapshotDelta(tr *tracker, parts []ai.UIMessagePart) bool {
+	if tr == nil || !t.inActivePath() {
+		return false
+	}
+	p := t.p
+	deltas := tr.deltas(t.storageID, p.ThreadID, parts)
+	if len(deltas) == 0 {
+		return false
+	}
+	// Publish the watermark before a client can resync from the broadcast.
+	t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), parts)
+	types := make([]string, len(parts))
+	for i := range parts {
+		types[i] = parts[i].Type
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), broadcastTimeout)
+	defer cancel()
+	if err := t.r.Threads.Broadcast(ctx, "message_delta",
+		jsjson.Obj("messageId", t.storageID, "threadId", p.ThreadID, "deltas", deltas), types); err != nil {
+		log.Printf("[turns] turn %s: delta broadcast: %v", p.TurnID, err)
+	}
+	return true
 }
 
 // turnSource returns the best-known source tag for this turn (Go-entered
@@ -3361,6 +3429,9 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 }
 
 func (t *turn) execApprovedInNode(name string, input any, opts ai.ToolExecutionOptions) (any, error) {
+	if t.advisorOwner != nil {
+		return nil, errors.New("Advisor tool cannot enter the primary tool context")
+	}
 	if sess := t.activePolicy(); sess != nil && sess.Revalidate() != toolpolicy.ReasonOK {
 		return policyDenied(toolpolicy.ReasonStaleContext), nil
 	}

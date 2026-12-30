@@ -3320,6 +3320,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.stopGate.ServeStopGate(w, r)
 		return
 	}
+	if r.URL.Path == turns.AdvisorToolPath {
+		if s.turns == nil || r.Method != http.MethodPost || !s.fromNode(r) {
+			http.NotFound(w, r)
+			return
+		}
+		s.turns.ServeAdvisorTool(w, r)
+		return
+	}
 	if s.compactor != nil && r.Method == http.MethodPost && r.URL.Path == turns.CompactManualPath && s.fromNode(r) {
 		s.openDB() // the summary call's usage row
 		s.compactor.ServeCompactManual(w, r)

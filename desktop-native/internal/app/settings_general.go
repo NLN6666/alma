@@ -121,6 +121,8 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.generalCodingAgent(c, p)
 		})
 
+		a.settingsAdvisors(c, p)
+
 		sGroup(c.Key("behavior"), p, T("settings.generalGroups.behavior", "Behavior"), func() {
 			s.toggleRow(c, p, "settings-general-permissions", "security.autoApproveToolRequests",
 				T("settings.general.permissionRequest.autoApprove", "Auto-approve all tool requests"),

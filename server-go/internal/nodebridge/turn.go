@@ -395,6 +395,9 @@ type TurnPrepareResponse struct {
 	// BgResume (G4b) is set on a background-resume turn (opts.source):
 	// a plain generate_response does not fold into it.
 	BgResume bool `json:"bgResume,omitempty"`
+	// AdvisorInput is the current human message when Node prepared the turn
+	// without a Go ingress. Never reconstructed from prepared model history.
+	AdvisorInput *TurnAdvisorInput `json:"advisorInput,omitempty"`
 	// PanelNativeOnly disables CLI fallback even if desktop discovery failed
 	// or the turn's native grant was later revoked.
 	PanelNativeOnly bool `json:"-"`
@@ -1191,6 +1194,8 @@ type TurnEnteredFacts struct {
 	// StandIn is data.standInModel: Model answers this turn because the
 	// chat's own could not; the chat is not moved to it.
 	StandIn bool
+	// AdvisorInput is the current human message captured at Go ingress.
+	AdvisorInput *TurnAdvisorInput
 }
 
 // TurnAfterTurn is the finish's afterTurn: the steps due and the message

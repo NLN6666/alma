@@ -119,6 +119,8 @@ export interface GenerateChatResponseOptions {
     botId?: string;
     /** The Bot Room the turn belongs to. */
     roomThreadId?: string;
+    /** Current human question supplied by the room dispatcher, not the lane's history. */
+    advisorQuestion?: string;
     noTools?: boolean;
     /** A side question (readOnlyTurn.ts): only the reading tools. */
     readOnly?: boolean;
@@ -186,6 +188,8 @@ export interface TurnContext {
     savedUserMessageId: string | undefined;
     /** G7 4.3 step 3 part 3: the send carried a user message (Go's savedUserMessageId is null without one). */
     withUserMessage?: boolean;
+    /** Captured before ephemeral context injection, consumed at most once across retries. */
+    advisorInput?: { question: string; source?: string };
     messages: UIMessage[];
     /** Messages before ephemeralContext / QuickChat screen context injection, used for pre-turn tool/skill/memory analysis. */
     analysisMessages?: UIMessage[];
@@ -430,6 +434,8 @@ export type ToolCallTimingTracker = {
  * `liveCompaction` and `allSteps` are AI SDK shaped (JSON-serializable).
  */
 export interface StreamTurnOutcome {
+    /** Only the primary model's completed correction, never the private review. */
+    advisorCorrection?: string;
     /** The assistant row streamed into last (`threadId--uiMessageId`; attempt.messageStorageId at stream end). */
     messageStorageId: string;
     /** The assistant bubble streamed into last (continuations may have moved it). */
