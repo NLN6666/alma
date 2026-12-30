@@ -22,7 +22,7 @@ const make = (name: string) => {
 };
 
 beforeEach(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'answers-')));
+    root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'answers-')));
     guarded = path.join(root, 'Documents');
     fs.mkdirSync(guarded);
     opens = [];

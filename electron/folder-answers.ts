@@ -14,6 +14,7 @@
  * way, the folder is read as usual.
  */
 import { spawn } from 'child_process';
+import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -79,7 +80,7 @@ export class FolderAnswers {
         let real: string;
         try {
             // Follows links without opening what they point to.
-            real = await fsp.realpath(dir);
+            real = process.platform === 'win32' ? fs.realpathSync.native(dir) : await fsp.realpath(dir);
         } catch {
             return true; // the caller sees the same error
         }

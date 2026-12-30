@@ -146,7 +146,7 @@ async function run(dir: string, c: Case): Promise<unknown> {
 describe('claude-session golden (Go port)', () => {
     it('matches claudesession-golden.jsonl', async () => {
         const cases = JSON.parse(fs.readFileSync(CASES, 'utf8')).cases as Case[];
-        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'csg-')));
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'csg-')));
         const lines: string[] = [];
         try {
             for (let i = 0; i < cases.length; i++) {

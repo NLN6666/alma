@@ -87,7 +87,7 @@ describe('claude-cli-model usage', () => {
         // mocked, so any file with that name will do (CI has no Claude Code).
         const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-fake-claude-'));
         fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-        if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), '@exit /b 0\r\n');
+        if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.exe'), '');
         process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
     });
 

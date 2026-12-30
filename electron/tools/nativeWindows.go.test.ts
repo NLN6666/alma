@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -254,7 +254,14 @@ async function build(): Promise<string> {
         d2: base[0].toUpperCase() === 'C' ? 'D' : 'C',
     };
     const prevCwd = process.cwd();
+    const prevPath = process.env.PATH;
     try {
+        if (process.env.UPDATE_NATIVE_WINDOWS !== '1' && readFileSync(file, 'utf8').includes('ripgrep (rg) is not installed')) {
+            process.env.PATH = (prevPath ?? '')
+                .split(path.delimiter)
+                .filter(d => d && !existsSync(path.join(d, 'rg.exe')))
+                .join(path.delimiter);
+        }
         process.chdir(base);
         for (const [rel, content] of Object.entries(tree)) {
             await mkdir(path.dirname(path.join(sp.root, rel)), { recursive: true });
@@ -301,6 +308,8 @@ async function build(): Promise<string> {
         }
         return `${JSON.stringify({ tree, pathCases: paths, calls: out }, null, 2)}\n`;
     } finally {
+        if (prevPath === undefined) delete process.env.PATH;
+        else process.env.PATH = prevPath;
         process.chdir(prevCwd);
         await rm(base, { recursive: true, force: true });
     }

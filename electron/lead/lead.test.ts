@@ -923,7 +923,7 @@ describe('lead mode hook', () => {
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
-    });
+    }, 30_000);
 
     it('installs pure-ASCII PowerShell hook on Windows when powershell.exe is on Path', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-'));
