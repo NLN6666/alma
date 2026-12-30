@@ -28,7 +28,7 @@ function openTestDb(): Database.Database {
             };
         },
         transaction: <T extends (...args: unknown[]) => unknown>(fn: T) => {
-            return (...args: Parameters<T>) => {
+            const run = (...args: Parameters<T>) => {
                 const name = `sp_${++sp}`;
                 raw.exec(`SAVEPOINT ${name}`);
                 try {
@@ -41,6 +41,7 @@ function openTestDb(): Database.Database {
                     throw err;
                 }
             };
+            return Object.assign(run, { immediate: run, deferred: run, exclusive: run });
         },
     };
     return db as unknown as Database.Database;
