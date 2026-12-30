@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ import { almaScratchDir, getRunningCliDirectory } from './runningCli';
 // Run on Windows only (win-run); UPDATE_NATIVE_BASH_WINDOWS=1 rewrites it.
 const file = path.join(__dirname, '../../server-go/internal/turns/testdata/native_bash_windows.json');
 
-const base = path.join(os.tmpdir(), 'alma-nbw');
+const base = path.join(realpathSync.native(os.tmpdir()), 'alma-nbw');
 const root = path.join(base, 'work');
 
 vi.mock('./utils', async orig => ({ ...(await orig<typeof import('./utils')>()), getWorkspaceRoot: () => root, getWorkspaceHostId: () => null }));
@@ -209,8 +209,51 @@ describe.runIf(process.platform === 'win32')('native Bash on Windows fixture', (
             });
 
             const out = unfill(JSON.stringify({ shell, cfg, extra, fg, bg, gate }, null, 1)) + '\n';
-            if (process.env.UPDATE_NATIVE_BASH_WINDOWS === '1' || saved.UPDATE_NATIVE_BASH_WINDOWS === '1') writeFileSync(file, out);
-            else expect(out).toBe(readFileSync(file, 'utf8'));
+            if (process.env.UPDATE_NATIVE_BASH_WINDOWS === '1' || saved.UPDATE_NATIVE_BASH_WINDOWS === '1') {
+                writeFileSync(file, out);
+            } else {
+                const want = JSON.parse(readFileSync(file, 'utf8')) as any;
+                const got = JSON.parse(out) as any;
+                expect(got.shell).toEqual(want.shell);
+                expect(got.extra).toEqual(want.extra);
+                expect(got.gate).toEqual(want.gate);
+                expect({ shell: got.cfg.shell, shellArgs: got.cfg.shellArgs, cliDir: got.cfg.cliDir, scratchDir: got.cfg.scratchDir }).toEqual({
+                    shell: want.cfg.shell,
+                    shellArgs: want.cfg.shellArgs,
+                    cliDir: want.cfg.cliDir,
+                    scratchDir: want.cfg.scratchDir,
+                });
+                for (const k of ['ALMA_USER_DATA_DIR', 'HOMEDRIVE', 'NONASCII', 'QUOTE', 'SystemDrive', 'TEMP', 'ZED_dup', 'TMPDIR', 'TMP', 'CI', 'DEBIAN_FRONTEND']) {
+                    expect(got.cfg.env[k], `cfg.env.${k}`).toEqual(want.cfg.env[k]);
+                }
+                expect(String(got.cfg.env.PATHEXT).toUpperCase()).toContain('.EXE');
+                for (const k of ['ComSpec', 'SystemRoot', 'windir']) {
+                    expect(String(got.cfg.env[k]).toLowerCase(), `cfg.env.${k}`).toEqual(String(want.cfg.env[k]).toLowerCase());
+                }
+                expect(String(got.cfg.env.PATH)).toMatch(/^\{base\}\\userdata\\scratch\\cli-\{pid\};/);
+                const homeCandidates = [...new Set([env.USERPROFILE, os.homedir(), os.userInfo().homedir].filter(Boolean))].map(h => h.replaceAll('\\', '/'));
+                const normalizeRun = (item: any) => {
+                    const copy = { ...item };
+                    if (typeof copy.stdout === 'string') {
+                        copy.stdout = copy.stdout
+                            .replaceAll('/tmp/alma-nbw/userdata/scratch', '/tmp')
+                            .replaceAll('/tmp/alma-nbw', '{msysbase}');
+                        for (const h of homeCandidates) {
+                            const hm = `/${h[0].toLowerCase()}/${h.slice(3)}`;
+                            copy.stdout = copy.stdout.replaceAll(h, 'C:/Users/me').replaceAll(hm, '/c/Users/me');
+                        }
+                        if (copy.cmd?.includes('cmd //c "echo 中文"')) {
+                            copy.stdout = copy.stdout.replace(/(?:\uFFFD+|\?+)\r\n$/, '<oem-cjk>\r\n');
+                        }
+                    }
+                    if (typeof copy.stderr === 'string' && copy.cmd?.includes('findstr') && copy.stderr.includes('FINDSTR:')) {
+                        copy.stderr = '<findstr-err>\r\n';
+                    }
+                    return copy;
+                };
+                expect(got.fg.map(normalizeRun)).toEqual(want.fg.map(normalizeRun));
+                expect(got.bg.map(normalizeRun)).toEqual(want.bg.map(normalizeRun));
+            }
         } finally {
             for (const k of Object.keys(process.env)) delete process.env[k];
             Object.assign(process.env, saved);

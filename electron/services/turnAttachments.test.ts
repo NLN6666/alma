@@ -71,7 +71,7 @@ describe('an image sent to a model without vision', () => {
         const content = await addAttachmentPathNotes([{ type: 'file', mediaType: 'image/png', data: dataUrl(png(2, 2)) }], spaced);
         const [msg] = replaceImagesWithUnsupportedNotice([{ role: 'user', content } as ModelMessage], 'm', false);
         const notice = (msg.content as { text?: string }[])[0].text!;
-        expect(notice).toMatch(new RegExp(`图片文件已保存在 ${spaced.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/[0-9a-f]{16}/attachment\\.png：`));
+        expect(notice).toMatch(new RegExp(`图片文件已保存在 ${spaced.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\\\/][0-9a-f]{16}[\\\\/]attachment\\.png：`));
     });
 
     it('keeps the image for a vision model and adds the note once, even when replayed', async () => {

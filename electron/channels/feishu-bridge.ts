@@ -1170,7 +1170,7 @@ SELFIE RULES: wear normal everyday clothes (T-shirt, hoodie, sweater, blouse). K
             }
 
             // 提取文件路径并作为附件发送
-            const filePathRegex = /(?:^|\s)(\/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b/gi;
+            const filePathRegex = /(?:^|\s)((?:\/[\w./-]+|[A-Za-z]:\\[\w.~\\/-]+)\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b/gi;
             const filePaths: string[] = [];
             let match;
             while ((match = filePathRegex.exec(finalText)) !== null) {

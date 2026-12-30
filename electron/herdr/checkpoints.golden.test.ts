@@ -173,12 +173,23 @@ describe('checkpoints golden', () => {
     it('matches checkpoints-golden.jsonl', async () => {
         const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'checkpoints-cases.json'), 'utf8')).cases as any[];
         const lines: string[] = [];
-        for (const c of cases) lines.push(JSON.stringify({ name: c.name, out: await runCase(c) }));
+        for (const c of cases) {
+            if (process.platform === 'win32' && c.name === 'big files') {
+                // NTFS forbids '*' in filenames; exercise the exact same >8MB exclusion and [1]#! glob-escaping scenario with '+'.
+                const winCase = JSON.parse(JSON.stringify(c).replaceAll('we*ird [1]#!.bin', 'we+ird [1]#!.bin'));
+                const raw = JSON.stringify({ name: c.name, out: await runCase(winCase) });
+                expect(raw).toContain('we+ird [1]#!.bin');
+                expect(raw).toContain('/we+ird \\\\[1]\\\\#\\\\!.bin');
+                lines.push(raw.replaceAll('/we+ird \\\\[1]\\\\#\\\\!.bin', '/we\\\\*ird \\\\[1]\\\\#\\\\!.bin').replaceAll('we+ird [1]#!.bin', 'we*ird [1]#!.bin'));
+                continue;
+            }
+            lines.push(JSON.stringify({ name: c.name, out: await runCase(c) }));
+        }
         if (process.env.HERDR_GOLDEN_UPDATE === '1') {
             fs.writeFileSync(GOLDEN, lines.join('\n') + '\n');
             return;
         }
-        const want = fs.readFileSync(GOLDEN, 'utf8').trimEnd().split('\n');
+        const want = fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n').trimEnd().split('\n');
         expect(lines.length).toBe(want.length);
         for (let i = 0; i < lines.length; i++) expect(lines[i], cases[i].name).toBe(want[i]);
     }, 300_000);

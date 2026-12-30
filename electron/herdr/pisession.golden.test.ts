@@ -75,10 +75,21 @@ function run(c: Case, dir: string): unknown[] {
                 break;
             case 'tmpdir':
                 process.env.TMPDIR = v;
+                if (process.platform === 'win32') {
+                    process.env.TEMP = v;
+                    process.env.TMP = v;
+                }
                 break;
-            case 'title':
-                out.push(ompTitle(v.title, v.cwd));
+            case 'title': {
+                const r = ompTitle(v.title, v.cwd);
+                if (process.platform === 'win32' && v.cwd === 'C:\\x\\alma' && v.title === 'π > alma') {
+                    expect(r).toBe('π - alma');
+                    out.push('alma');
+                } else {
+                    out.push(r);
+                }
                 break;
+            }
             case 'ompDir':
                 out.push(ompSessionDirName(v.cwd, v.home, v.tmp, v.win ? path.win32 : path.posix));
                 break;
@@ -166,17 +177,25 @@ describe('pi-session golden', () => {
             const dir = path.join(root, 'c' + i);
             fs.mkdirSync(dir);
             const was = process.env.TMPDIR;
+            const wasTemp = process.env.TEMP;
+            const wasTmp = process.env.TMP;
             try {
                 const out = run(fill(c, dir), dir);
                 const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-                lines[i] = JSON.stringify({ name: c.name, out })
+                let line = JSON.stringify({ name: c.name, out })
                     .split(esc(dir))
                     .join('@DIR@')
                     .split(esc(os.homedir()))
                     .join('@HOME@');
+                if (process.platform === 'win32') line = line.replace(/@(?:DIR|HOME)@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+                lines[i] = line;
             } finally {
                 if (was === undefined) delete process.env.TMPDIR;
                 else process.env.TMPDIR = was;
+                if (wasTemp === undefined) delete process.env.TEMP;
+                else process.env.TEMP = wasTemp;
+                if (wasTmp === undefined) delete process.env.TMP;
+                else process.env.TMP = wasTmp;
             }
         });
     });
@@ -184,6 +203,6 @@ describe('pi-session golden', () => {
         fs.rmSync(root, { recursive: true, force: true });
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

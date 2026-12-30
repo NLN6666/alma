@@ -13,6 +13,7 @@ import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+    closeOpencodeWatchers,
     isOpencodeCopy,
     opencodeCopiesDir,
     opencodeDataDir,
@@ -60,9 +61,12 @@ function run(c: Case, dir: string): unknown[] {
             case 'mkdir':
                 fs.mkdirSync(path.join(dir, v.path), { recursive: true });
                 break;
-            case 'rm':
-                fs.rmSync(path.join(dir, v), { recursive: true, force: true });
+            case 'rm': {
+                const target = path.join(dir, v);
+                closeOpencodeWatchers(target);
+                fs.rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
                 break;
+            }
             case 'cat': {
                 let text: string | null = null;
                 try {
@@ -97,9 +101,16 @@ function run(c: Case, dir: string): unknown[] {
             case 'sessionIn':
                 out.push(opencodeSessionIn(v.db, v.cwd, v.platform, v.since));
                 break;
-            case 'sessionFor':
-                out.push(opencodeSessionFor(v.cwd, v.since, v.db));
+            case 'sessionFor': {
+                const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+                Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+                try {
+                    out.push(opencodeSessionFor(v.cwd, v.since, v.db));
+                } finally {
+                    Object.defineProperty(process, 'platform', platform);
+                }
                 break;
+            }
             case 'tabs':
                 tabs = new OpencodeTabStarts(v.born, v.settle, v.slack, v.kind);
                 break;
@@ -126,13 +137,16 @@ describe('opencode-history golden', () => {
             fs.mkdirSync(dir);
             const out = run(fill(c, dir), dir);
             const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-            lines[i] = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            let line = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            if (process.platform === 'win32') line = line.replace(/@DIR@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+            lines[i] = line;
         });
     });
     afterAll(() => {
-        fs.rmSync(root, { recursive: true, force: true });
+        closeOpencodeWatchers(root);
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

@@ -1,19 +1,31 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { toMsysPath } from '../tools/runningCli';
 
 // The package's launcher (bin/alma-server), run against fake copies of the
 // server: each copy's runtime/node is a script that logs which copy ran and
 // then does what the copy's `behave` file says.
 const LAUNCHER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'alma-server-launcher.sh');
+const isWin = process.platform === 'win32';
+const gitUsrBin = 'C:\\Program Files\\Git\\usr\\bin';
+const useGitSh = isWin && fs.existsSync(path.join(gitUsrBin, 'sh.exe'));
+const shBin = useGitSh ? path.join(gitUsrBin, 'sh.exe') : 'sh';
+const shPath = (p: string) => (isWin ? toMsysPath(p) : p);
+const shArg = (a: string) => {
+    if (!isWin) return a;
+    if (/^[A-Za-z]:[\\/]/.test(a)) return toMsysPath(a);
+    const m = /^(--[^=]+=)([A-Za-z]:[\\/].*)$/.exec(a);
+    return m ? `${m[1]}${toMsysPath(m[2])}` : a;
+};
 
 const FAKE_NODE = `#!/bin/sh
 root=$(cd "$(dirname "$0")/.." && pwd)
-echo "$(cat "$root/VERSION") home=$ALMA_SERVER_HOME versions=\${ALMA_SERVER_VERSIONS:-} supervised=\${ALMA_SERVER_SUPERVISED:-} args=$*" >>"$ALMA_TEST_LOG"
 b=$(cat "$root/behave" 2>/dev/null || echo exit0)
+echo "$(cat "$root/VERSION") home=$ALMA_SERVER_HOME versions=\${ALMA_SERVER_VERSIONS:-} supervised=\${ALMA_SERVER_SUPERVISED:-} args=$*" >>"$ALMA_TEST_LOG"
 case $b in
     install) mv "$ALMA_TEST_PENDING"/* "$ALMA_SERVER_VERSIONS"/ && exit 75 ;;
     sleep)
@@ -62,18 +74,50 @@ function copy(root: string, version: string, behave = 'exit0', extra: { ok?: boo
 
 function launch(args: string[], env: Record<string, string> = {}, onLine?: (line: string, kill: (sig: NodeJS.Signals) => void) => void) {
     return new Promise<{ code: number | null; stderr: string; log: string[] }>((resolve, reject) => {
-        const child = spawn(path.join(pkg, 'bin', 'alma-server'), args, {
+        const script = path.join(pkg, 'bin', 'alma-server');
+        const file = isWin ? shBin : script;
+        const spawnArgs = isWin ? [shPath(script), ...args.map(shArg)] : args;
+        const basePath = useGitSh ? `${gitUsrBin};${process.env.PATH ?? ''}` : (process.env.PATH ?? '/usr/bin:/bin');
+        const mappedEnv: Record<string, string> = {};
+        for (const [k, v] of Object.entries(env)) mappedEnv[k] = isWin && /^[A-Za-z]:[\\/]/.test(v) ? toMsysPath(v) : v;
+        const child = spawn(file, spawnArgs, {
             cwd: tmp,
-            env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: tmp, ALMA_TEST_LOG: log, ALMA_TEST_PENDING: pending, ...env } as unknown as NodeJS.ProcessEnv,
+            env: {
+                PATH: basePath,
+                HOME: shPath(tmp),
+                ALMA_TEST_LOG: shPath(log),
+                ALMA_TEST_PENDING: shPath(pending),
+                ...(isWin ? { MSYS_NO_PATHCONV: '1' } : {}),
+                ...mappedEnv,
+            } as unknown as NodeJS.ProcessEnv,
             stdio: ['ignore', 'ignore', 'pipe'],
         });
+        const sendSig = (sig: NodeJS.Signals) => {
+            if (isWin && sig === 'SIGTERM' && child.pid) {
+                try {
+                    execFileSync(shBin, ['-c', `for p in /proc/[0-9]*/winpid; do [ "$(cat "$p" 2>/dev/null)" = "${child.pid}" ] && kill -TERM "$(basename "$(dirname "$p")")"; done`], {
+                        env: { PATH: basePath },
+                        stdio: 'ignore',
+                    });
+                    return;
+                } catch {
+                    /* fall back to Node kill */
+                }
+            }
+            child.kill(sig);
+        };
         let stderr = '';
         child.stderr.on('data', c => (stderr += c));
+        child.on('error', err => {
+            clearTimeout(timer);
+            if (poll) clearInterval(poll);
+            reject(err);
+        });
         let seen = 0;
         const poll = onLine
             ? setInterval(() => {
                   const lines = readLog();
-                  for (; seen < lines.length; seen++) onLine(lines[seen], sig => child.kill(sig));
+                  for (; seen < lines.length; seen++) onLine(lines[seen], sendSig);
               }, 50)
             : null;
         const timer = setTimeout(() => {
@@ -90,7 +134,7 @@ function launch(args: string[], env: Record<string, string> = {}, onLine?: (line
 
 function readLog(): string[] {
     try {
-        return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
+        return fs.readFileSync(log, 'utf8').replace(/\r\n/g, '\n').trim().split('\n').filter(Boolean);
     } catch {
         return [];
     }
@@ -115,7 +159,9 @@ describe('alma-server launcher', () => {
         expect(ran(r.log)).toEqual(['0.4.10']);
         // The copy knows it is one, the server where versions go; the
         // supervised flag is the launcher's alone.
-        expect(r.log[0]).toContain(`home=${path.join(versions, '0.4.10')} versions=${versions} supervised= args=${path.join(versions, '0.4.10', 'lib', 'server.mjs')} --data-dir ${data}`);
+        expect(r.log[0]).toContain(
+            `home=${shPath(path.join(versions, '0.4.10'))} versions=${shPath(versions)} supervised= args=${shPath(path.join(versions, '0.4.10', 'lib', 'server.mjs'))} --data-dir ${shPath(data)}`
+        );
     });
 
     it("lets a newer package (a new image) win over older downloads, and run other commands from the newest", async () => {

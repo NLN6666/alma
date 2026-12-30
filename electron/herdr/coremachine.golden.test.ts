@@ -202,13 +202,15 @@ describe('core-machine golden', () => {
             const m = await import('./core-machine');
             const out = await run(m, fill(c, dir), dir);
             const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-            lines[i] = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            let line = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            if (process.platform === 'win32') line = line.replace(/@DIR@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+            lines[i] = line;
         });
     });
     afterAll(() => {
         fs.rmSync(root, { recursive: true, force: true });
         const out = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, out);
-        else expect(out).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(out).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

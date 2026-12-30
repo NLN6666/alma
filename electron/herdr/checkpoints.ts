@@ -51,7 +51,7 @@ const runGit: Git = (args, opts) =>
     new Promise((resolve, reject) => {
         const child = execFile(
             'git',
-            args,
+            ['-c', 'core.autocrlf=false', ...args],
             { cwd: opts.cwd, env: { ...process.env, ...opts.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
             (err, stdout, stderr) => (err ? reject(new Error(`git ${args[0]}: ${String(stderr || err.message).trim()}`)) : resolve(stdout))
         );

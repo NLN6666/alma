@@ -424,6 +424,7 @@ type BackgroundShell = {
     timedOut: boolean;
     timeoutHandle?: NodeJS.Timeout;
     forceKillHandle?: NodeJS.Timeout;
+    exitGraceHandle?: NodeJS.Timeout;
     /** Thread that launched this shell — set so its completion can resume that turn. */
     originThreadId?: string;
     /** Output lengths at the model's last BashOutput read (read watermark). */
@@ -442,6 +443,7 @@ const appendWithLimit = (text: string, chunk: string): { value: string; truncate
 };
 
 const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: NodeJS.Signals | null) => {
+    if (shell.endTime !== undefined) return;
     shell.exitCode = exitCode ?? undefined;
     shell.signal = signal ?? undefined;
     shell.endTime = Date.now();
@@ -452,6 +454,10 @@ const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: 
     if (shell.forceKillHandle) {
         clearTimeout(shell.forceKillHandle);
         shell.forceKillHandle = undefined;
+    }
+    if (shell.exitGraceHandle) {
+        clearTimeout(shell.exitGraceHandle);
+        shell.exitGraceHandle = undefined;
     }
     // If this shell was launched by a thread, signal completion so a turn that
     // already ended can be resumed to consume the output (background-task resume).
@@ -683,6 +689,16 @@ function registerAsBackground(
 
     child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
         finalizeShell(shell, code, signal);
+    });
+    child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+        if (shell.endTime !== undefined) return;
+        const graceMs = shell.timedOut || shell.killRequestedAt !== undefined ? 250 : 2_000;
+        shell.exitGraceHandle = setTimeout(() => {
+            if (shell.endTime !== undefined) return;
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            finalizeShell(shell, code, signal);
+        }, graceMs);
     });
 
     if (remainingTimeoutMs && remainingTimeoutMs > 0) {
@@ -962,6 +978,16 @@ export async function startBackgroundCommand(
 
     child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
         finalizeShell(shell, code, signal);
+    });
+    child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+        if (shell.endTime !== undefined) return;
+        const graceMs = shell.timedOut || shell.killRequestedAt !== undefined ? 250 : 2_000;
+        shell.exitGraceHandle = setTimeout(() => {
+            if (shell.endTime !== undefined) return;
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            finalizeShell(shell, code, signal);
+        }, graceMs);
     });
 
     if (timeoutMs) {

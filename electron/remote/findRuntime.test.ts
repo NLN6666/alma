@@ -4,6 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FIND_RUNTIME, PROVISION_RUNTIME } from './findRuntime';
+import { toMsysPath } from '../tools/runningCli';
+
+const isWin = process.platform === 'win32';
+const gitUsrBin = 'C:\\Program Files\\Git\\usr\\bin';
+const useGitSh = isWin && fs.existsSync(path.join(gitUsrBin, 'sh.exe'));
+const shBin = useGitSh ? path.join(gitUsrBin, 'sh.exe') : isWin ? 'sh' : '/bin/sh';
+const shToolPath = useGitSh ? `${gitUsrBin};${process.env.PATH ?? ''}` : (process.env.PATH ?? '/usr/bin:/bin');
+const shPath = (p: string) => (isWin ? toMsysPath(p) : p);
 
 // The machine's own node must not answer for the fake host: these are the
 // candidates outside $HOME, which the snippet checks before the user's shell.
@@ -20,10 +28,27 @@ function exe(file: string, body: string): string {
     return file;
 }
 
+function linkTool(tool: string): void {
+    const dest = path.join(bin, tool);
+    if (fs.existsSync(dest)) return;
+    if (isWin) {
+        const where = execFileSync(shBin, ['-c', `command -v ${tool}`], { env: { PATH: shToolPath }, encoding: 'utf8' }).trim();
+        exe(dest, `exec '${where}' "$@"`);
+        return;
+    }
+    const where = execFileSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
+    fs.symlinkSync(where, dest);
+}
+
 /** Runs the snippet as `sh -c` on the fake host and returns RUNTIME. */
 function findRuntime(shell?: string): string {
-    return execFileSync('/bin/sh', ['-c', `${FIND_RUNTIME}; printf %s "$RUNTIME"`], {
-        env: { HOME: home, PATH: bin, ...(shell ? { SHELL: shell } : {}) },
+    return execFileSync(shBin, ['-c', `${FIND_RUNTIME}; printf %s "$RUNTIME"`], {
+        env: {
+            HOME: shPath(home),
+            PATH: shPath(bin),
+            ...(isWin ? { MSYS_NO_PATHCONV: '1' } : {}),
+            ...(shell ? { SHELL: shPath(shell) } : {}),
+        },
         encoding: 'utf8',
     });
 }
@@ -35,10 +60,7 @@ beforeEach(() => {
     fs.mkdirSync(home);
     fs.mkdirSync(bin);
     // Only what the snippet itself calls, so no node of the test machine is on PATH.
-    for (const tool of ['sed', 'tail']) {
-        const where = execFileSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
-        fs.symlinkSync(where, path.join(bin, tool));
-    }
+    for (const tool of ['sed', 'tail']) linkTool(tool);
 });
 
 afterEach(() => {
@@ -48,18 +70,18 @@ afterEach(() => {
 describe('FIND_RUNTIME', () => {
     it('takes node from PATH first', () => {
         const node = exe(path.join(bin, 'node'), 'exit 0');
-        expect(findRuntime()).toBe(node);
+        expect(findRuntime()).toBe(shPath(node));
     });
 
     it("takes Debian's nodejs when there is no node", () => {
         const nodejs = exe(path.join(bin, 'nodejs'), 'exit 0');
-        expect(findRuntime()).toBe(nodejs);
+        expect(findRuntime()).toBe(shPath(nodejs));
     });
 
     it('finds the newest nvm node in $HOME', () => {
         exe(path.join(home, '.nvm/versions/node/v18.20.0/bin/node'), 'exit 0');
         const newest = exe(path.join(home, '.nvm/versions/node/v22.11.0/bin/node'), 'exit 0');
-        expect(findRuntime()).toBe(newest);
+        expect(findRuntime()).toBe(shPath(newest));
     });
 
     it.skipIf(systemNode)('reports none when there is none', () => {
@@ -72,22 +94,22 @@ describe('FIND_RUNTIME', () => {
         const real = exe(path.join(root, 'custom-nvm/versions/node/v20/bin/node'), 'exit 0');
         // A lazy-loading nvm: `node` is a shell function, so `command -v node`
         // says "node"; running it gives the real binary's execPath.
-        const shell = exe(path.join(root, 'shell'), `echo "Welcome to the host"; printf 'no newline'; node() { [ "$1" = -p ] && echo ${real}; }; eval "$2"`);
-        expect(findRuntime(shell)).toBe(real);
+        const shell = exe(path.join(root, 'shell'), `echo "Welcome to the host"; printf 'no newline'; node() { [ "$1" = -p ] && echo ${shPath(real)}; }; eval "$2"`);
+        expect(findRuntime(shell)).toBe(shPath(real));
     });
 
     it.skipIf(systemNode)('falls back to the interactive-login shell for a PATH set in .bash_profile/.zprofile', () => {
         const real = exe(path.join(root, 'linuxbrew/bin/node'), 'exit 0');
         const profileBin = path.join(root, 'profile-bin');
-        exe(path.join(profileBin, 'node'), `[ "$1" = -p ] && echo ${real}`);
-        const shell = exe(path.join(root, 'shell'), `[ "$1" = -lic ] && PATH="${profileBin}:$PATH"; eval "$2"`);
-        expect(findRuntime(shell)).toBe(real);
+        exe(path.join(profileBin, 'node'), `[ "$1" = -p ] && echo ${shPath(real)}`);
+        const shell = exe(path.join(root, 'shell'), `[ "$1" = -lic ] && PATH="${shPath(profileBin)}:$PATH"; eval "$2"`);
+        expect(findRuntime(shell)).toBe(shPath(real));
     });
 
     it.skipIf(systemNode)('takes bun from the shell when it has no node', () => {
         const real = exe(path.join(root, 'bun-home/bin/bun'), 'exit 0');
-        const shell = exe(path.join(root, 'shell'), `bun() { [ "$1" = -p ] && echo ${real}; }; eval "$2"`);
-        expect(findRuntime(shell)).toBe(real);
+        const shell = exe(path.join(root, 'shell'), `bun() { [ "$1" = -p ] && echo ${shPath(real)}; }; eval "$2"`);
+        expect(findRuntime(shell)).toBe(shPath(real));
     });
 
     it.skipIf(systemNode)('refuses a relative or missing path from the shell', () => {
@@ -113,26 +135,29 @@ describe('PROVISION_RUNTIME', () => {
         for (const [v, ok] of Object.entries(runs)) {
             const dir = path.join(dist, v, `node-${v}-linux-x64`);
             exe(path.join(dir, 'bin/node'), ok ? 'echo v' : 'exit 1');
-            execFileSync('tar', ['-czf', path.join(dist, `${v}.tar.gz`), '-C', path.join(dist, v), `node-${v}-linux-x64`]);
+            const tarBin = useGitSh ? path.join(gitUsrBin, 'tar.exe') : 'tar';
+            execFileSync(tarBin, ['-czf', shPath(path.join(dist, `${v}.tar.gz`)), '-C', shPath(path.join(dist, v)), `node-${v}-linux-x64`], {
+                env: useGitSh ? { PATH: shToolPath } : process.env,
+            });
         }
         const log = path.join(root, 'curl.log');
         const offline = (opts.offline ?? []).map(h => `*${h}*) exit 6 ;;`).join(' ');
         exe(
             path.join(bin, 'curl'),
-            `for a; do u=$a; done; echo "$u" >> ${log}; case "$u" in ${offline} *) ;; esac; v=$(echo "$u" | sed -n 's#.*/\\(v[0-9.]*\\)/node-.*#\\1#p'); [ -f ${dist}/$v.tar.gz ] || exit 22; cat ${dist}/$v.tar.gz`
+            `for a; do u=$a; done; echo "$u" >> ${shPath(log)}; case "$u" in ${offline} *) ;; esac; v=$(echo "$u" | sed -n 's#.*/\\(v[0-9.]*\\)/node-.*#\\1#p'); [ -f ${shPath(dist)}/$v.tar.gz ] || exit 22; cat ${shPath(dist)}/$v.tar.gz`
         );
         exe(path.join(bin, 'uname'), `[ "$1" = -s ] && echo Linux || echo ${opts.arch ?? 'x86_64'}`);
-        for (const tool of ['tar', 'gzip', 'mkdir', 'rm', 'mv', 'cat']) {
-            const where = execFileSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
-            if (!fs.existsSync(path.join(bin, tool))) fs.symlinkSync(where, path.join(bin, tool));
-        }
+        for (const tool of ['tar', 'gzip', 'mkdir', 'rm', 'mv', 'cat']) linkTool(tool);
         let code = 0;
         try {
-            execFileSync('/bin/sh', ['-c', PROVISION_RUNTIME], { env: { HOME: home, PATH: bin }, stdio: 'ignore' });
+            execFileSync(shBin, ['-c', PROVISION_RUNTIME], {
+                env: { HOME: shPath(home), PATH: shPath(bin), ...(isWin ? { MSYS_NO_PATHCONV: '1' } : {}) },
+                stdio: 'ignore',
+            });
         } catch (error) {
             code = (error as { status: number }).status;
         }
-        const urls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
+        const urls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').replace(/\r\n/g, '\n').trim().split('\n') : [];
         return { code, urls };
     }
     const privateNode = () => path.join(home, '.cache/alma/node/bin/node');
@@ -143,7 +168,7 @@ describe('PROVISION_RUNTIME', () => {
         expect(urls).toEqual(['https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.gz']);
         expect(fs.existsSync(privateNode())).toBe(true);
         // A node of the machine's own (a CI runner's Homebrew one) still wins over the private copy.
-        expect(systemNode ? SYSTEM_CANDIDATES : [privateNode()]).toContain(findRuntime());
+        expect(systemNode ? SYSTEM_CANDIDATES : [shPath(privateNode())]).toContain(findRuntime());
         expect(fs.readdirSync(path.join(home, '.cache/alma')).filter(f => f.startsWith('node.tmp'))).toEqual([]);
     });
 

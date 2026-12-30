@@ -1030,7 +1030,7 @@ const seenHomes = new Set<string>();
  */
 export function codexHomes(home = os.homedir(), env: Record<string, string | undefined> = process.env): string[] {
     const own = path.join(home, '.codex');
-    if (home !== os.homedir()) return [own];
+    if (path.resolve(home) !== path.resolve(os.homedir())) return [own];
     return [...new Set([env.CODEX_HOME, own, ...seenHomes].filter((d): d is string => !!d).map(d => path.resolve(d)))];
 }
 
@@ -1485,7 +1485,7 @@ function setNewer(out: Map<string, string>, pid: string, file: string, isSide: (
 }
 
 function isRollout(file: string): boolean {
-    return /\/sessions\/.*\/rollout-[^/]*\.jsonl$/.test(file);
+    return /[\\/]sessions[\\/].*[\\/]rollout-[^\\/]*\.jsonl$/.test(file);
 }
 
 /** The pane and resumed thread in a Codex command line followed by its environment. */

@@ -137,11 +137,15 @@ describe("a folder on another of hc's machines", () => {
     });
 
     /** machine.exec, played by a shell here: what it prints, in bytes. */
+    const gitUsrBin = 'C:\\Program Files\\Git\\usr\\bin';
+    const useGitSh = process.platform === 'win32' && fs.existsSync(path.join(gitUsrBin, 'sh.exe'));
+    const shBin = useGitSh ? path.join(gitUsrBin, 'sh.exe') : 'sh';
+    const shEnv = useGitSh ? { ...process.env, PATH: `${gitUsrBin};${process.env.PATH ?? ''}` } : process.env;
     const lines: string[] = [];
     const exec: MachineExec = async (_machine, line) => {
         lines.push(line);
         try {
-            return { code: 0, stdout: execFileSync('sh', ['-c', line], { maxBuffer: 64 * 1024 * 1024 }) };
+            return { code: 0, stdout: execFileSync(shBin, ['-c', line], { env: shEnv, maxBuffer: 64 * 1024 * 1024 }) };
         } catch (e) {
             const err = e as { status?: number; stdout?: Buffer };
             return { code: err.status ?? 1, stdout: err.stdout ?? Buffer.alloc(0) };
@@ -157,7 +161,7 @@ describe("a folder on another of hc's machines", () => {
     }
 
     function project(files: Record<string, Buffer | string>, gitInit = true): string {
-        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "it's-remote-")));
+        const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "it's-remote-")));
         dirs.push(root);
         for (const [rel, data] of Object.entries(files)) {
             fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -170,7 +174,7 @@ describe("a folder on another of hc's machines", () => {
     it('finds the checkout, lists its images and draws the best, all through the shell there', async () => {
         const root = project({ 'build/icon.png': png(256, 256), 'public/favicon.png': png(16, 16), 'node_modules/x/logo.png': png(64, 64), 'src/a.ts': '' });
         const files = machineFiles(exec, 'box');
-        expect(await files.root(path.join(root, 'src'))).toBe(root);
+        expect(path.resolve((await files.root(path.join(root, 'src'))) ?? '')).toBe(root);
         expect((await files.images(root)).sort()).toEqual(['build/icon.png', 'node_modules/x/logo.png', 'public/favicon.png']);
         const icon = await findProjectIcon(root, files);
         expect(icon?.file).toBe('build/icon.png');
@@ -189,7 +193,7 @@ describe("a folder on another of hc's machines", () => {
     it('reads nothing for a folder that is gone, home, or a file too big', async () => {
         const files = machineFiles(exec, 'box');
         expect(await files.root('/nonexistent/folder')).toBeNull();
-        const home = execFileSync('sh', ['-c', 'cd && pwd -P']).toString().trim();
+        const home = execFileSync(shBin, ['-c', 'cd && pwd -P'], { env: shEnv }).toString().trim();
         if (!fs.existsSync(path.join(home, '.git'))) expect(await files.root(home)).toBeNull();
         expect(await files.read('/nonexistent', 'logo.png')).toBeNull();
     });

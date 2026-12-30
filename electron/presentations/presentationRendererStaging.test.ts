@@ -27,7 +27,7 @@ describe('copyMacAppBundle', () => {
 
         const copiedLink = path.join(outputDir, 'LibreOffice.app', 'Contents', 'MacOS', 'senddoc');
         expect(fs.lstatSync(copiedLink).isSymbolicLink()).toBe(true);
-        expect(fs.readlinkSync(copiedLink)).toBe('../Resources/senddoc');
+        expect(fs.readlinkSync(copiedLink).replace(/\\/g, '/')).toBe('../Resources/senddoc');
         expect(fs.readFileSync(copiedLink, 'utf8')).toBe('#!/bin/sh\n');
     });
 });

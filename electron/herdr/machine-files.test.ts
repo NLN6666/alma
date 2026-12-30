@@ -16,9 +16,14 @@ import {
     resolveMachineByteRange,
 } from './machine-files';
 
+const gitUsrBin = 'C:\\Program Files\\Git\\usr\\bin';
+const useGitSh = process.platform === 'win32' && fs.existsSync(path.join(gitUsrBin, 'sh.exe'));
+const shBin = useGitSh ? path.join(gitUsrBin, 'sh.exe') : '/bin/sh';
+const shEnv = useGitSh ? { ...process.env, PATH: `${gitUsrBin};${process.env.PATH ?? ''}` } : process.env;
+
 function sh(line: string): { code: number; out: Buffer } {
     try {
-        return { code: 0, out: execFileSync('/bin/sh', ['-c', line]) };
+        return { code: 0, out: execFileSync(shBin, ['-c', line], { env: shEnv }) };
     } catch (e) {
         const err = e as { status: number; stdout: Buffer };
         return { code: err.status, out: err.stdout };

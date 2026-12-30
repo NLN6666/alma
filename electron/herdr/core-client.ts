@@ -58,10 +58,11 @@ export function herdrCoreSocketCandidates(
         const run = env.XDG_RUNTIME_DIR || (platform === 'linux' ? runtimeDir() : undefined);
         for (const base of [run, env.XDG_STATE_HOME]) {
             if (!base) continue;
-            roots.push(path.join(base, 'herdr-core'));
-            out.push(path.join(base, 'herdr-core', session, `${session}.sock`));
+            const join = base.startsWith('/') && !base.startsWith('//') ? path.posix.join : path.join;
+            roots.push(join(base, 'herdr-core'));
+            out.push(join(base, 'herdr-core', session, `${session}.sock`));
             // hc on Linux (0.1.19) listens in the runtime dir itself: $XDG_RUNTIME_DIR/herdr-core/<session>.sock.
-            out.push(path.join(base, 'herdr-core', `${session}.sock`));
+            out.push(join(base, 'herdr-core', `${session}.sock`));
         }
     }
     const stateRoot = path.join(os.homedir(), '.local', 'state', 'herdr-core');

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { isCollabCaller } from './collab-thread';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ACP_TURN_FILE_ENV, acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
@@ -51,7 +51,9 @@ describe('the turn file', () => {
     });
 
     it('a write that cannot happen is false, not a throw', () => {
-        expect(writeAcpTurnState('/dev/null/no/turn.json', { threadId: 't' })).toBe(false);
+        const blocker = path.join(dir, 'not-a-directory');
+        writeFileSync(blocker, 'x');
+        expect(writeAcpTurnState(path.join(blocker, 'no', 'turn.json'), { threadId: 't' })).toBe(false);
     });
 });
 

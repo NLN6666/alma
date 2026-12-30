@@ -31,7 +31,7 @@ describe('ACP mcpServers', () => {
 
     it('resolves a bare command on this computer and passes its PATH along', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-mcp-'));
-        const bin = path.join(dir, process.platform === 'win32' ? 'mcp-tool.exe' : 'mcp-tool');
+        const bin = path.join(dir, process.platform === 'win32' ? 'mcp-tool.EXE' : 'mcp-tool');
         fs.writeFileSync(bin, '#!/bin/sh\n', { mode: 0o755 });
         const env = { PATH: dir, PATHEXT: '.EXE' } as unknown as NodeJS.ProcessEnv;
         expect(resolveMcpCommand('mcp-tool', env)).toBe(bin);

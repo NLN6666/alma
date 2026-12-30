@@ -6,10 +6,15 @@ import { streamText } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
 
 // The archive hangs off the home directory; keep it in a temp dir.
-const home = vi.hoisted(() => {
-    const dir = `${process.env.TMPDIR ?? '/tmp'}/alma-compaction-archive-home-${process.pid}`;
+const { home, prevHome, prevUserProfile } = vi.hoisted(() => {
+    const tmp = process.env.TEMP ?? process.env.TMP ?? process.env.TMPDIR ?? '/tmp';
+    const sep = tmp.includes('\\') ? '\\' : '/';
+    const dir = `${tmp.replace(/[\\/]+$/, '')}${sep}alma-compaction-archive-home-${process.pid}`;
+    const prevHome = process.env.HOME;
+    const prevUserProfile = process.env.USERPROFILE;
     process.env.HOME = dir;
-    return dir;
+    process.env.USERPROFILE = dir;
+    return { home: dir, prevHome, prevUserProfile };
 });
 
 vi.mock('ai', async importOriginal => {
@@ -81,7 +86,13 @@ describe('compaction archive', () => {
         streamTextMock.mockReset();
         streamTextMock.mockImplementation(() => mockSummary('<analysis>x</analysis>\n## Conversation Summary\nBuilt the project.'));
     });
-    afterAll(() => fs.rmSync(home, { recursive: true, force: true }));
+    afterAll(() => {
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+        if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+        else process.env.USERPROFILE = prevUserProfile;
+        fs.rmSync(home, { recursive: true, force: true });
+    });
 
     it('dumps the folded messages in full and points at the file from the summary block', async () => {
         const result = await compactContext(conversation('A'), '', options);

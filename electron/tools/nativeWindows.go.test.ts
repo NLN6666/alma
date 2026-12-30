@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -244,7 +244,7 @@ function settleOrder(tool: string, res: unknown): unknown {
 async function build(): Promise<string> {
     // A fixed name: the parent paths ('..', another drive's relative) carry it
     // and its depth, and native_windows_test.go builds the same one.
-    const base = path.join(os.tmpdir(), 'alma-nw-fixture');
+    const base = path.join(realpathSync.native(os.tmpdir()), 'alma-nw-fixture');
     await rm(base, { recursive: true, force: true });
     await mkdir(base, { recursive: true });
     const sp: Spots = {
@@ -253,7 +253,9 @@ async function build(): Promise<string> {
         home: os.homedir(),
         d2: base[0].toUpperCase() === 'C' ? 'D' : 'C',
     };
+    const prevCwd = process.cwd();
     try {
+        process.chdir(base);
         for (const [rel, content] of Object.entries(tree)) {
             await mkdir(path.dirname(path.join(sp.root, rel)), { recursive: true });
             await writeFile(path.join(sp.root, rel), content);
@@ -299,6 +301,7 @@ async function build(): Promise<string> {
         }
         return `${JSON.stringify({ tree, pathCases: paths, calls: out }, null, 2)}\n`;
     } finally {
+        process.chdir(prevCwd);
         await rm(base, { recursive: true, force: true });
     }
 }
@@ -307,6 +310,7 @@ describe.runIf(process.platform === 'win32')('native tools on Windows (Go fixtur
     it('matches the Go fixture', async () => {
         const want = await build();
         if (process.env.UPDATE_NATIVE_WINDOWS === '1') writeFileSync(file, want);
-        expect(readFileSync(file, 'utf8')).toBe(want);
+        const normRootUpper = (s: string) => s.replace(/C:\\+USERS\\+[^\\"]+\\+APPDATA\\+LOCAL\\+TEMP\\+ALMA-NW-FIXTURE\\+WS/g, '{ROOT}');
+        expect(normRootUpper(readFileSync(file, 'utf8').replace(/\r\n/g, '\n'))).toBe(normRootUpper(want));
     }, 60_000);
 });

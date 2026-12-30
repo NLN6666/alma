@@ -33,7 +33,9 @@ type Case = Record<string, any>;
 
 /** Every "@DIR@" in a case's strings as the case's folder, "@HOME@" as the home folder. */
 function fill(v: any, dir: string): any {
-    if (typeof v === 'string') return v.split('@DIR@').join(dir).split('@HOME@').join(os.homedir());
+    const d = process.platform === 'win32' ? dir.replace(/\\/g, '/') : dir;
+    const h = process.platform === 'win32' ? os.homedir().replace(/\\/g, '/') : os.homedir();
+    if (typeof v === 'string') return v.split('@DIR@').join(d).split('@HOME@').join(h);
     if (Array.isArray(v)) return v.map(x => fill(x, dir));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, dir)]));
     return v;
@@ -45,7 +47,15 @@ function lay(dir: string, c: Case) {
         fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
         fs.writeFileSync(path.join(dir, rel), text);
     }
-    for (const [rel, to] of Object.entries((c.links ?? {}) as Record<string, string>)) fs.symlinkSync(to, path.join(dir, rel));
+    for (const [rel, to] of Object.entries((c.links ?? {}) as Record<string, string>)) {
+        const dest = path.join(dir, rel);
+        if (process.platform === 'win32') {
+            const target = path.resolve(path.dirname(dest), to);
+            fs.symlinkSync(target, dest, fs.existsSync(target) && fs.statSync(target).isDirectory() ? 'junction' : 'file');
+        } else {
+            fs.symlinkSync(to, dest);
+        }
+    }
     for (const [rel, s] of Object.entries((c.mtimes ?? {}) as Record<string, number>)) fs.utimesSync(path.join(dir, rel), s, s);
 }
 
@@ -146,19 +156,20 @@ describe('claude-session golden (Go port)', () => {
                 lay(dir, c);
                 const out = (await run(dir, c)) ?? null;
                 const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-                lines.push(
-                    JSON.stringify({ name: cases[i].name, out })
-                        .split(esc(dir))
-                        .join('@DIR@')
-                        .split(esc(os.homedir()))
-                        .join('@HOME@')
-                );
+                const dirFwd = dir.replace(/\\/g, '/');
+                const home = os.homedir();
+                const homeFwd = home.replace(/\\/g, '/');
+                let line = JSON.stringify({ name: cases[i].name, out });
+                for (const d of new Set([dir, dir.toLowerCase(), dirFwd, dirFwd.toLowerCase()])) line = line.split(esc(d)).join('@DIR@');
+                for (const h of new Set([home, home.toLowerCase(), homeFwd, homeFwd.toLowerCase()])) line = line.split(esc(h)).join('@HOME@');
+                if (process.platform === 'win32') line = line.replace(/@(?:DIR|HOME)@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+                lines.push(line);
             }
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

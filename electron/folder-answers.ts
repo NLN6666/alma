@@ -51,7 +51,7 @@ const openElsewhere: Open = dir =>
 export function guardedPlaces(platform = process.platform, home = os.homedir()): string[] {
     if (platform !== 'darwin') return [];
     const mine = ['Documents', 'Desktop', 'Downloads', 'Library/Mobile Documents', 'Library/CloudStorage'];
-    return ['/Volumes', ...mine.map(d => path.join(home, d))];
+    return ['/Volumes', ...mine.map(d => path.posix.join(home, d))];
 }
 
 export class FolderAnswers {
@@ -64,7 +64,10 @@ export class FolderAnswers {
 
     private place(real: string): string | undefined {
         const low = real.toLowerCase();
-        return this.places.find(p => low === p.toLowerCase() || low.startsWith(p.toLowerCase() + '/'));
+        return this.places.find(p => {
+            const pl = p.toLowerCase();
+            return low === pl || low.startsWith(pl + '/') || low.startsWith(pl + path.sep);
+        });
     }
 
     /**

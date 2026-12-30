@@ -20,7 +20,10 @@ type Behaviour = (args: Record<string, unknown>) => { delay: number; data?: unkn
 
 /** A stand-in daemon: serial per connection, like Daemon.swift `serve()`. */
 async function fakeDaemon(dir: string, behaviours: Record<string, Behaviour>) {
-    const socketPath = path.join(dir, `d${Math.random().toString(36).slice(2, 8)}.sock`);
+    const socketPath =
+        os.type() === 'Windows_NT'
+            ? `\\\\.\\pipe\\alma-cu-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+            : path.join(dir, `d${Math.random().toString(36).slice(2, 8)}.sock`);
     const sockets: Socket[] = [];
     const served: string[] = [];
     const server: Server = createServer(sock => {

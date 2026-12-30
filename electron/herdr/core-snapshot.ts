@@ -366,7 +366,7 @@ function placeName(dir: string | null | undefined, home: string): string {
     if (!dir) return '';
     if (dir === home) return '~';
     if (WIN_PLACE.test(dir)) return path.win32.basename(dir) || dir.replace(/[\\/]+$/, '');
-    return path.basename(dir);
+    return path.posix.basename(dir);
 }
 
 /**

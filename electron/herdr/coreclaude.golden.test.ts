@@ -44,7 +44,8 @@ interface Case {
 
 /** Every "@DIR@" in a case's strings as the case's folder. */
 function fill<T>(v: T, dir: string): T {
-    if (typeof v === 'string') return v.split('@DIR@').join(dir) as T;
+    const d = process.platform === 'win32' ? dir.replace(/\\/g, '/') : dir;
+    if (typeof v === 'string') return v.split('@DIR@').join(d) as T;
     if (Array.isArray(v)) return v.map(x => fill(x, dir)) as T;
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, dir)])) as T;
     return v;
@@ -70,7 +71,15 @@ function sorted<V>(m: Map<string, V>, f: (v: V) => unknown): Record<string, unkn
 async function run(c: Case, dir: string): Promise<unknown> {
     for (const d of c.mkdirs ?? []) fs.mkdirSync(path.join(dir, d), { recursive: true });
     write(dir, c.files, c.mtimes);
-    for (const [rel, to] of Object.entries(c.links ?? {})) fs.symlinkSync(to, path.join(dir, rel));
+    for (const [rel, to] of Object.entries(c.links ?? {})) {
+        const dest = path.join(dir, rel);
+        if (process.platform === 'win32') {
+            const target = path.resolve(path.dirname(dest), to);
+            fs.symlinkSync(target, dest, fs.existsSync(target) && fs.statSync(target).isDirectory() ? 'junction' : 'file');
+        } else {
+            fs.symlinkSync(to, dest);
+        }
+    }
 
     let step: Step = c.steps[0];
     let ps: Ps = [];
@@ -178,8 +187,15 @@ describe('core-source Claude sessions golden', () => {
             const dir = path.join(root, 'c' + i);
             fs.mkdirSync(dir);
             const out = await run(fill(c, dir), dir);
-            const esc = JSON.stringify(dir).slice(1, -1);
-            lines[i] = JSON.stringify({ name: c.name, out }).split(esc).join('@DIR@');
+            const esc = (s: string) => JSON.stringify(s).slice(1, -1);
+            const dirFwd = dir.replace(/\\/g, '/');
+            let line = JSON.stringify({ name: c.name, out })
+                .split(esc(dir))
+                .join('@DIR@')
+                .split(esc(dirFwd))
+                .join('@DIR@');
+            if (process.platform === 'win32') line = line.replace(/@DIR@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+            lines[i] = line;
         });
     });
     afterAll(() => {
@@ -187,6 +203,6 @@ describe('core-source Claude sessions golden', () => {
         fs.rmSync(root, { recursive: true, force: true });
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

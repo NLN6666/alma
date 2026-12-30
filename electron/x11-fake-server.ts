@@ -220,7 +220,10 @@ export function closeFakeXServers(): void {
  */
 export async function serve(o: FakeOptions) {
     const fake = fakeXServer(o);
-    const sock = path.join(dir, `X${servers.length}-${Math.random().toString(36).slice(2)}`);
+    const sock =
+        os.type() === 'Windows_NT'
+            ? `\\\\.\\pipe\\alma-x11-grab-${process.pid}-${servers.length}-${Math.random().toString(36).slice(2)}`
+            : path.join(dir, `X${servers.length}-${Math.random().toString(36).slice(2)}`);
     await new Promise<void>(resolve => fake.server.listen(sock, resolve));
     servers.push(fake.server);
     const auth = path.join(dir, `auth-${Math.random().toString(36).slice(2)}`);

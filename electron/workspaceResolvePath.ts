@@ -98,6 +98,8 @@ export function cleanResolvePath(raw: unknown): string {
         throw new ResolvePathError(400, 'path is required');
     }
     const p = winLongPath(raw.trim());
+    const posix = posixFolder(p);
+    if (posix !== null) return posix;
     if (!path.isAbsolute(p)) throw new ResolvePathError(400, 'path must be absolute');
     const out = path.resolve(p);
     return out.length > 1 && /[\\/]$/.test(out) && !/^[A-Za-z]:[\\/]$/.test(out) ? out.slice(0, -1) : out;
@@ -113,22 +115,25 @@ export async function resolveWorkspaceForPath<W extends ResolvePathRow>(raw: unk
         if (!wsl) throw new ResolvePathError(404, 'Folder not found');
         dir = wsl;
     }
+    const pathApi = dir.startsWith('/') && !dir.startsWith('//') ? path.posix : path;
     let root = dir;
     const up = await deps.gitCdup(dir).catch(() => null);
-    if (up != null && up.trim() !== '') root = path.resolve(dir, up.trim());
+    if (up != null && up.trim() !== '') root = pathApi.resolve(dir, up.trim());
     const existing = deps.byPath(root);
     if (existing) return existing;
-    return deps.create({ path: root, name: path.basename(root) || root, isTemporary: false, showInList: false });
+    return deps.create({ path: root, name: pathApi.basename(root) || root, isTemporary: false, showInList: false });
 }
 
 // terminalCwdWithin is where a terminal of the workspace at root starts:
 // `cwd` when it is root or a folder inside it (a herdr chat's pane may run
 // in a subfolder of its repository), else root.
 export function terminalCwdWithin(root: string, raw: unknown, isDirectory: (p: string) => boolean): string {
-    if (typeof raw !== 'string' || raw.trim() === '' || raw.includes('\0') || !path.isAbsolute(raw.trim())) return root;
-    const p = path.resolve(raw.trim());
-    const rel = path.relative(path.resolve(root), p);
-    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return root;
+    if (typeof raw !== 'string' || raw.trim() === '' || raw.includes('\0')) return root;
+    const pathApi = root.startsWith('/') && !root.startsWith('//') ? path.posix : path;
+    if (!pathApi.isAbsolute(raw.trim())) return root;
+    const p = pathApi.resolve(raw.trim());
+    const rel = pathApi.relative(pathApi.resolve(root), p);
+    if (rel === '..' || rel.startsWith('..' + pathApi.sep) || pathApi.isAbsolute(rel)) return root;
     return isDirectory(p) ? p : root;
 }
 

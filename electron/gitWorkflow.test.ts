@@ -72,10 +72,12 @@ describe('local Git workflows', () => {
     };
 
     beforeEach(() => {
-        vi.stubEnv('GIT_CONFIG_GLOBAL', os.devNull);
+        root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-git-workflow-')));
+        const emptyGitConfig = path.join(root, '.gitconfig-empty');
+        fs.writeFileSync(emptyGitConfig, '');
+        vi.stubEnv('GIT_CONFIG_GLOBAL', emptyGitConfig);
         vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
         vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
-        root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-git-workflow-')));
         repo = path.join(root, 'app');
         git(root, 'init', '-q', '-b', 'main', repo);
         git(repo, 'config', 'user.name', 'Test');
@@ -86,7 +88,7 @@ describe('local Git workflows', () => {
 
     afterEach(() => {
         vi.unstubAllEnvs();
-        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     });
 
     it('uses the preferred remote and base only where they exist, after the project base', async () => {
@@ -201,7 +203,9 @@ describe('local Git workflows', () => {
                         return false;
                     }
                 });
-        fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-push'), `#!/bin/sh\ncd "${root}"\n${hook}`, { mode: 0o755 });
+        const hookRoot = root.replace(/\\/g, '/');
+        const winpidFn = 'winpid() { cat "/proc/$1/winpid" 2>/dev/null || echo "$1"; }\n';
+        fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-push'), `#!/bin/sh\ncd "${hookRoot}"\n${winpidFn}${hook}`, { mode: 0o755 });
         stage('new');
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         try {
@@ -209,18 +213,28 @@ describe('local Git workflows', () => {
             while (!fs.existsSync(path.join(root, 'ready'))) await sleep(20);
             expect(running()).not.toEqual([]);
             vi.advanceTimersByTime(45_000);
-            const result = await Promise.race([saved, sleep(1500).then(() => 'still waiting for git')]);
-            await sleep(100);
+            const result = await Promise.race([saved, sleep(3000).then(() => 'still waiting for git')]);
+            for (let i = 0; i < 40 && running().length > 0; i++) await sleep(50);
             return { result, running: running() };
         } finally {
             vi.useRealTimers();
-            for (const pid of running()) process.kill(Number(pid), 'SIGKILL');
+            for (const pid of running()) {
+                try {
+                    process.kill(Number(pid), 'SIGKILL');
+                } catch {
+                    /* already gone */
+                }
+            }
         }
     };
 
     it('stops a push whose hook hangs at 45 seconds, and what the hook started', async () => {
         const fork = remote('fork');
-        const { result, running } = await commitPastTheLimit('sleep 30 &\necho $$ $! > pids\ntouch ready\nwait\n');
+        const hangHook =
+            process.platform === 'win32'
+                ? `"${process.execPath.replace(/\\/g, '/')}" -e "const fs=require('fs'); fs.writeFileSync('pids', process.argv[1]+' '+process.pid); fs.writeFileSync('ready', ''); setTimeout(()=>{}, 30000);" "$(winpid $$)" &\nwait\n`
+                : 'sleep 30 &\necho "$(winpid $$) $(winpid $!)" > pids\ntouch ready\nwait\n';
+        const { result, running } = await commitPastTheLimit(hangHook);
         expect(result).toMatchObject({ hash: git(repo, 'rev-parse', 'HEAD'), pushed: false, pushError: expect.stringContaining('failed') });
         expect(running).toEqual([]);
         expect(git(fork, 'branch', '--list')).toBe('');
@@ -228,7 +242,11 @@ describe('local Git workflows', () => {
 
     it('reports a push that landed although a process of its hook still holds the output', async () => {
         const fork = remote('fork');
-        const afterGit = '(while kill -0 $PPID; do sleep 0.05; done 2>/dev/null; touch ready; exec sleep 30) &\necho $! > pids\n';
+        const forkPosix = fork.replace(/\\/g, '/');
+        const afterGit =
+            process.platform === 'win32'
+                ? `(while ! git --git-dir="${forkPosix}" rev-parse -q --verify refs/heads/main >/dev/null 2>&1; do sleep 0.05; done; sleep 0.3; sleep 30 & echo "$(winpid $!)" > pids; touch ready; wait) &\n`
+                : '(while kill -0 $PPID; do sleep 0.05; done 2>/dev/null; touch ready; exec sleep 30) &\necho $! > pids\n';
         const { result } = await commitPastTheLimit(afterGit);
         expect(result).toMatchObject({ pushed: true });
         expect(git(fork, 'rev-parse', 'main')).toBe(git(repo, 'rev-parse', 'HEAD'));

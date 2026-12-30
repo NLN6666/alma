@@ -86,7 +86,7 @@ async function fakeAlma(opts: { buildBoxUp?: boolean; buildBoxGame?: boolean } =
 async function alma(url: string, args: string[], env: Record<string, string> = {}) {
     try {
         const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, ...args], {
-            env: { ...process.env, ALMA_API_URL: url, HOME: home, ALMA_THREAD_ID: '', ALMA_MESSAGE_ID: '', HERDR_PANE_ID: '', HC_TERMINAL_ID: '', ALMA_HERDR_FLEET_TIMEOUT_MS: '3000', ...env },
+            env: { ...process.env, ALMA_API_URL: url, HOME: home, USERPROFILE: home, ALMA_THREAD_ID: '', ALMA_MESSAGE_ID: '', HERDR_PANE_ID: '', HC_TERMINAL_ID: '', ALMA_HERDR_FLEET_TIMEOUT_MS: '3000', ...env },
             cwd: home,
         });
         return { code: 0, stdout, stderr };
@@ -105,7 +105,7 @@ describe('alma herdr computers --workspaces', () => {
         expect(r.code).toBe(0);
         const lines = r.stdout.split('\n');
         expect(lines[0]).toMatch(/^this computer {2}".+" {2}online$/);
-        expect(lines[1]).toMatch(/w1\s+"alma"\s+~\/projects\/alma\s+2 chats \(1 free\)/);
+        expect(lines[1]).toMatch(/w1\s+"alma"\s+~[\\/]projects[\\/]alma\s+2 chats \(1 free\)/);
         expect(r.stdout).toContain(`${HOME_PC}  "Home PC"  connected`);
         expect(r.stdout).toMatch(/w7\s+"game"\s+\/home\/me\/code\/game\s+1 chat \(1 free\)/);
         expect(r.stdout).toContain(`${BUILD_BOX}  "Build box"  unreachable: dial tcp: i/o timeout`);

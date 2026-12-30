@@ -51,7 +51,7 @@ describe('folder-answers', () => {
         const f = new FolderAnswers([guarded], atOnce);
         const dir = make('skill');
         const link = path.join(root, 'link');
-        fs.symlinkSync(dir, link);
+        fs.symlinkSync(dir, link, process.platform === 'win32' ? 'junction' : undefined);
         expect(await f.answers(link, 1000)).toBe(true);
         expect(await f.answers(dir, 1000)).toBe(true);
         expect(opens).toEqual(['skill']);

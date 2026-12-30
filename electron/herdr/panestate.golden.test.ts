@@ -39,6 +39,7 @@ type Json = any;
 
 const ENV_KEYS = [
     'HOME',
+    'USERPROFILE',
     'SHELL',
     'CLAUDE_CONFIG_DIR',
     'ANTIGRAVITY_GEMINI_DIR',
@@ -103,6 +104,7 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
     let clock = 1_000_000_000_000;
     const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
     process.env.HOME = path.join(dir, 'home');
+    process.env.USERPROFILE = process.env.HOME;
     process.env.ALMA_WORKTREES_DIR = path.join(dir, 'worktrees');
     process.env.ALMA_HERDR_SHARED_DIR = path.join(dir, 'shared');
     fs.mkdirSync(process.env.HOME, { recursive: true });
@@ -214,7 +216,7 @@ describe('pane state golden', () => {
             fs.writeFileSync(GOLDEN, lines.join('\n') + '\n');
             return;
         }
-        const want = fs.readFileSync(GOLDEN, 'utf8').trimEnd().split('\n');
+        const want = fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n').trimEnd().split('\n');
         expect(lines.length).toBe(want.length);
         for (let i = 0; i < lines.length; i++) expect(lines[i], cases[i].name).toBe(want[i]);
     });

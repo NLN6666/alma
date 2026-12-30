@@ -30,7 +30,8 @@ vi.mock('child_process', async importOriginal => {
             [util.promisify.custom]: async (cmd: string, args: string[]) => {
                 const line = [cmd, ...args].join(' ');
                 shell.calls.push(line);
-                const hit = shell.answers.find(([c]) => c === line);
+                const normLine = line.replace(/\\/g, '/');
+                const hit = shell.answers.find(([c]) => c === line || c.replace(/\\/g, '/') === normLine);
                 return { stdout: hit ? hit[1] : '', stderr: '' };
             },
         }
@@ -84,7 +85,12 @@ async function run(m: Mod, c: Case, dir: string): Promise<unknown[]> {
             case 'symlink': {
                 const p = path.join(dir, v.path);
                 fs.mkdirSync(path.dirname(p), { recursive: true });
-                fs.symlinkSync(v.target, p);
+                if (process.platform === 'win32') {
+                    const target = path.resolve(path.dirname(p), v.target);
+                    fs.symlinkSync(target, p, fs.existsSync(target) && fs.statSync(target).isDirectory() ? 'junction' : 'file');
+                } else {
+                    fs.symlinkSync(v.target, p);
+                }
                 break;
             }
             case 'sql': {
@@ -132,6 +138,7 @@ async function run(m: Mod, c: Case, dir: string): Promise<unknown[]> {
                 Object.defineProperty(process, 'platform', { value: v.platform, configurable: true });
                 const now = vi.spyOn(Date, 'now').mockReturnValue(v.now);
                 vi.stubEnv('HOME', path.join(dir, 'home'));
+                vi.stubEnv('USERPROFILE', path.join(dir, 'home'));
                 for (const k of ['ANTIGRAVITY_GEMINI_DIR', 'ANTIGRAVITY_APP_DATA_DIR', 'JETSKI_APP_DATA_DIR']) vi.stubEnv(k, v.env?.[k] ?? '');
                 shell.calls = [];
                 shell.answers = v.run ?? [];
@@ -162,9 +169,16 @@ async function run(m: Mod, c: Case, dir: string): Promise<unknown[]> {
                     })
                 );
                 break;
-            case 'recent':
-                out.push(m.agyRecentConversations(v).map(r => ({ id: r.id, workspaces: r.workspaces, at: num(r.at) })));
+            case 'recent': {
+                const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+                Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+                try {
+                    out.push(m.agyRecentConversations(v).map(r => ({ id: r.id, workspaces: r.workspaces, at: num(r.at) })));
+                } finally {
+                    Object.defineProperty(process, 'platform', platform);
+                }
                 break;
+            }
             case 'index':
                 out.push(m.agyIndexEntry(v));
                 break;
@@ -192,13 +206,15 @@ describe('agy-session golden', () => {
             const m = await import('./agy-session');
             const out = await run(m, fill(c, dir), dir);
             const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-            lines[i] = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            let line = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            if (process.platform === 'win32') line = line.replace(/@DIR@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+            lines[i] = line;
         });
     });
     afterAll(() => {
         fs.rmSync(root, { recursive: true, force: true });
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

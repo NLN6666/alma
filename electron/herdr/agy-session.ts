@@ -50,6 +50,7 @@ const seenRoots = new Set<string>();
  * seen using.
  */
 export function agyDataDirs(home = os.homedir(), env: Record<string, string | undefined> = process.env): string[] {
+    const norm = (p: string) => (p.startsWith('/') && !p.startsWith('//') ? path.posix.normalize(p) : path.normalize(p));
     const gemini = env.ANTIGRAVITY_GEMINI_DIR || path.join(home, '.gemini');
     const dirs = [env.ANTIGRAVITY_APP_DATA_DIR, env.JETSKI_APP_DATA_DIR, path.join(gemini, 'antigravity-cli')];
     try {
@@ -60,7 +61,7 @@ export function agyDataDirs(home = os.homedir(), env: Record<string, string | un
     } catch {
         /* no ~/.gemini */
     }
-    return [...new Set([...dirs.filter((d): d is string => !!d), ...seenRoots])];
+    return [...new Set([...dirs.filter((d): d is string => !!d), ...seenRoots].map(norm))];
 }
 
 /** The conversation a presence lock names, when the path is one. */
@@ -102,7 +103,8 @@ export function parseLsofPresence(text: string, writtenAt: (file: string) => num
             const file = line.slice(1);
             const id = presenceConversation(file);
             if (!id) continue;
-            seenRoots.add(path.dirname(path.dirname(file)));
+            const root = path.dirname(path.dirname(file));
+            seenRoots.add(root.startsWith('/') && !root.startsWith('//') ? path.posix.normalize(root) : path.normalize(root));
             const at = writtenAt(file);
             const had = best.get(pid);
             if (!had || at > had.at) best.set(pid, { id, at });
@@ -475,7 +477,7 @@ export function agyRecentConversations(roots = agyDataDirs()): AgyRecent[] {
                 }
                 const workspaces = (Array.isArray(uris) ? uris : []).flatMap(u => {
                     try {
-                        return typeof u === 'string' && u.startsWith('file:') ? [fileURLToPath(u)] : [];
+                        return typeof u === 'string' && u.startsWith('file:') ? [fileURLToPath(u, { windows: process.platform === 'win32' })] : [];
                     } catch {
                         return [];
                     }

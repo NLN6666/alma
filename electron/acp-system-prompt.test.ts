@@ -113,7 +113,7 @@ beforeEach(() => {
 
 afterEach(() => {
     for (const m of models.splice(0)) m.forceCleanup?.();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 });
 
 function sent(method?: string): Sent[] {

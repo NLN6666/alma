@@ -106,17 +106,24 @@ export function rendererPlatformDirName(platform: NodeJS.Platform = process.plat
     return `${platform}-${arch}`;
 }
 
+function joinFor(root: string, platform: NodeJS.Platform): typeof path.posix.join {
+    if (root.startsWith('/') && !root.startsWith('//')) return path.posix.join;
+    return platform === 'win32' ? path.win32.join : path.posix.join;
+}
+
 /** Executable locations inside one extracted runtime tree (mac has two layouts). */
 export function rendererExecutableCandidates(root: string, platform: NodeJS.Platform = process.platform): string[] {
-    if (platform === 'win32') return [path.join(root, 'program', 'soffice.exe')];
+    const join = joinFor(root, platform);
+    if (platform === 'win32') return [join(root, 'program', 'soffice.exe')];
     if (platform === 'darwin') {
-        return [path.join(root, 'LibreOffice.app', 'Contents', 'MacOS', 'soffice'), path.join(root, 'program', 'soffice')];
+        return [join(root, 'LibreOffice.app', 'Contents', 'MacOS', 'soffice'), join(root, 'program', 'soffice')];
     }
-    return [path.join(root, 'program', 'soffice')];
+    return [join(root, 'program', 'soffice')];
 }
 
 export function packagedRendererCandidates(resourcesPath: string, platform: NodeJS.Platform = process.platform): string[] {
-    return rendererExecutableCandidates(path.join(resourcesPath, 'libreoffice'), platform);
+    const join = joinFor(resourcesPath, platform);
+    return rendererExecutableCandidates(join(resourcesPath, 'libreoffice'), platform);
 }
 
 export function developmentRendererCandidates(
@@ -124,7 +131,8 @@ export function developmentRendererCandidates(
     platform: NodeJS.Platform = process.platform,
     arch: NodeJS.Architecture = process.arch
 ): string[] {
-    return rendererExecutableCandidates(path.join(developmentRoot, 'vendor', 'libreoffice', rendererPlatformDirName(platform, arch)), platform);
+    const join = joinFor(developmentRoot, platform);
+    return rendererExecutableCandidates(join(developmentRoot, 'vendor', 'libreoffice', rendererPlatformDirName(platform, arch)), platform);
 }
 
 export function installedRendererCandidates(
@@ -132,7 +140,8 @@ export function installedRendererCandidates(
     platform: NodeJS.Platform = process.platform,
     arch: NodeJS.Architecture = process.arch
 ): string[] {
-    return rendererExecutableCandidates(path.join(installRoot, rendererPlatformDirName(platform, arch)), platform);
+    const join = joinFor(installRoot, platform);
+    return rendererExecutableCandidates(join(installRoot, rendererPlatformDirName(platform, arch)), platform);
 }
 
 function listDir(dir: string): string[] {
