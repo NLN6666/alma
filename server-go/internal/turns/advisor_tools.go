@@ -127,6 +127,33 @@ func (r *Runner) ServeAdvisorTool(w http.ResponseWriter, req *http.Request) {
 	}{Output: out})
 }
 
+// At most eight profiles get four calls each. Only potentially mutating
+// operations need a reservation shared across profiles.
+func (s *advisorToolSession) reserve(profile, name string, input any) bool {
+	shared := name != "Read" && name != "Glob" && name != "Grep"
+	var key [32]byte
+	if shared {
+		args, err := json.Marshal(inputToArgsMap(input))
+		if err != nil {
+			return false
+		}
+		key = sha256.Sum256(append(append([]byte(name), 0), args...))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.calls[profile] >= 4 {
+		return false
+	}
+	if shared {
+		if _, replay := s.used[key]; replay {
+			return false
+		}
+		s.used[key] = struct{}{}
+	}
+	s.calls[profile]++
+	return true
+}
+
 func (s *advisorToolSession) execute(requestCtx context.Context, call advisorToolCall) (string, error) {
 	denied := errors.New("Advisor tool not available")
 	t := s.owner
@@ -199,19 +226,9 @@ func (s *advisorToolSession) execute(requestCtx context.Context, call advisorToo
 		}
 		input = healMCPInput(host, m.Server, m.Tool, input)
 	}
-	digest, err := json.Marshal(inputToArgsMap(input))
-	if err != nil {
-		return "", denied
-	}
-	key := sha256.Sum256(append(append([]byte(call.Name), 0), digest...))
-	s.mu.Lock()
-	if _, replay := s.used[key]; replay || s.calls[call.ProfileID] >= 4 || len(s.used) >= 32 {
-		s.mu.Unlock()
+	if !s.reserve(call.ProfileID, call.Name, input) {
 		return "", errors.New("Advisor tool call limit reached or repeated arguments")
 	}
-	s.used[key] = struct{}{}
-	s.calls[call.ProfileID]++
-	s.mu.Unlock()
 	if !current() {
 		return "", denied
 	}

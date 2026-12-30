@@ -193,6 +193,22 @@ func TestAdvisorScopeAndExclusions(t *testing.T) {
 	}
 }
 
+func TestAdvisorIndependentReadsAndSharedWrites(t *testing.T) {
+	s := advisorToolSession{calls: make(map[string]int), used: make(map[[32]byte]struct{})}
+	args := map[string]any{"path": "lockfile"}
+	for _, name := range []string{"Read", "Glob", "Grep"} {
+		if !s.reserve("a", name, args) || !s.reserve("b", name, args) {
+			t.Fatalf("%s prevented independent verification", name)
+		}
+	}
+	if !s.reserve("a", "Write", args) || s.reserve("b", "Write", args) {
+		t.Fatal("identical write must be reserved exactly once")
+	}
+	if s.reserve("a", "Read", args) || !s.reserve("b", "Read", args) || s.reserve("b", "Read", args) {
+		t.Fatal("read quota must be per reviewer")
+	}
+}
+
 func TestAdvisorToolSessionScopeAndRevocation(t *testing.T) {
 	view := &mcpclient.Snapshot{Servers: []mcpclient.ServerState{{Name: "srv", Initialized: true,
 		Tools: []*jsonx.Object{mustObj(t, `{"name":"echo","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}`)},

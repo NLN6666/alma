@@ -46,3 +46,4 @@
 2026-12-30 00:47 · MCP-GATE · 旧 R8 不在 dev 祖先链中，回放脚本与 CLI 摘要不符。迁移单独绑定导入点及 1cce255b27 基线，保留历史材料。测试模型名不证明目的地，必须启用本机模型策略；工作区夹具按后端实际策略核验 localOnly，仍拒绝伪造。
 2026-12-30 12:20 · MCP-PROD · 正式审查使用已登录的任务、项目策略和 Gitea PR 数据，不依赖实验 review-lease。公开目标仓库不能证明来源分支也公开。Codex 插件没有普通提供商 SQL 行，独立模型须保留完整键。Windows 可写入 /dev/null/no/turn.json，ACP 的不可写路径断言失败；electron/server.ts 对比 f6d169f389 的 62 条类型诊断代码、标记及源语句相同。
 2026-12-30 12:49 · ADVISOR-WATCH · 房间增量可能混有历史发言，审阅仅传独立的人类当轮问题。并发顾问工具调用按校验后的参数去重，防止相同写入重复执行。定向类型检查中 electron/server.ts 仍有原先的 62 条诊断。
+2026-12-30 12:50 · ADVISOR-WATCH · 更正：Go 路径原先也拦截重复读取。现与 Node 一致，Read、Glob、Grep 按顾问独立计数，写入及 MCP 仍跨顾问防重。turns、server 的 TestAdvisor 定向补测通过。
