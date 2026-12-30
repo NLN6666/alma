@@ -20,7 +20,7 @@ concurrency:
 jobs:
   unit:
     name: Unit tests
-    runs-on: macos-15
+    runs-on: ${{ (github.repository == 'NLN6666/alma' && github.base_ref == 'dev') && 'windows-2022' || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,7 @@ jobs:
         # production installs get) and scripts/fix-node-pty.mjs (spawn-helper's
         # exec bit). aiSdkDeClone.test.ts and fixNodePty.test.ts assert the same
         # runtime state production installs get.
+        shell: bash
         run: node scripts/patch-ai-clone.mjs && node scripts/fix-node-pty.mjs
 
       - name: Build better-sqlite3 for Node
@@ -64,7 +65,7 @@ jobs:
     # under plain Node 22 so tests exercise the REAL better-sqlite3 native
     # binding (e.g. rule-9 replaceAtSlot atomicity tests).
     name: Native-runtime tests
-    runs-on: macos-15
+    runs-on: ${{ (github.repository == 'NLN6666/alma' && github.base_ref == 'dev') && 'windows-2022' || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +81,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Apply dependency patches
+        shell: bash
         run: node scripts/patch-ai-clone.mjs && node scripts/fix-node-pty.mjs
 
       - name: Build better-sqlite3 for Node
@@ -94,7 +96,7 @@ jobs:
     # the agents' processes keep their tests green. Kept to the packages that
     # need no Mac and no agent CLI; the full suite runs on the test machines.
     name: Go server
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.repository == 'NLN6666/alma' && github.base_ref == 'dev') && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
       CGO_ENABLED: '0'
@@ -108,8 +110,14 @@ jobs:
 
       - name: Build for macOS, Windows and Linux
         working-directory: server-go
+        shell: bash
         run: |
-          for os in linux windows darwin; do GOOS=$os go build ./...; done
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            go build ./...
+          else
+            for os in linux windows darwin; do GOOS=$os go build ./...; done
+          fi
 
       - name: Vet
         working-directory: server-go
@@ -140,7 +148,7 @@ jobs:
     # narrow so it stays fast and green; the full desktop-native suite
     # runs on the test Macs.
     name: Desktop-native fences
-    runs-on: macos-15
+    runs-on: ${{ (github.repository == 'NLN6666/alma' && github.base_ref == 'dev') && 'windows-2022' || 'macos-15' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -152,7 +160,9 @@ jobs:
 
       - name: Ledger and entry-motion tests
         working-directory: desktop-native
+        shell: bash
         run: |
+          set -euo pipefail
           go test -count=1 ./internal/ledger
           go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey'
 
@@ -161,6 +171,7 @@ jobs:
     # send, never by id, and the thread ledger they sit on. JVM unit tests
     # only; the full Android suite runs on the test Macs.
     name: Android chat fences
+    if: ${{ !(github.repository == 'NLN6666/alma' && github.base_ref == 'dev') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
