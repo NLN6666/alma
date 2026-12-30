@@ -132,7 +132,7 @@ async function downloadRtkBinary(binary: RtkBinary): Promise<void> {
 
     if (binary.archiveType === 'zip') {
         if (process.platform === 'win32') {
-            execSync(`powershell -command "Expand-Archive -Path '${archivePath}' -DestinationPath '${platformDir}' -Force"`, {
+            execSync(`tar -xf "${archivePath}" -C "${platformDir}"`, {
                 stdio: 'inherit',
             });
         } else {

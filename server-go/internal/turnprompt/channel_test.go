@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 	"unicode/utf16"
 )
 
@@ -94,12 +95,24 @@ func TestChannelDiscord(t *testing.T) {
 		t.Fatalf("dup: %q", p.Dynamic)
 	}
 	// A name Node would decode with replacement characters is Node's.
-	// (APFS refuses such a name; ext4 takes it.)
+	// (APFS refuses such a name; NTFS stores 0xff as UTF-16 U+00FF valid UTF-8; ext4 keeps raw bytes.)
 	home := buildChannelHome(t, channelFixture{Dirs: []string{""}})
-	if os.WriteFile(filepath.Join(home, ".config", "alma", "groups", "discord_\xff.log"), nil, 0o600) == nil {
-		withChannelHome(t, home)
-		if _, err := Channel("discord"); err != errChannelNode {
-			t.Fatalf("non-UTF-8: %v", err)
+	groupsDir := filepath.Join(home, ".config", "alma", "groups")
+	if os.WriteFile(filepath.Join(groupsDir, "discord_\xff.log"), nil, 0o600) == nil {
+		if ents, err := os.ReadDir(groupsDir); err == nil {
+			hasInvalid := false
+			for _, e := range ents {
+				if !utf8.ValidString(e.Name()) {
+					hasInvalid = true
+					break
+				}
+			}
+			if hasInvalid {
+				withChannelHome(t, home)
+				if _, err := Channel("discord"); err != errChannelNode {
+					t.Fatalf("non-UTF-8: %v", err)
+				}
+			}
 		}
 	}
 	channelHome = func() (string, error) { return "", nil }

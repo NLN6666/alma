@@ -185,16 +185,25 @@ func (s *Service) sendVoice(w http.ResponseWriter, r *http.Request, body []byte,
 	return nil
 }
 
-// jsBasename is Node's path.basename; ok=false on Windows, whose
-// path.win32 rules this does not follow.
+// jsBasename is Node's path.basename across POSIX and Windows paths.
 func jsBasename(p string) (string, bool) {
-	if os.PathSeparator == '\\' {
-		return "", false
-	}
 	end := len(p)
-	for end > 0 && p[end-1] == '/' {
+	for end > 0 && (p[end-1] == '/' || (os.PathSeparator == '\\' && p[end-1] == '\\')) {
 		end--
 	}
-	start := strings.LastIndexByte(p[:end], '/') + 1
-	return p[start:end], true
+	if end == 0 {
+		return "", true
+	}
+	start := 0
+	for i := end - 1; i >= 0; i-- {
+		if p[i] == '/' || (os.PathSeparator == '\\' && p[i] == '\\') {
+			start = i + 1
+			break
+		}
+	}
+	base := p[start:end]
+	if os.PathSeparator == '\\' && strings.ContainsRune(base, ':') {
+		return "", false
+	}
+	return base, true
 }

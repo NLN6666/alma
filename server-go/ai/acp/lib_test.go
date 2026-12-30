@@ -393,7 +393,11 @@ func TestLookPath(t *testing.T) {
 // the agent may not find (GitHub #308).
 func TestNodeBinaryPrefersBundledNode(t *testing.T) {
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "node")
+	name := "node"
+	if runtime.GOOS == "windows" {
+		name = "node.exe"
+	}
+	bin := filepath.Join(dir, name)
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
