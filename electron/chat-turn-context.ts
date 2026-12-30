@@ -188,6 +188,8 @@ export interface TurnContext {
     savedUserMessageId: string | undefined;
     /** G7 4.3 step 3 part 3: the send carried a user message (Go's savedUserMessageId is null without one). */
     withUserMessage?: boolean;
+    /** Captured from the incoming human app send, before contextual messages are added. */
+    panelForeground?: boolean;
     /** Captured before ephemeral context injection, consumed at most once across retries. */
     advisorInput?: { question: string; source?: string };
     messages: UIMessage[];

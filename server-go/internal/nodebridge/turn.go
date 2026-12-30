@@ -398,9 +398,13 @@ type TurnPrepareResponse struct {
 	// AdvisorInput is the current human message when Node prepared the turn
 	// without a Go ingress. Never reconstructed from prepared model history.
 	AdvisorInput *TurnAdvisorInput `json:"advisorInput,omitempty"`
+	// PanelForeground marks a human app send when Node owns preparation.
+	PanelForeground bool `json:"panelForeground,omitempty"`
 	// PanelNativeOnly disables CLI fallback even if desktop discovery failed
 	// or the turn's native grant was later revoked.
 	PanelNativeOnly bool `json:"-"`
+	// PanelInstructions are model-facing directions for the live desktop grant.
+	PanelInstructions string `json:"-"`
 	// Retry (lifecycle slice D1) is set on a retry attempt Go runs: the
 	// retry shell's counts it goes on from.
 	Retry           *TurnRetryState `json:"retry,omitempty"`
@@ -1196,6 +1200,8 @@ type TurnEnteredFacts struct {
 	StandIn bool
 	// AdvisorInput is the current human message captured at Go ingress.
 	AdvisorInput *TurnAdvisorInput
+	// PanelForeground is captured from the current Go ingress, not history.
+	PanelForeground bool
 }
 
 // TurnAfterTurn is the finish's afterTurn: the steps due and the message

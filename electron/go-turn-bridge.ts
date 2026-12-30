@@ -1576,6 +1576,7 @@ export class GoTurnBridge {
                 threadId,
                 savedUserMessageId: turn.savedUserMessageId ?? null,
                 ...(turn.advisorInput ? { advisorInput: turn.advisorInput } : {}),
+                ...(turn.panelForeground ? { panelForeground: true } : {}),
                 messageStorageId: started.messageStorageId,
                 uiMessageId: started.uiMessageId,
                 // G4b: a plain generate_response does not fold into a background-resume turn.

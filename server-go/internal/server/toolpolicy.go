@@ -193,12 +193,18 @@ func (s *Server) prepareTurnTools(ctx context.Context, p *nodebridge.TurnPrepare
 	}
 	p.Tools = filtered
 	auto := !grant.invalid && tools == nil && p.InitialActiveTools != nil && slices.Contains(*p.InitialActiveTools, "ToolSearch")
-	autoPanel := auto && !p.BgResume && slices.Contains(defaults, "ToolSearch")
-	if (s.Iab == nil || !s.Iab.Connected()) && (auto && paneltools.Enabled() || autoPanel && p.PanelNativeOnly && grant.autoTools) {
-		p.SystemPrompt += "\nCollab requires the connected desktop. Do not use alternate channels.\n"
+	autoPanel := auto && !p.BgResume && !p.IsAcpProvider && slices.Contains(defaults, "ToolSearch")
+	foreground := p.PanelForeground
+	if p.GoEntered != nil {
+		foreground = p.GoEntered.PanelForeground
 	}
-	if autoPanel && s.Iab != nil {
+	productionPanel := autoPanel && foreground && grant.autoTools
+	if (s.Iab == nil || !s.Iab.Connected()) && (auto && paneltools.Enabled() || productionPanel && p.PanelNativeOnly) {
+		p.PanelInstructions = "Collab requires the connected desktop. Do not use alternate channels."
+	}
+	if autoPanel && s.Iab != nil && (!p.PanelNativeOnly || productionPanel) {
 		if b := s.discoverPanel(ctx, p, *grant, current); b != nil {
+			p.PanelInstructions = b.Instructions()
 			if s.MCP != nil && b.Endpoint != "" && b.Account != "" {
 				for i := range p.Tools {
 					d := &p.Tools[i]

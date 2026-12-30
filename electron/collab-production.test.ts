@@ -6,10 +6,12 @@ import type { AddressInfo } from 'node:net';
 import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
 import type { LanguageModelV4StreamPart } from '@ai-sdk/provider';
 import { registerCollabReviewBridge, runProductionReview } from './collab-advisor';
-import { discoverPanel, initialPanelReads } from './collab-native';
+import { discoverPanel, initialPanelReads, nativePanelInstructions } from './collab-native';
+import { collabThreadProof, dispatchCollabCLI } from './collab-thread';
+import { iabNativeHost } from './iab-native-host';
 import { bindCatalog, mainScope } from './mcp-turn';
 import { currentLlmSession, runInLlmSession } from './llm-session';
-import { pluginProviderModelsKey } from './collab-production';
+import { foregroundCollabTurn, pluginProviderModelsKey } from './collab-production';
 
 const db = vi.hoisted(() => ({
     getSettings: vi.fn(),
@@ -206,7 +208,8 @@ function desktop(after = true, before = true, production = true) {
     const request = vi.fn(async (_op: string, raw: unknown) => {
         const body = raw as { tool: string; ref: string; args?: { phase?: string; ticket?: string } };
         if (body.tool === 'catalog') return { status: 200, body: {
-            ref: 'scope-ref', scope: 'node', production, initial: 'CollabReview', advisorModel: byok, tools: ['CollabContext', 'CollabReview'],
+            ref: 'scope-ref', scope: 'node', account: 'account', endpoint: 'endpoint', project: 'project', task: 'task',
+            production, initial: 'CollabReview', advisorModel: byok, tools: ['CollabContext', 'CollabReview'],
         } };
         expect(body.ref).toBe('scope-ref');
         if (body.tool === 'CollabReview') {
@@ -231,6 +234,68 @@ async function parentTurn(host: ReturnType<typeof desktop>['host'], advisorAllow
 }
 
 describe('production native parent toolbox', () => {
+    it('only grants discovery to a current user send from the app', () => {
+        expect(foregroundCollabTurn('user', { source: 'app' })).toBe(true);
+        expect(foregroundCollabTurn('user')).toBe(true);
+        expect(foregroundCollabTurn('user', { source: 'thread-send' })).toBe(false);
+        expect(foregroundCollabTurn('user', { userMessageMetadata: { automated: true } })).toBe(false);
+        expect(foregroundCollabTurn(undefined, { source: 'app', regenerate: true })).toBe(false);
+    });
+
+    it.each([
+        { scope: 'node', initial: 'summary', name: 'CollabRead', args: { field: 'description' } },
+        { scope: 'workspace', initial: 'CollabSearch', name: 'CollabReadWorkspace', args: { project: 'project', task: 'task' } },
+    ])('reads authorized $scope task details in the initial tool set', async ({ scope, initial, name, args }) => {
+        const signal = new AbortController().signal;
+        const request = vi.fn(async (_op: string, body: unknown) => {
+            if ((body as { tool: string }).tool === 'catalog') return { status: 200, body: {
+                scope, initial, production: true, ref: 'turn-ref', account: 'account', endpoint: 'endpoint',
+                ...(scope === 'node' ? { project: 'project', task: 'task' } : { projects: null }),
+                tools: ['CollabContext', ...(scope === 'workspace' ? ['CollabSearch'] : []), name],
+            } };
+            expect(body).toEqual({ thread: 'thread', workspaceId: 'workspace', model: byok, action: 'native', ref: 'turn-ref', tool: name, args });
+            return { status: 200, body: { untrusted_data: { title: 'Authorized node' } } };
+        });
+        const tools = await discoverPanel({ isConnected: () => true, request }, 'thread', 'workspace', byok, signal, {}, [], { advisorAllowed: () => false });
+        const parent = mainScope(tools, 'thread', 'workspace', [], [], () => true, async () => false);
+        const bound = bindCatalog(tools, parent, new Set(initialPanelReads(tools))).catalog;
+        expect(nativePanelInstructions(tools)).toContain(`Use ${name} `);
+        expect(await bound[name].execute(args)).toEqual({ untrusted_data: { title: 'Authorized node' } });
+    });
+
+    it('never forwards old CLI proofs when native mode is on or unreadable', async () => {
+        const request = vi.spyOn(iabNativeHost, 'request').mockResolvedValue({ status: 200, body: { result: 'CLI compatibility' } });
+        try {
+            const proof = collabThreadProof('thread');
+            const send = () => dispatchCollabCLI('thread', proof, { action: 'read' });
+            expect((await send()).status).toBe(403);
+            db.getSettings.mockReturnValueOnce({ settingsData: 'invalid settings' });
+            expect((await send()).status).toBe(403);
+            expect(request).not.toHaveBeenCalled();
+            config.nativeEnabled = false;
+            expect(await send()).toEqual({ status: 200, body: { result: 'CLI compatibility' } });
+        } finally {
+            request.mockRestore();
+        }
+    });
+
+    it.each([
+        { account: { id: 'account' } },
+        { endpoint: true },
+        { project: 7 },
+        { task: ['task'] },
+        { projects: [7] },
+        { initial: { tool: 'CollabRead' } },
+    ])('rejects malformed desktop authorization (%j)', async invalid => {
+        const request = vi.fn(async () => ({ status: 200, body: {
+            production: true, ref: 'turn-ref', scope: 'node', account: 'account', endpoint: 'endpoint',
+            project: 'project', task: 'task', initial: 'CollabRead', tools: ['CollabContext', 'CollabRead'],
+            ...invalid,
+        } }));
+        expect(await parentTurn({ isConnected: () => true, request })).toEqual({});
+        expect(request).toHaveBeenCalledOnce();
+    });
+
     it('passes only the report, checks desktop around inference, and does not replay a review', async () => {
         const { host, calls } = desktop();
         installModel(finding, () => calls.push('infer'));

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { panelEnabled } from './mcp-stage';
+import { panelEnabled, productionPanelMode } from './mcp-stage';
 import { iabNativeHost } from './iab-native-host';
 
 // A thread id is public metadata, not authorization. Bind the local shell
@@ -17,6 +17,8 @@ export function mainCollabProof(thread: string): string {
 export async function dispatchCollabCLI(thread: unknown, proof: unknown, body: Record<string, unknown>) {
     if (!isCollabCaller(thread, proof)) return { status: 403, body: { error: '需要在已关联的 Alma 对话内执行。' } };
     if (body?.action === 'native' || Object.keys(body ?? {}).some(k => k !== 'action' && k.toLowerCase() === 'action'))
+        return { status: 403, body: { error: 'SCOPE_DENIED' } };
+    if (productionPanelMode() && (await import('./collab-production')).productionPanelNativeOnly())
         return { status: 403, body: { error: 'SCOPE_DENIED' } };
     return iabNativeHost.request('collab', { ...body, thread });
 }

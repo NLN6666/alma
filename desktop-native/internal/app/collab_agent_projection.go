@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/collab"
@@ -51,6 +53,55 @@ func (g *panelGrant) panelChanged(project string, gap bool) {
 		project = ""
 	}
 	panelJobs.invalidate(g.panel, project)
+}
+
+// The workspace-agent endpoint, not the user's interactive snapshot, enforces
+// project membership and AI policy. Never forward the full graph or its proofs.
+func workspaceNodePage(raw json.RawMessage, project, cursor string) (int, any) {
+	type visibility struct {
+		ProjectID  string `json:"projectId"`
+		IsPrivate  bool   `json:"isPrivate"`
+		IsPublic   *bool  `json:"isPublic"`
+		Visibility string `json:"visibility"`
+	}
+	denied := func(v visibility) bool {
+		return v.IsPrivate || v.IsPublic != nil && !*v.IsPublic || v.Visibility == "Private" || v.ProjectID != "" && v.ProjectID != project
+	}
+	var graph struct {
+		visibility
+		Name          string
+		GraphRevision collab.Int64
+		Nodes         []struct {
+			visibility
+			ID, Title, State string
+			Version          collab.Int64
+		}
+	}
+	if json.Unmarshal(raw, &graph) != nil || graph.ProjectID != project || denied(graph.visibility) || graph.Nodes == nil {
+		return 403, nil
+	}
+	start := 0
+	if cursor != "" {
+		revision, offset, ok := strings.Cut(cursor, ":")
+		n, err := strconv.Atoi(offset)
+		if !ok || err != nil || revision != strconv.FormatInt(int64(graph.GraphRevision), 10) || n <= 0 || n >= len(graph.Nodes) {
+			return 409, map[string]string{"error": "STALE_CONTEXT"}
+		}
+		start = n
+	}
+	end := min(start+32, len(graph.Nodes))
+	nodes := make([]map[string]any, 0, end-start)
+	for _, node := range graph.Nodes[start:end] {
+		if denied(node.visibility) || !validLinkID.MatchString(node.ID) || node.ID == swarmZero {
+			return 403, nil
+		}
+		nodes = append(nodes, map[string]any{"id": node.ID, "title": truncateRunes(node.Title, 120), "state": node.State, "version": node.Version})
+	}
+	page := map[string]any{"projectId": project, "name": truncateRunes(graph.Name, 120), "nodes": nodes, "hasMore": end < len(graph.Nodes)}
+	if end < len(graph.Nodes) {
+		page["nextCursor"] = strconv.FormatInt(int64(graph.GraphRevision), 10) + ":" + strconv.Itoa(end)
+	}
+	return 200, page
 }
 
 // The workspace service is authoritative for public membership, but only

@@ -345,11 +345,23 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			}
 			if input.Op == "projects" {
 				projects.Add(1)
+				if production && !restricted.Load() {
+					_ = out.Encode([]map[string]string{{"projectId": project, "name": "工作区项目"}})
+					return
+				}
 				if c37 && round.Load() == 3 {
 					_ = out.Encode([]any{})
 					return
 				}
 				_ = out.Encode([]map[string]string{{"projectId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "name": "Public sibling"}})
+				return
+			}
+			if input.Op == "project" && input.Project == project && production && !restricted.Load() {
+				_ = out.Encode(collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{ProjectID: project, Name: "工作区项目", Nodes: []collab.ProjectTaskView{node}}, BaselineProof: "never-send-proof"})
+				return
+			}
+			if input.Op == "task" && input.Project == project && production && !restricted.Load() {
+				_ = out.Encode(collab.ProjectTaskDetail{ProjectID: project, Task: node})
 				return
 			}
 			if input.Op == "task" && input.Project == "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" {
@@ -441,11 +453,10 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 				w.WriteHeader(403)
 				return
 			}
-			if r.URL.Query().Get("task") == "" {
-				_ = out.Encode(collab.ProjectAssociation{UserID: uid, ProjectID: project})
-				return
+			assoc := collab.ProjectAssociation{UserID: uid, ProjectID: project}
+			if r.URL.Query().Get("task") != "" {
+				assoc.TaskID, assoc.TaskVersion = &task, &version
 			}
-			assoc := collab.ProjectAssociation{UserID: uid, ProjectID: project, TaskID: &task, TaskVersion: &version}
 			if production {
 				assoc.BindingID, assoc.RepositoryID, assoc.RepositoryURL = &repo.Binding, &repo.Repository, &repo.URL
 			}
@@ -543,6 +554,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	}
 	if production {
 		threads[0].Model = "plugin:openai-codex-auth:openai-codex:main"
+		threads[1].Model = threads[0].Model
 		localModels.Store(false)
 		for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", gitBase + "team/demo.git"}} {
 			if err := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...).Run(); err != nil {
@@ -638,6 +650,65 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		t.Fatal("save")
 	}
 	a.cmpInit()
+	if production {
+		a.current = "other"
+		a.sb.workspaces = []api.Workspace{{ID: workspace, Path: root}}
+		for i := range 2 {
+			restricted.Store(i == 1)
+			a.cmpSend("other", "generate_response", "当前项目有哪些节点？", nil, nil)
+			if !wait(func() bool { return len(wire.sent("generate_response", "other")) == i+1 }) {
+				t.Fatal("missing workspace send")
+			}
+			data := wire.sent("generate_response", "other")[i]
+			hint, _ := data["ephemeralContext"].(string)
+			if !strings.HasPrefix(hint, "[协同面板") || !strings.Contains(hint, "CollabReadWorkspace") || !strings.Contains(hint, "原生协同") {
+				t.Fatal("workspace tool guidance missing", hint)
+			}
+			for _, value := range []string{node.Title, project, task, "工作区项目"} {
+				if strings.Contains(hint, value) != (i == 0) {
+					t.Fatal("wrong workspace disclosure", hint)
+				}
+			}
+			delete(data, "ephemeralContext")
+			body, _ := json.Marshal(data)
+			if strings.Contains(string(body), node.Title) || strings.Contains(hint, "never-send-proof") || strings.Contains(hint, node.Description) {
+				t.Fatal("workspace snapshot escaped its index")
+			}
+			if i == 0 {
+				ref := ""
+				invoke := func(tool string, args map[string]string) map[string]any {
+					t.Helper()
+					raw, _ := json.Marshal(map[string]any{"action": "native", "thread": "other", "workspaceId": workspace, "model": threads[1].Model, "tool": tool, "args": args, "ref": ref})
+					done := make(chan struct{})
+					var status int
+					var out any
+					go func() {
+						status, out = a.panelControlContext(ctx, raw)
+						close(done)
+					}()
+					if !wait(func() bool {
+						select {
+						case <-done:
+							return true
+						default:
+							return false
+						}
+					}) || status != 200 {
+						t.Fatalf("workspace %s: %d %v", tool, status, out)
+					}
+					return out.(map[string]any)
+				}
+				ref = invoke("catalog", nil)["ref"].(string)
+				if !strings.Contains(fmt.Sprint(invoke("CollabSearch", map[string]string{"project": project})), node.Title) ||
+					!strings.Contains(fmt.Sprint(invoke("CollabReadWorkspace", map[string]string{"project": project, "task": task})), node.Description) {
+					t.Fatal("native tools did not return linked workspace nodes and detail")
+				}
+			}
+			a.generating["other"] = false
+		}
+		restricted.Store(false)
+		a.current = "bound"
+	}
 	if os.Getenv("G2_WRITE") == "1" {
 		g := a.panelGrantFor("bound")
 		if g == nil {
@@ -731,7 +802,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		}
 		if scenario != "" {
 			data := "{}"
-			if scenario != "revoked" && (os.Getenv("G2_WORKSPACE") != "1" || strings.Contains(hint, `"projectsIncluded":false`)) {
+			if scenario != "revoked" && (os.Getenv("G2_WORKSPACE") != "1" || strings.Contains(hint, `"nodes":`)) {
 				data = hint[strings.LastIndex(hint, "\n")+1:]
 				if !json.Valid([]byte(data)) {
 					t.Fatal("missing injected JSON")

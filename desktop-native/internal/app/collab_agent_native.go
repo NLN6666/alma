@@ -319,6 +319,7 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 			op.Op = "projects"
 			if op.Project != "" {
 				op.Op = "project"
+				op.index = true
 			}
 		} else {
 			if !r.fields("project", "task", "before", "refresh") || !validLinkID.MatchString(op.Task) {
@@ -332,10 +333,7 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 			return 403, nil
 		}
 		if g.edge.Task == "" {
-			if _, _, err := g.resolveBinding(ctx, ""); err != nil {
-				return 403, nil
-			}
-			return 200, map[string]string{"scope": "public workspace projects"}
+			return a.workspaceAgentCall(ctx, g, workspaceOperation{Op: "project", Project: g.binding.Project, turn: t, index: true}, "")
 		}
 	case "CollabRead":
 		if !r.fields("field", "before", "refresh") || !slices.Contains([]string{"dependencies", "comments", "attachments", "submission", "description", "checklist"}, r.str("field")) {

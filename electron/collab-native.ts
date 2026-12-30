@@ -3,6 +3,7 @@ import { fromJSONSchema } from 'zod';
 import { createHash } from 'node:crypto';
 import panelSpecs from '../server-go/internal/paneltools/catalog.json';
 import reviewSpecs from '../server-go/internal/paneltools/review.json';
+import panelInstructions from '../server-go/internal/paneltools/instructions.json';
 import { advisorEnabled, panelAlternatives, panelBuiltins, panelEnabled, spentReviews } from './mcp-stage';
 import { invocation } from './mcp-policy';
 
@@ -13,9 +14,55 @@ type Host = {
     request(op: string, body: unknown, signal?: AbortSignal): Promise<{ status: number; body: unknown }>;
 };
 
+type PanelBinding = {
+    ref: string;
+    tools: string[];
+    endpoint?: string;
+    account?: string;
+    project?: string;
+    scope?: string;
+    projects?: string[] | null;
+    task?: string;
+    initial?: string;
+    production?: boolean;
+    advisorModel?: string;
+};
+
+function parsePanelBinding(raw: unknown, production: boolean): PanelBinding | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    const body = raw as Record<string, unknown>;
+    const { ref, tools, endpoint, account, project, scope, projects, task } = body;
+    if (typeof ref !== 'string' || !ref ||
+        (body.production !== undefined && typeof body.production !== 'boolean') ||
+        (body.production === true) !== production ||
+        !Array.isArray(tools) || !tools.includes('CollabContext') ||
+        tools.some(name => typeof name !== 'string' || !Object.hasOwn(specs, name))) return;
+    for (const key of ['endpoint', 'account', 'project', 'scope', 'task', 'initial', 'advisorModel']) {
+        if (body[key] !== undefined && typeof body[key] !== 'string') return;
+    }
+    // An empty list from the Go desktop is JSON null. Neither shape grants membership.
+    if (projects != null && (!Array.isArray(projects) || projects.some(id => typeof id !== 'string'))) return;
+    if (production && (!account || !endpoint || new Set(tools).size !== tools.length ||
+        (scope !== 'workspace' && (scope !== 'node' || !project || !task)) ||
+        tools.some(name => {
+            const toolScope = specs[name as keyof typeof specs].scope;
+            return toolScope === 'workspace' ? scope !== 'workspace' : toolScope !== 'both' && scope !== 'node';
+        }))) return;
+    return body as PanelBinding;
+}
+
+function isInitiallyActive(name: string, scope: string | undefined, initial: string | undefined, ordinaryProduction: boolean): boolean {
+    if (ordinaryProduction && (scope === 'node' ? name === 'CollabRead' : name === 'CollabReadWorkspace')) return true;
+    if (initial === undefined) return name === 'CollabContext' || name === 'CollabSearch';
+    return name === initial && (scope === 'node'
+        ? name === 'CollabReview' || name === 'CollabRead' || name === 'CollabContext'
+        : scope === 'workspace' && name === 'CollabSearch');
+}
+
 // Covers a lost host socket after a successful desktop write.
 const uncertain = new Map<string, { scope: string; busy: boolean }>();
 const initialReads = new WeakSet<object>();
+const productionInstructions = new WeakMap<object, string>();
 
 async function boundProductionReview(
     request: (tool: string, args: unknown) => ReturnType<Host['request']>,
@@ -53,6 +100,14 @@ export function initialPanelReads(catalog: Record<string, any>) {
     return Object.keys(catalog).filter(name => initialReads.has(catalog[name]) && panelBuiltins.get(catalog[name]) === name);
 }
 
+export function nativePanelInstructions(catalog: Record<string, any>): string {
+    for (const name of ['CollabReview', 'CollabRead', 'CollabReadWorkspace', 'CollabContext', 'CollabSearch']) {
+        const item = catalog[name];
+        if (panelBuiltins.get(item) === name) return productionInstructions.get(item) ?? '';
+    }
+    return '';
+}
+
 export async function discoverPanel(
     host: Host,
     thread: string,
@@ -70,31 +125,10 @@ export async function discoverPanel(
     if (prod && (!(await prod.activeCollabModel(model, signal)) || !enabled() || signal.aborted)) return tools;
     const base = { thread, workspaceId, model, action: 'native' };
     const response = await host.request('collab', { ...base, tool: 'catalog', args: null, ref: '' }, signal);
-    const binding = response.body as {
-        ref: string;
-        tools: string[];
-        endpoint?: string;
-        account?: string;
-        project?: string;
-        scope?: string;
-        projects?: string[];
-        task?: string;
-        initial?: string;
-        production?: boolean;
-        advisorModel?: string;
-    };
-    if (
-        response.status !== 200 ||
-        !binding?.ref ||
-        (binding.production === true) !== !!production ||
-        !Array.isArray(binding.tools) ||
-        !binding.tools.includes('CollabContext') ||
-        binding.tools.some(n => !Object.hasOwn(specs, n)) ||
-        signal.aborted ||
-        !enabled()
-    )
-        return tools;
-    const advisor = typeof binding.advisorModel === 'string' ? binding.advisorModel : '';
+    if (response.status !== 200 || signal.aborted || !enabled()) return tools;
+    const binding = parsePanelBinding(response.body, !!prod);
+    if (!binding) return tools;
+    const advisor = binding.advisorModel ?? '';
     const advisorCurrent = () => !!prod && !!advisor && advisor === prod.advisorSelection() && !!production?.advisorAllowed(advisor);
     const reviewAuthorized = binding.tools.includes('CollabReview') && (prod
         ? binding.scope === 'node' && binding.initial === 'CollabReview' && advisorCurrent() &&
@@ -102,6 +136,11 @@ export async function discoverPanel(
         : advisorEnabled());
     if (!enabled() || !host.isConnected() || signal.aborted) return tools;
     const ref = binding.ref;
+    const reviewUnavailable = !!prod && binding.initial === 'CollabReview' && !reviewAuthorized;
+    const initial = reviewUnavailable ? 'CollabContext' : binding.initial;
+    const ordinaryProduction = !!prod && !reviewUnavailable && initial !== 'CollabReview';
+    const instruction = !prod ? '' : reviewUnavailable ? panelInstructions.reviewUnavailable : initial === 'CollabReview'
+        ? panelInstructions.review : binding.scope === 'workspace' ? panelInstructions.workspace : panelInstructions.node;
     const methods: Record<string, string> = {
         CollabRead: 'get_task',
         CollabReadWorkspace: 'get_task',
@@ -283,15 +322,8 @@ export async function discoverPanel(
             },
         };
         panelBuiltins.set(item, name);
-        const initial = binding.initial;
-        if (
-            initial === undefined
-                ? name === 'CollabContext' || name === 'CollabSearch'
-                : name === initial &&
-                  ((binding.scope === 'node' && (name === 'CollabReview' || name === 'CollabRead' || name === 'CollabContext')) ||
-                      (binding.scope === 'workspace' && name === 'CollabSearch'))
-        )
-            initialReads.add(item);
+        if (instruction) productionInstructions.set(item, instruction);
+        if (isInitiallyActive(name, binding.scope, initial, ordinaryProduction)) initialReads.add(item);
         tools[name] = item;
     }
     return tools;

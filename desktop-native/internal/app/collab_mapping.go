@@ -194,6 +194,7 @@ func inspectLinkTree(ctx context.Context, rows []api.Workspace, id string) (link
 	t = linkTree{Root: root.ID, Workspace: w.ID, RootPath: base, Path: path, Remotes: map[string]string{}}
 	git := func(dir string, args ...string) (string, error) {
 		c := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
+		gd1HideConsole(c)
 		data, err := c.Output()
 		return strings.TrimSuffix(string(data), "\n"), err
 	}

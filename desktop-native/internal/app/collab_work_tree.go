@@ -58,6 +58,7 @@ func workRun(ctx context.Context, dir string, stdin []byte, exe string, args ...
 		}
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
+	gd1HideConsole(cmd)
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	for _, kv := range os.Environ() {

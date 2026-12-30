@@ -1600,6 +1600,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		instructions = ai.InstructionsMessages(sys...)
 		log.Printf("[PromptCache] Applied cache markers for %s provider (system: %d part(s), messages: last 2 marked)", p.EffectiveProviderType, len(sys))
 	}
+	if p.PanelInstructions != "" {
+		if len(instructions.Messages) > 0 {
+			instructions = ai.InstructionsMessages(append(instructions.Messages, ai.ModelMessage{Role: "system", Content: p.PanelInstructions})...)
+		} else {
+			instructions = ai.InstructionsText(p.SystemPrompt + "\n\n" + p.PanelInstructions)
+		}
+	}
 	if p.ThoughtSignaturesInGo {
 		// go-bridge(turnthoughtsig): prepare's injectThoughtSignaturesForGemini, after the markers.
 		current = injectThoughtSignaturesForGemini(current)

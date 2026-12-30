@@ -4,6 +4,7 @@ import { isImageOnlyModelName } from './image-model-name';
 import { productionPanelMode } from './mcp-stage';
 import { parseModelString } from './model-utils';
 import { providerRegistry } from './plugins/providerRegistry';
+import type { GenerateChatResponseOptions } from './chat-turn-context';
 
 const codex = 'plugin:openai-codex-auth:openai-codex';
 const directProviders = new Set([
@@ -11,21 +12,43 @@ const directProviders = new Set([
     'zai-coding-plan', 'kimi-coding-plan', 'opencode-go', 'ollama', 'volcengine', 'custom',
 ]);
 
-function settings(): Record<string, unknown> {
+function settings(): Record<string, unknown> | null {
     try {
         const row = databaseService.getSettings();
-        return row ? JSON.parse(row.settingsData) ?? {} : {};
+        if (!row) return {};
+        const value = JSON.parse(row.settingsData);
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
     } catch {
-        return {};
+        return null;
     }
 }
 
-function options() {
-    return settings().collabAgent as { nativeEnabled?: unknown; advisorEnabled?: unknown; advisorModel?: unknown } | undefined;
+type CollabOptions = { nativeEnabled?: unknown; advisorEnabled?: unknown; advisorModel?: unknown };
+
+export function foregroundCollabTurn(userRole: string | undefined, opts?: GenerateChatResponseOptions): boolean {
+    return userRole === 'user' && !opts?.botId && !opts?.roomThreadId && !opts?.readOnly && !opts?.noTools &&
+        !opts?.regenerate && !opts?.retryOfMessageId && opts?.userMessageMetadata?.automated !== true &&
+        !Object.hasOwn(opts?.userMessageMetadata ?? {}, 'cronRunId') && !Object.hasOwn(opts?.userMessageMetadata ?? {}, 'cronAttemptId') &&
+        (!opts?.source || opts.source === 'app');
+}
+
+function options(): CollabOptions | null {
+    const current = settings();
+    if (current === null) return null;
+    const value = current.collabAgent;
+    if (value === undefined) return {};
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? value as CollabOptions : null;
 }
 
 export function productionPanelEnabled(): boolean {
     return productionPanelMode() && options()?.nativeEnabled === true;
+}
+
+export function productionPanelNativeOnly(): boolean {
+    if (!productionPanelMode()) return false;
+    const configured = options();
+    return configured === null || (configured.nativeEnabled !== undefined && configured.nativeEnabled !== false);
 }
 
 export function advisorSelection(): string {
@@ -55,8 +78,8 @@ export async function activeCollabModel(key: string, signal: AbortSignal) {
             const registered = providerRegistry.get(providerId);
             const revision = providerRegistry.snapshot().gen;
             const modelsKey = pluginProviderModelsKey(providerId);
-            if (!registered || !enabledModel(settings()[modelsKey], modelId) || (await registered.definition.isAuthenticated()) !== true ||
-                signal.aborted || providerRegistry.snapshot().gen !== revision || !enabledModel(settings()[modelsKey], modelId)) return null;
+            if (!registered || !enabledModel(settings()?.[modelsKey], modelId) || (await registered.definition.isAuthenticated()) !== true ||
+                signal.aborted || providerRegistry.snapshot().gen !== revision || !enabledModel(settings()?.[modelsKey], modelId)) return null;
             return { ...parsed, revision };
         }
         if (providerId.startsWith('plugin:')) return null;

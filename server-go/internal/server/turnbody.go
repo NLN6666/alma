@@ -78,6 +78,8 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			RoomThreadID    json.RawMessage `json:"roomThreadId"`
 			AdvisorQuestion string          `json:"advisorQuestion"`
 			StandIn         json.RawMessage `json:"standInModel"`
+			NoTools         json.RawMessage `json:"noTools"`
+			ReadOnly        json.RawMessage `json:"readOnly"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(frame, &f) != nil {
@@ -96,8 +98,11 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 		e.m = map[string]enteredSend{}
 	}
 	// Array.isArray(userMessage.parts) && parts.some(p => p?.type === 'text')
+	user := raw(f.Data.User)
 	hasText := false
-	if um, ok := jsonx.AsObject(raw(f.Data.User)); ok {
+	userSend := false
+	if um, ok := jsonx.AsObject(user); ok {
+		userSend = um.Val("role") == "user"
 		if parts, ok := um.Val("parts").([]any); ok {
 			for _, p := range parts {
 				if po, ok := jsonx.AsObject(p); ok && po != nil && po.Val("type") == "text" {
@@ -114,23 +119,29 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 		facts.Source, facts.HasSource = raw(f.Data.Source), true
 	}
 	var zone any
+	var automated bool
 	if md, ok := jsonx.AsObject(raw(f.Data.UserMeta)); ok && md != nil {
 		facts.CronRunID, facts.HasCronRunID = md.Get("cronRunId")
 		facts.CronAttemptID, facts.HasCronAttemptID = md.Get("cronAttemptId")
 		zone = md.Val("sentAtTimeZone") // the guide's sourceZone (group 4)
+		automated = md.Val("automated") == true
 	}
 	now := time.Now()
 	// G26: a branch send (the idle driver's; G217: an edit with Node up).
 	retryOf, _ := raw(f.Data.RetryOf).(string)
 	replace, _ := raw(f.Data.Replace).(string)
+	regenerate := raw(f.Data.Regenerate) == true
 	// G27 slice 5: a thread send's context (a non-string one stays in
 	// Node: idleFrameWhy).
 	eph, _ := raw(f.Data.Ephemeral).(string)
 	botID, _ := raw(f.Data.BotID).(string)
 	roomThreadID, _ := raw(f.Data.RoomThreadID).(string)
 	source, sourceIsString := facts.Source.(string)
+	facts.PanelForeground = userSend && raw(f.Data.NoTools) != true && raw(f.Data.ReadOnly) != true && !automated && botID == "" && roomThreadID == "" &&
+		!facts.HasCronRunID && !facts.HasCronAttemptID && retryOf == "" && !regenerate &&
+		(facts.Source == nil || sourceIsString && (source == "" || source == "app"))
 	if (facts.Source == nil || sourceIsString) && !facts.HasCronRunID && !facts.HasCronAttemptID &&
-		retryOf == "" && raw(f.Data.Regenerate) != true && !strings.Contains(eph, "[协同面板") {
+		retryOf == "" && !regenerate && !strings.Contains(eph, "[协同面板") {
 		var question string
 		switch source {
 		case "", "app", "chat", "desktop":
@@ -147,7 +158,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	}
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
 		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
-		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User)),
+		RetryOf: retryOf, Replace: replace, Regenerate: regenerate, NoUser: !jsonx.Truthy(user),
 		Ephemeral: eph, FastMode: raw(f.Data.FastMode), BotID: botID, RoomThreadID: roomThreadID}, at: now}
 }
 

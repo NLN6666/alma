@@ -19,18 +19,25 @@ var catalog []byte
 //go:embed review.json
 var reviewCatalog []byte
 
+//go:embed instructions.json
+var instructionsJSON []byte
+
 type Spec struct {
 	Scope, Description string
 	InputSchema        json.RawMessage
 }
 
 var Specs map[string]Spec
+var instructions map[string]string
 
 func init() {
 	if err := json.Unmarshal(catalog, &Specs); err != nil {
 		panic(err)
 	}
 	if err := json.Unmarshal(reviewCatalog, &Specs); err != nil {
+		panic(err)
+	}
+	if err := json.Unmarshal(instructionsJSON, &instructions); err != nil {
 		panic(err)
 	}
 }
@@ -42,6 +49,7 @@ type Host interface {
 type Binding struct {
 	ReviewCurrent                 func() bool
 	production                    *Production
+	reviewUnavailable             bool
 	Initial                       string
 	Scope, Task                   string
 	Projects                      []string
@@ -151,6 +159,7 @@ func discover(ctx context.Context, h Host, thread, workspace, model string, prod
 	}
 	if b.IsProduction() && b.Initial == "CollabReview" && !seen[b.Initial] {
 		b.Initial = "CollabContext"
+		b.reviewUnavailable = true
 	}
 	if !seen["CollabContext"] {
 		return nil
@@ -161,10 +170,27 @@ func (b Binding) InitiallyActive(name string) bool {
 	if !slices.Contains(b.Tools, name) {
 		return false
 	}
+	if b.IsProduction() && b.Initial != "CollabReview" && !b.reviewUnavailable &&
+		(b.Scope == "node" && name == "CollabRead" || b.Scope == "workspace" && name == "CollabReadWorkspace") {
+		return true
+	}
 	if b.Initial == "" {
 		return name == "CollabContext" || name == "CollabSearch"
 	}
 	return name == b.Initial && (b.Scope == "node" && (name == "CollabRead" || name == "CollabContext" || name == "CollabReview") || b.Scope == "workspace" && name == "CollabSearch")
+}
+
+func (b Binding) Instructions() string {
+	if !b.IsProduction() {
+		return ""
+	}
+	if b.reviewUnavailable {
+		return instructions["reviewUnavailable"]
+	}
+	if b.Initial == "CollabReview" {
+		return instructions["review"]
+	}
+	return instructions[b.Scope]
 }
 
 func Read(name string) bool {

@@ -2,9 +2,40 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestPanelWorkspaceNodePages(t *testing.T) {
+	var nodes []string
+	for i := 1; i <= 33; i++ {
+		nodes = append(nodes, fmt.Sprintf(`{"id":"aaaaaaaa-aaaa-4aaa-8aaa-%012d","title":"node-%02d","version":9007199254740993}`, i, i))
+	}
+	raw := json.RawMessage(`{"projectId":"P","graphRevision":42,"nodes":[` + strings.Join(nodes, ",") + `]}`)
+	code, first := workspaceNodePage(raw, "P", "")
+	if code != 200 || strings.Contains(fmt.Sprint(first), "node-33") {
+		t.Fatal(code, first)
+	}
+	cursor := first.(map[string]any)["nextCursor"].(string)
+	code, last := workspaceNodePage(raw, "P", cursor)
+	body, _ := json.Marshal(last)
+	if code != 200 || !strings.Contains(string(body), "node-33") || strings.Contains(string(body), "node-32") || !strings.Contains(string(body), `"version":"9007199254740993"`) {
+		t.Fatal(code, string(body))
+	}
+	for _, bad := range []string{"41:32", "42:-1", "42:33"} {
+		if code, _ := workspaceNodePage(raw, "P", bad); code != 409 {
+			t.Fatal("accepted stale or invalid cursor", bad)
+		}
+	}
+	for _, bad := range []string{`{"projectId":"Q","nodes":[]}`, `{"projectId":"P","isPublic":false,"nodes":[]}`, `{"projectId":"P","nodes":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-123456789012","isPrivate":true}]}`} {
+		if code, _ := workspaceNodePage([]byte(bad), "P", ""); code != 403 {
+			t.Fatal("disclosed unauthorized graph", bad)
+		}
+	}
+}
 
 func TestPanelWorkspaceProjection(t *testing.T) {
 	for _, row := range []map[string]any{{"nodeId": "other"}, {"task": map[string]string{"id": "other"}}} {

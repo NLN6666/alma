@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,6 +61,8 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	var catalogCalls, modelCalls atomic.Int32
 	var scope atomic.Value
 	scope.Store("node")
+	var nodeInitial atomic.Value
+	nodeInitial.Store("CollabReview")
 	var allowAfter atomic.Bool
 	allowAfter.Store(true)
 	var allowBefore atomic.Bool
@@ -129,12 +132,21 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 				}
 				response := map[string]any{"production": true, "advisorModel": preferred.Load(), "ref": "private-ref", "account": "signed-in", "endpoint": "endpoint", "scope": scope.Load()}
 				if scope.Load() == "workspace" {
-					response["initial"], response["tools"] = "CollabSearch", []string{"CollabContext", "CollabSearch"}
+					response["initial"], response["tools"] = "CollabSearch", []string{"CollabContext", "CollabSearch", "CollabReadWorkspace"}
 				} else {
 					response["project"], response["task"] = "project", "task"
-					response["initial"], response["tools"] = "CollabReview", []string{"CollabContext", "CollabReview", "CollabComment"}
+					response["initial"], response["tools"] = nodeInitial.Load(), []string{"CollabContext", "CollabRead", "CollabReview", "CollabComment"}
 				}
 				reply = response
+			case "CollabRead", "CollabReadWorkspace":
+				want := map[string]string{"field": "description"}
+				if req.Body.Tool == "CollabReadWorkspace" {
+					want = map[string]string{"project": "project", "task": "task"}
+				}
+				if req.Body.Ref != "private-ref" || !maps.Equal(req.Body.Args, want) {
+					t.Error("Task read lost the grant or sent the wrong target")
+				}
+				reply = map[string]string{"untrusted_data": "Authorized node"}
 			case "CollabReview":
 				if req.Body.Ref != "private-ref" || req.Body.Args == nil || len(req.Body.Args) != 0 {
 					t.Error("Review request used model-supplied arguments")
@@ -158,10 +170,13 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	}()
 	ctx, stop := context.WithTimeout(t.Context(), 12*time.Second)
 	defer stop()
-	prepare := func(provider string, active ...string) (*nodebridge.TurnPrepareResponse, *toolpolicy.Session) {
-		t.Helper()
-		p := &nodebridge.TurnPrepareResponse{ThreadID: "thread", TurnID: "turn", ProviderID: provider, ModelID: "main", InitialActiveTools: &active,
+	newPrepare := func(provider string, active ...string) *nodebridge.TurnPrepareResponse {
+		return &nodebridge.TurnPrepareResponse{ThreadID: "thread", TurnID: "turn", ProviderID: provider, ModelID: "main", InitialActiveTools: &active,
 			Tools: []nodebridge.TurnTool{{Name: "ToolSearch"}, {Name: "Read"}, {Name: "CollabReview"}, {Name: "plugin--CollabFake"}}}
+	}
+	prepare := func(provider string, active ...string) (*nodebridge.TurnPrepareResponse, *toolpolicy.Session) {
+		p := newPrepare(provider, active...)
+		p.PanelForeground = true
 		return p, s.preparePolicy(ctx, p, nil)
 	}
 	get := func(p *nodebridge.TurnPrepareResponse, name string) *paneltools.Binding {
@@ -192,9 +207,40 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 		}
 	}
 	checkCLIDenied()
-	p, session := prepare(codexPluginProvider, "ToolSearch")
+	for _, data := range []string{
+		`{"source":"thread-send","userMessage":{"role":"user"}}`,
+		`{"source":"app","userMessage":{"role":"user"},"userMessageMetadata":{"automated":true}}`,
+		`{"source":"app","regenerate":true}`,
+		"", // Node bridge omitted the foreground flag.
+	} {
+		p = newPrepare(codexPluginProvider, "ToolSearch")
+		if data != "" {
+			var ingress enteredSends
+			ingress.note("thread", []byte(`{"data":`+data+`}`), true)
+			send, ok := ingress.take("thread")
+			if !ok {
+				t.Fatal("missing Go ingress facts")
+			}
+			p.PanelForeground = true // A borrowed Node flag cannot override Go's own ingress.
+			p.GoEntered = &send.Facts
+		}
+		s.preparePolicy(ctx, p, nil)
+		if catalogCalls.Load() != 0 || p.PanelInstructions != "" || get(p, "CollabReview") != nil {
+			t.Fatalf("nonforeground turn reused the desktop's stale PR review: %q", data)
+		}
+	}
+	var appIngress enteredSends
+	appIngress.note("thread", []byte(`{"data":{"userMessage":{"role":"user","parts":[{"type":"text","text":"Review this PR"}]}}}`), true)
+	appSend, ok := appIngress.take("thread")
+	if !ok {
+		t.Fatal("missing ordinary app ingress")
+	}
+	p = newPrepare(codexPluginProvider, "ToolSearch")
+	p.GoEntered = &appSend.Facts
+	session := s.preparePolicy(ctx, p, nil)
 	review := get(p, "CollabReview")
-	if review == nil || !p.PanelNativeOnly || !slices.Contains(*p.InitialActiveTools, "CollabReview") || get(p, "CollabComment") == nil {
+	if review == nil || !p.PanelNativeOnly || !slices.Contains(*p.InitialActiveTools, "CollabReview") || get(p, "CollabComment") == nil ||
+		slices.Contains(*p.InitialActiveTools, "CollabRead") || !strings.Contains(p.PanelInstructions, "Call CollabReview") {
 		t.Fatal("Production catalog did not provide the authorized native tools")
 	}
 	review.ReviewCurrent = func() bool { return session.Revalidate() == toolpolicy.ReasonOK }
@@ -245,10 +291,36 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 		t.Fatal("Advisor kill switch affected the wrong tools")
 	}
 	scope.Store("workspace")
-	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	p, session = prepare(codexPluginProvider, "ToolSearch")
 	if get(p, "CollabReview") != nil || !slices.Contains(*p.InitialActiveTools, "CollabSearch") {
 		t.Fatal("Workspace catalog did not preserve project-scoped search")
 	}
+	checkInitialRead := func(name string, args map[string]string) {
+		t.Helper()
+		binding := get(p, name)
+		if binding == nil || !slices.Contains(*p.InitialActiveTools, name) || !strings.Contains(p.PanelInstructions, "Use "+name+" ") {
+			t.Fatalf("%s not active with native instructions on the first step", name)
+		}
+		if _, ok := session.Resolve(name); !ok {
+			t.Fatalf("%s missing from the live policy", name)
+		}
+		raw, _ := json.Marshal(binding.Invoke(ctx, s.Iab, name, args))
+		if string(raw) != `{"untrusted_data":"Authorized node"}` {
+			t.Fatalf("%s did not return the authorized task: %s", name, raw)
+		}
+	}
+	checkInitialRead("CollabReadWorkspace", map[string]string{"project": "project", "task": "task"})
+	if get(p, "CollabRead") != nil {
+		t.Fatal("Workspace grant advertised linked-task authority")
+	}
+	scope.Store("node")
+	nodeInitial.Store("summary")
+	p, session = prepare(codexPluginProvider, "ToolSearch")
+	checkInitialRead("CollabRead", map[string]string{"field": "description"})
+	if get(p, "CollabReadWorkspace") != nil || get(p, "CollabReview") != nil {
+		t.Fatal("Linked-task grant widened to workspace access or Advisor")
+	}
+	scope.Store("workspace")
 	before := catalogCalls.Load()
 	for _, choice := range []any{`["Read"]`, `[]`, nil} {
 		mustExec(t, db, `UPDATE chat_threads SET tools=?`, choice)
@@ -267,7 +339,7 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	}
 	staleOnCatalog.Store(true)
 	p, _ = prepare(codexPluginProvider, "ToolSearch")
-	if !p.PanelNativeOnly || get(p, "CollabContext") != nil {
+	if !p.PanelNativeOnly || get(p, "CollabContext") != nil || p.PanelInstructions != "" {
 		t.Fatal("Revocation during discovery widened access or reopened CLI fallback")
 	}
 	mustExec(t, db, `UPDATE app_settings SET settings_data=?`, `{"collabAgent":{"nativeEnabled":true,"advisorEnabled":true,"advisorModel":42}}`)
