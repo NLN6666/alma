@@ -262,7 +262,9 @@ describe.runIf(process.platform === 'win32')('native Bash on Windows fixture', (
                                 // MSYS2 mounts the parent temp directory as /tmp when TEMP
                                 // points inside os.tmpdir(), aliasing {msysbase} to /tmp/alma-nbw.
                                 if (copy.cmd?.includes('$TMP|$TEMP|$TMPDIR')) {
-                                    copy.stdout = copy.stdout.replaceAll('/tmp/alma-nbw/userdata/scratch', '/tmp');
+                                    copy.stdout = copy.stdout
+                                        .replaceAll('/tmp/alma-nbw/userdata/scratch', '/tmp')
+                                        .replaceAll('{msysbase}/userdata/scratch', '/tmp');
                                 }
                                 if (copy.cmd === 'echo "${PATH%%:*}"' || copy.cmd?.startsWith('pwd; cd;')) {
                                     copy.stdout = copy.stdout.replaceAll('/tmp/alma-nbw', '{msysbase}');
