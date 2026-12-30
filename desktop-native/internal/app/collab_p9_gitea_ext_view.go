@@ -70,7 +70,7 @@ func (a *App) giteaWikiView(c *ui.Context, p *theme.Palette, f *linkFlow, ns *gi
 		if !wk.creating && wk.selectedName != "" {
 			ui.Text(c, fmt.Sprintf("编辑 %s · %s · 修订 %d", wk.selectedName, shortHash(wk.lastCommitSHA), wk.commitCount)).FontSize(14).FontWeight(600).TextColor(cp.ink).Wrap()
 		} else {
-			d6H3(c, p, "新建 Wiki 页面")
+			sH3(c, p, "新建 Wiki 页面", 0)
 		}
 		d6Sm(c, p, "页面标题")
 		artGInput(c.Key("gt-wiki-title"), p, &wk.title, "Wiki 标题", 34).FillWidth()

@@ -19,7 +19,7 @@ func TestSettingsAdvisorRoster(t *testing.T) {
 		codexModel   = "plugin:openai-codex-auth:openai-codex:codex-review"
 		gatewayModel = "gateway:team:verify"
 		mcpTool      = "docs__lookup"
-		defaultBot   = "Alma @alma (Default)"
+		defaultBot   = "Alma @alma Default"
 	)
 	sh := newSettingsHarnessWith(t, "general", 1400, func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {

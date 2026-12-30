@@ -257,7 +257,7 @@ func (a *App) settingsAdvisorEditor(c *ui.Context, p *theme.Palette, st *advisor
 		title = T("settings.advisors.edit", "Edit Advisor")
 	}
 	sBlock(c.Key("fields"), p, func() {
-		sFieldLabel(c, p, title)
+		sLabel(c, p, title).Margin(0, 0, sgFieldY, 0)
 		if !current {
 			ui.Text(c, T("settings.advisors.stale", "Advisor settings changed while you were editing. Cancel and reopen the profile before making changes.")).
 				FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive)

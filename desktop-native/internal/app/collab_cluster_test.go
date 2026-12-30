@@ -39,7 +39,7 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	settings := &botsSettingsState{}
 	settings.ensureDefaults()
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).FillWidth().Gap(8).Children(func() { a.botsRoomsCard(c, theme.Light(), settings) })
+		ui.Column(c).FillWidth().Gap(8).Children(func() { a.botsRoomsSection(c, theme.Light(), settings) })
 	}, 430, 680)
 	click := func(label string) {
 		t.Helper()
@@ -50,6 +50,7 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 		}
 		tt.Frame()
 	}
+	click(i18n.T("settings.bots.newRoom", "New room"))
 	click("项目 " + cpShortID(i.Project))
 	click("@lead · 本机 · 工作站")
 	click("@review · 远端 · " + cpShortID(remote))

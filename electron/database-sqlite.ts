@@ -2119,6 +2119,11 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN is_session INTEGER NOT NULL DEFAULT 0');
         } catch {}
+        // Migration: Remove CHECK constraint from providers.type to allow any provider type
+        // This replaces the old deepseek/copilot specific migrations. It copies
+        // the table with its first columns only, so it goes before every column
+        // added below.
+        this.migrateProvidersTableRemoveTypeConstraint();
         // Migration: Add api_version column to providers for Azure OpenAI
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN api_version TEXT');
@@ -2236,13 +2241,7 @@ export class DatabaseService {
         // Create FTS5 virtual table for full-text search on messages
         this.createFtsTable();
 
-        // Migration: Remove CHECK constraint from providers.type to allow any provider type
-        // This replaces the old deepseek/copilot specific migrations
-        this.migrateProvidersTableRemoveTypeConstraint();
-
         // Custom image services may submit a task first and require status polling.
-        // Run this after the legacy table recreation above so the column cannot be
-        // dropped during that one-time migration.
         try {
             this.sqlite.exec("ALTER TABLE providers ADD COLUMN image_generation_mode TEXT DEFAULT 'sync'");
         } catch {}
@@ -3232,7 +3231,7 @@ export class DatabaseService {
                 }
             });
 
-            tx();
+            tx.immediate();
             console.log(`FTS index rebuilt: ${indexedCount} indexed out of ${ids.length} total messages`);
         } catch (err) {
             console.error('Error rebuilding FTS index:', err);
@@ -3599,7 +3598,7 @@ export class DatabaseService {
             }
         });
 
-        tx();
+        tx.immediate();
         console.log(`Finished rebuilding gallery_images cache (${candidates.length} candidate message(s))`);
     }
 
@@ -3739,7 +3738,7 @@ export class DatabaseService {
             }
         });
 
-        tx();
+        tx.immediate();
     }
 
     /**
@@ -3806,7 +3805,7 @@ export class DatabaseService {
         this.sqlite.transaction(() => {
             this.sqlite!.prepare('INSERT OR IGNORE INTO gallery_hidden (id, hidden_at) VALUES (?, ?)').run(id, new Date().toISOString());
             removed = this.sqlite!.prepare('DELETE FROM gallery_images WHERE id = ?').run(id).changes > 0;
-        })();
+        }).immediate();
         return removed;
     }
 
@@ -3827,7 +3826,7 @@ export class DatabaseService {
                 this.sqlite!.prepare("INSERT OR REPLACE INTO gallery_cache_meta (key, value) VALUES ('cleared_before', ?)").run(String(newest));
             }
             deleted = this.sqlite!.prepare('DELETE FROM gallery_images').run().changes;
-        })();
+        }).immediate();
         return deleted;
     }
 
@@ -4220,7 +4219,7 @@ export class DatabaseService {
 
             this.sqlite!.prepare('UPDATE chat_threads SET sidebar_pin_slot = ? WHERE id = ?').run(slot, id);
             return { thread: this.getThreadById(id)!, replacedThreadId };
-        })();
+        }).immediate();
     }
 
     getThreadsByIds(ids: string[]): ChatThread[] {
@@ -5338,7 +5337,7 @@ export class DatabaseService {
             const result = db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
 
             return result.changes > 0;
-        })();
+        }).immediate();
     }
 
     /** The rows of one thread, as stored: the thread row plus THREAD_TRASH_TABLES. */
@@ -5428,7 +5427,7 @@ export class DatabaseService {
             }
             sqlite.prepare('DELETE FROM thread_trash WHERE thread_id = ?').run(threadId);
             return { status: 'restored', messages: messages.map(m => ({ id: String(m.id), message: String(m.message ?? '') })) };
-        })();
+        }).immediate();
         if (restored.status !== 'restored') return restored;
         // Derived indexes, after the commit (as addMessage does).
         for (const m of restored.messages) {
@@ -5857,7 +5856,7 @@ export class DatabaseService {
 
             return inserted;
         });
-        const result = persist();
+        const result = persist.immediate();
 
         // Keep gallery cache in sync (only assistant images will be stored)
         this.syncGalleryImagesForMessage(result);
@@ -6076,7 +6075,7 @@ export class DatabaseService {
                 putMap.run(mid, v.thread_id, v.rowid);
             }
             sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('fts_map_v1', '1')").run();
-        })();
+        }).immediate();
         this.ftsMapReadyCache = true;
         return { mapped: latestByMsg.size, orphansReaped: deadRowids.length };
     }
@@ -6132,7 +6131,7 @@ export class DatabaseService {
             sqlite.exec('ALTER TABLE messages_fts_new RENAME TO messages_fts');
             sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('messages_fts_contentless', '1')").run();
             migrated = Number(res.changes) || 0;
-        })();
+        }).immediate();
         this.ftsContentlessCache = true;
         return migrated;
     }
@@ -6157,7 +6156,7 @@ export class DatabaseService {
                 sqlite.prepare('DELETE FROM activity_ocr_fts').run();
                 for (const r of rows) ins.run(r.id, r.text);
                 sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '1')").run();
-            })();
+            }).immediate();
             return rows.length;
         }
         const trigCount = sqlite
@@ -6207,7 +6206,7 @@ export class DatabaseService {
                 .run();
             sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('ocr_fts_trigram', '2')").run();
             indexed = Number(res.changes) || 0;
-        })();
+        }).immediate();
         return indexed;
     }
 
@@ -6255,7 +6254,7 @@ export class DatabaseService {
                 INSERT OR REPLACE INTO fts_metadata (key, value)
                 VALUES ('activity_snapshots_total_bytes', CAST((SELECT COALESCE(SUM(size_bytes), 0) FROM activity_snapshots) AS TEXT));
             `);
-        })();
+        }).immediate();
         return true;
     }
 
@@ -6303,7 +6302,7 @@ export class DatabaseService {
                 .run();
             count = Number(res.changes) || 0;
             sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('threads_title_fts_trigram', '1')").run();
-        })();
+        }).immediate();
         return count;
     }
 
@@ -6315,7 +6314,7 @@ export class DatabaseService {
         let changes = 0;
         this.sqlite.transaction(() => {
             for (const rowid of rowids) changes += fixMeta.run(rowid).changes + fixUpdated.run(rowid).changes;
-        })();
+        }).immediate();
         return changes;
     }
 
@@ -6661,7 +6660,7 @@ export class DatabaseService {
                 ins.run(from.fromUri, l.toUri, l.toKind, l.label ?? null, from.threadId, from.messageId, from.slotId, from.role, source, now);
             }
         });
-        tx();
+        tx.immediate();
     }
 
     /**
@@ -7251,7 +7250,7 @@ export class DatabaseService {
             return true;
         });
 
-        const rolledBack = rollback();
+        const rolledBack = rollback.immediate();
         if (rolledBack) {
             this.removeGalleryImagesForMessage(replacementMessageId);
             this.deleteFtsForMessage(replacementMessageId);
@@ -7287,7 +7286,7 @@ export class DatabaseService {
             return true;
         });
 
-        const discarded = discard();
+        const discarded = discard.immediate();
         if (discarded) {
             this.removeGalleryImagesForMessage(messageId);
             this.deleteFtsForMessage(messageId);
@@ -7760,7 +7759,7 @@ export class DatabaseService {
             }
         });
 
-        transaction();
+        transaction.immediate();
     }
 
     clearModelCapabilitiesCache(): void {
@@ -8374,7 +8373,7 @@ export class DatabaseService {
             });
         });
 
-        transaction();
+        transaction.immediate();
     }
 
     // Prompt App Executions CRUD
@@ -8595,7 +8594,7 @@ export class DatabaseService {
         const insert = this.sqlite.prepare('INSERT OR IGNORE INTO tool_approval_grants (policy_key, thread_id, granted_at) VALUES (?, ?, ?)');
         this.sqlite.transaction(() => {
             for (const key of policyKeys) insert.run(key, threadId, now);
-        })();
+        }).immediate();
     }
 
     hasToolApprovalGrant(policyKeys: string[]): boolean {
@@ -9405,7 +9404,7 @@ export class DatabaseService {
             db.update(chatThreads).set({ workspaceId: null }).where(eq(chatThreads.workspaceId, id)).run();
             db.update(chatThreads).set({ artifactWorkspaceId: null }).where(eq(chatThreads.artifactWorkspaceId, id)).run();
             return db.delete(workspaces).where(eq(workspaces.id, id)).run().changes > 0;
-        })();
+        }).immediate();
     }
 
     getThreadCountByWorkspaceId(workspaceId: string): number {
@@ -9566,7 +9565,7 @@ export class DatabaseService {
             });
         });
 
-        transaction();
+        transaction.immediate();
     }
 
     // Thread Labels CRUD (for GTD sidebar mode)
@@ -9645,7 +9644,7 @@ export class DatabaseService {
             });
         });
 
-        transaction();
+        transaction.immediate();
     }
 
     // Skills CRUD
@@ -9744,7 +9743,7 @@ export class DatabaseService {
             });
         });
 
-        transaction();
+        transaction.immediate();
     }
 
     // Plugins CRUD
@@ -11210,7 +11209,7 @@ export class DatabaseService {
             }
         });
 
-        insertMany(records);
+        insertMany.immediate(records);
     }
 
     /**

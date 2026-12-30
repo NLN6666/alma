@@ -89,7 +89,7 @@ type Options struct {
 	OnGraphSync func(st *State, rev int, nodes []taskgraph.Node, edges []taskgraph.Edge)
 }
 
-var agents = []string{"claude", "codex", "pi"}
+var agents = []string{"claude", "codex", "pi", "codebuddy"}
 
 const (
 	tickMS = 5_000

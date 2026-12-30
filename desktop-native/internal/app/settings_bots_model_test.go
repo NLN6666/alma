@@ -26,6 +26,8 @@ func TestSettingsBotsCreateWithProvider(t *testing.T) {
 	})
 	sh.a.models = []api.Model{{ProviderID: "a", ProviderName: "Server A", ID: "chat:7b", Name: "Chat"}, {ProviderID: "b", ProviderName: "Server B", ID: "chat:7b", Name: "Chat"}}
 	st := pageState[botsSettingsState](&sh.a.sw, "bots")
+	sh.frames(30)
+	sh.click(t, "New bot")
 	st.newName = "Review"
 	sh.frames(30)
 	sh.click(t, "Default model")
@@ -33,7 +35,7 @@ func TestSettingsBotsCreateWithProvider(t *testing.T) {
 	sh.click(t, "Server B · Chat")
 	sh.frames(20)
 	botIMShot(t, sh.tt, "bot-create-provider.png")
-	sh.click(t, "Create Bot")
+	sh.click(t, "Create bot")
 	sh.frames(30)
 	select {
 	case body := <-requests:

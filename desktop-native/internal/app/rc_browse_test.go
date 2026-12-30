@@ -86,21 +86,25 @@ func rcbBrowsing(t *testing.T, k *App, tt *ui.Tester, p *rcbPump) {
 // folder browser of that computer.
 func TestRcAddProjectBrowsesTheRemoteComputer(t *testing.T) {
 	_, k, tt, p := rcBrowseApp(t)
-	// The Add Project row at the end of the project list.
-	if err := tt.Click(i18n.T("workspace.addWorkspace", "Add Project")); err != nil {
+	// The Add project row at the end of the project list.
+	if err := tt.Click(i18n.T("workspace.addWorkspace", "Add project")); err != nil {
 		t.Fatalf("click Add Project: %v (%v)", err, tt.Texts())
 	}
 	rcbBrowsing(t, k, tt, p)
 }
 
-// New chat → Select Project → Select Directory..., on a remote
+// New chat → + → Select Project → Select Directory..., on a remote
 // computer's chat, opens that computer's folder browser too.
 func TestRcSelectDirectoryBrowsesTheRemoteComputer(t *testing.T) {
 	_, k, tt, p := rcBrowseApp(t)
-	if err := tt.Click(i18n.T("workspace.selectWorkspace", "Select Project")); err != nil {
+	if err := tt.Click(i18n.T("chat.addMenu", "Add files and more")); err != nil {
+		t.Fatalf("click +: %v (%v)", err, tt.Texts())
+	}
+	p.drain(tt, 400*time.Millisecond)
+	if err := tt.Click(i18n.T("workspace.selectWorkspace", "Select project")); err != nil {
 		t.Fatalf("click Select Project: %v (%v)", err, tt.Texts())
 	}
 	p.drain(tt, 400*time.Millisecond)
-	rcbClickLast(t, tt, i18n.T("workspace.selectDirectory", "Select Directory...")) // the card's footer
+	rcbClickLast(t, tt, i18n.T("workspace.selectDirectory", "Select directory…")) // the card's footer
 	rcbBrowsing(t, k, tt, p)
 }
