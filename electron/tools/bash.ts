@@ -5,6 +5,7 @@ import { clipOutputForModel } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { bashCallEnv } from './bashCallEnv';
 import { mainCollabProof } from '../collab-thread';
+import { productionPanelEnabled } from '../collab-production';
 import { bashInput, BASH_MIN_TIMEOUT_MESSAGE, BASH_MIN_TIMEOUT_MS } from './bashInput';
 import { getBashStreamingInfo } from './bashStreamingContext';
 import { analyzeBashCommand, askOnlyForHighRisk, quickLocalAnalysis, skipsCardForRisk } from './bash-analyzer';
@@ -373,7 +374,7 @@ export const bashTool = tagNativeTool(
                     envExtra.ALMA_THREAD_ID = context.threadId;
                     // Never let the main agent retry a denied native action via
                     // a child shell. ACP has its own independent thread proof.
-                    envExtra.ALMA_COLLAB_PROOF = mainCollabProof(context.threadId);
+                    envExtra.ALMA_COLLAB_PROOF = productionPanelEnabled() ? '' : mainCollabProof(context.threadId);
                     // Expose the in-flight assistant message + this tool call so
                     // `alma send photo` can splice the image INTO the current message
                     // (as an inline part right after this bash call) instead of

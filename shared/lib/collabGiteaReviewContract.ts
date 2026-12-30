@@ -423,6 +423,8 @@ export interface GiteaRepoSettingsData {
 }
 
 export interface GiteaInspectResponse {
+    /** False only if the base and head repositories are both known public. */
+    repositoryPrivate?: boolean;
     provider?: 'gitea';
     host?: string;
     repo?: string;

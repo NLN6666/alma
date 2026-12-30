@@ -1182,6 +1182,16 @@
             "system": "系統",
             "more": "更多"
         },
+        "collabAgent": {
+            "nativeTitle": "原生協作",
+            "nativeDesc": "允許 Alma 在關聯到你有權存取的任務的對話中使用協作工具。",
+            "advisorTitle": "Advisor 審查 PR",
+            "advisorDesc": "Alma 只會將指派給你的 PR 的公開證據傳送給所選模型。在關聯該任務的對話中傳送「Ask Advisor to review the current PR」，報告只會顯示在對話裡。",
+            "modelTitle": "Advisor 模型",
+            "selectModel": "選擇 Advisor 模型",
+            "modelUnavailable": "這個模型目前無法使用。請重新啟用它或選擇其他模型。",
+            "noModels": "請在「供應商」中登入 Codex 並啟用模型，或啟用一個 API 供應商的模型。"
+        },
         "generalGroups": {
             "models": "模型",
             "behavior": "行為",

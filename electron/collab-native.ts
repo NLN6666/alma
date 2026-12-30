@@ -17,6 +17,37 @@ type Host = {
 const uncertain = new Map<string, { scope: string; busy: boolean }>();
 const initialReads = new WeakSet<object>();
 
+async function boundProductionReview(
+    request: (tool: string, args: unknown) => ReturnType<Host['request']>,
+    activeModel: typeof import('./collab-production').activeCollabModel,
+    advisor: string,
+    signal: AbortSignal,
+    valid: () => boolean
+) {
+    try {
+        const selected = await activeModel(advisor, signal);
+        if (!selected || !valid()) return 'SCOPE_DENIED';
+        const reply = await request('CollabReview', {});
+        const snapshot = reply.body as { ticket?: unknown; advisorModel?: unknown; evidence?: unknown } | null;
+        if (reply.status !== 200 || !valid() || typeof snapshot?.ticket !== 'string' || !snapshot.ticket ||
+            snapshot.advisorModel !== advisor || typeof snapshot.evidence !== 'string') return 'SCOPE_DENIED';
+        const check = async (phase: 'before' | 'after') => {
+            if (!valid()) return false;
+            const checked = await request('review-check', { ticket: snapshot.ticket, phase });
+            return checked.status === 200 && (checked.body as { valid?: unknown } | null)?.valid === true && valid();
+        };
+        const { runProductionReview } = await import('./collab-advisor');
+        if (!(await check('before'))) return 'SCOPE_DENIED';
+        const result = await runProductionReview(advisor, snapshot.evidence, signal, selected.revision);
+        if (!result) return 'SCOPE_DENIED';
+        return (await check('after')) && (await activeModel(advisor, signal))?.revision === selected.revision && valid()
+            ? { source: 'Advisor', report: result.report }
+            : 'STALE_CONTEXT';
+    } catch {
+        return 'SCOPE_DENIED';
+    }
+}
+
 // Only host-discovered items surviving the caller's boundary filter qualify.
 export function initialPanelReads(catalog: Record<string, any>) {
     return Object.keys(catalog).filter(name => initialReads.has(catalog[name]) && panelBuiltins.get(catalog[name]) === name);
@@ -29,10 +60,14 @@ export async function discoverPanel(
     model: string,
     signal: AbortSignal,
     catalog?: Record<string, any>,
-    pinned: readonly string[] = []
+    pinned: readonly string[] = [],
+    production?: { advisorAllowed(model: string): boolean }
 ) {
     const tools: Record<string, any> = {};
-    if (!thread || !workspaceId || !model || !panelEnabled() || !host.isConnected() || signal.aborted) return tools;
+    const prod = production && await import('./collab-production');
+    const enabled = prod ? prod.productionPanelEnabled : panelEnabled;
+    if (!thread || !workspaceId || !model || !enabled() || !host.isConnected() || signal.aborted) return tools;
+    if (prod && (!(await prod.activeCollabModel(model, signal)) || !enabled() || signal.aborted)) return tools;
     const base = { thread, workspaceId, model, action: 'native' };
     const response = await host.request('collab', { ...base, tool: 'catalog', args: null, ref: '' }, signal);
     const binding = response.body as {
@@ -45,16 +80,27 @@ export async function discoverPanel(
         projects?: string[];
         task?: string;
         initial?: string;
+        production?: boolean;
+        advisorModel?: string;
     };
     if (
         response.status !== 200 ||
         !binding?.ref ||
+        (binding.production === true) !== !!production ||
         !Array.isArray(binding.tools) ||
         !binding.tools.includes('CollabContext') ||
         binding.tools.some(n => !Object.hasOwn(specs, n)) ||
-        signal.aborted
+        signal.aborted ||
+        !enabled()
     )
         return tools;
+    const advisor = typeof binding.advisorModel === 'string' ? binding.advisorModel : '';
+    const advisorCurrent = () => !!prod && !!advisor && advisor === prod.advisorSelection() && !!production?.advisorAllowed(advisor);
+    const reviewAuthorized = binding.tools.includes('CollabReview') && (prod
+        ? binding.scope === 'node' && binding.initial === 'CollabReview' && advisorCurrent() &&
+          !!(await prod.activeCollabModel(advisor, signal)) && advisorCurrent()
+        : advisorEnabled());
+    if (!enabled() || !host.isConnected() || signal.aborted) return tools;
     const ref = binding.ref;
     const methods: Record<string, string> = {
         CollabRead: 'get_task',
@@ -101,7 +147,7 @@ export async function discoverPanel(
     const pending = new Map<string, Flight>();
     let generation = 0;
     for (const name of binding.tools) {
-        if (name === 'CollabReview' && !advisorEnabled()) continue;
+        if (name === 'CollabReview' && !reviewAuthorized) continue;
         const spec = specs[name as keyof typeof specs];
         const validate = fromJSONSchema(spec.inputSchema as Parameters<typeof fromJSONSchema>[0]);
         const read = ['CollabReview', 'CollabContext', 'CollabSearch', 'CollabRead', 'CollabReadWorkspace'].includes(name);
@@ -113,13 +159,23 @@ export async function discoverPanel(
                 const route = JSON.stringify([methods[name], binding.project ?? target?.project, binding.task ?? target?.task]);
                 if (methods[name]) blocked.set(route, (blocked.get(route) ?? 0) + 1);
                 const call = invocation.getStore();
-                const current = () => call?.name === name && call.bound?.() && !signal.aborted && !call.signal?.aborted && host.isConnected() && panelEnabled();
+                const current = () => call?.name === name && call.bound?.() && !signal.aborted && !call.signal?.aborted && host.isConnected() && enabled();
                 if (!current()) throw Error('SCOPE_DENIED');
                 const parsed = validate.safeParse(input);
                 if (!parsed.success) return 'SCOPE_DENIED';
                 const args = parsed.data;
                 if (name === 'CollabReview') {
                     if (binding.scope !== 'node' || binding.initial !== name) return 'SCOPE_DENIED';
+                    if (prod) {
+                        const valid = () => !!current() && advisorCurrent();
+                        if (!valid() || spentReviews.has(item)) return 'SCOPE_DENIED';
+                        spentReviews.add(item);
+                        const reviewSignal = call?.signal ? AbortSignal.any([call.signal, signal]) : signal;
+                        return boundProductionReview(
+                            (tool, args) => host.request('collab', { ...base, ref, tool, args }, reviewSignal),
+                            prod.activeCollabModel, advisor, reviewSignal, valid
+                        );
+                    }
                     const { runLocalReview } = await import('./advisor-local');
                     const root = process.env.ALMA_G3_ROOT;
                     const live = process.env.ALMA_ADVISOR_LIVE;

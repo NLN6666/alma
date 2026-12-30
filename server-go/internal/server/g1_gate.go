@@ -52,14 +52,18 @@ func (s *Server) CheckStageGate(stage, evidencePath string) error {
 func (s *Server) p3Environment(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, item := range env {
-		key, _, _ := strings.Cut(item, "=")
+		key, value, _ := strings.Cut(item, "=")
 		stage := ""
 		switch strings.ToUpper(key) {
 		case "ALMA_COLLAB_NATIVE":
 			stage = "P4"
 		case "ALMA_ADVISOR":
 			continue
-		case "ALMA_ADVISOR_LIVE", "ALMA_ADVISOR_DELEGATE":
+		case "ALMA_ADVISOR_DELEGATE":
+			if value != "0" {
+				stage = "Advisor"
+			}
+		case "ALMA_ADVISOR_LIVE":
 			stage = "Advisor"
 		}
 		if stage == "" || s.CheckStageGate(stage, "") == nil {
@@ -67,6 +71,25 @@ func (s *Server) p3Environment(env []string) []string {
 		}
 	}
 	return out
+}
+
+func (s *Server) collabChildEnvironment(env []string) []string {
+	filtered := s.p3Environment(env)
+	hadNative := func(env []string) bool {
+		for _, item := range env {
+			key, _, _ := strings.Cut(item, "=")
+			if strings.EqualFold(key, "ALMA_COLLAB_NATIVE") {
+				return true
+			}
+		}
+		return false
+	}
+	// Rejection of an explicit pilot/rollback environment is not consent
+	// for production mode in the child.
+	if hadNative(env) && !hadNative(filtered) {
+		filtered = append(filtered, "ALMA_COLLAB_NATIVE=0")
+	}
+	return filtered
 }
 
 func (s *Server) admittedTool(name string) bool {

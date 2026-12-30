@@ -3152,12 +3152,16 @@ func (t *turn) toolSet() *ai.ToolSet {
 	}
 	ts := &ai.ToolSet{}
 	for _, def := range t.p.Tools {
-		if def.MCP == nil && t.r.AdmitTool != nil && !t.r.AdmitTool(def.Name) {
+		if !t.admitsPreparedTool(def) {
 			continue
 		}
 		ts.Add(def.Name, t.tool(def))
 	}
 	return ts
+}
+
+func (t *turn) admitsPreparedTool(def nodebridge.TurnTool) bool {
+	return def.MCP != nil || def.Panel != nil && def.Panel.IsProduction() || t.r.AdmitTool == nil || t.r.AdmitTool(def.Name)
 }
 
 func decodeOrNil(raw json.RawMessage) any {
@@ -3258,7 +3262,7 @@ func (t *turn) tool(def nodebridge.TurnTool) *ai.Tool {
 		if def.Panel != nil && !def.Panel.Valid(name, input) {
 			return policyDenied(toolpolicy.ReasonScopeDenied), nil
 		}
-		if def.MCP == nil && t.r.AdmitTool != nil && !t.r.AdmitTool(def.Name) {
+		if !t.admitsPreparedTool(def) {
 			return policyDenied(toolpolicy.ReasonScopeDenied), nil
 		}
 		// Direct MCP approves the final healed input in execMCP.

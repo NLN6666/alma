@@ -44,6 +44,8 @@ const repoSchema = z.object({
     description: z.string().nullish(),
     default_branch: z.string().nullish(),
     private: z.boolean().optional(),
+    internal: z.boolean().optional(),
+    archived: z.boolean().optional(),
     has_wiki: z.boolean().optional(),
     has_issues: z.boolean().optional(),
     has_pull_requests: z.boolean().optional(),
@@ -65,7 +67,11 @@ const pullDetailSchema = z.object({
     draft: z.boolean().optional(),
     html_url: z.string(),
     user: z.object({ login: z.string() }).nullish(),
-    head: z.object({ sha, ref: z.string().nullish(), label: z.string().nullish() }),
+    head: z.object({
+        sha, ref: z.string().nullish(), label: z.string().nullish(),
+        repo_id: z.string().nullish(),
+        repo: z.object({ id: z.string().nullish(), private: z.boolean().nullish(), internal: z.boolean().nullish(), archived: z.boolean().nullish() }).nullish(),
+    }),
     base: z.object({ sha, ref: z.string().nullish(), label: z.string().nullish() }),
     merge_base: z.string().nullish(),
     mergeable: z.boolean().optional(),
@@ -308,8 +314,9 @@ async function openSession(
     };
     const repo = await verifyRepo();
     const reverify = async () => {
-        await verifyRepo();
+        const current = await verifyRepo();
         if ((await active()) !== user || (await who()) !== account) throw new ReadError('account');
+        return current;
     };
     return { call, root, repo, user, account, reverify };
 }
@@ -322,7 +329,10 @@ export async function inspectGitea(input: unknown, signal: AbortSignal, run: Cli
         }
         const session = await openSession(q, signal, run);
         const result = await runInspect(q, session);
-        await session.reverify();
+        const current = await session.reverify();
+        if (result.pullBundle && (current.private !== session.repo.private || current.internal !== session.repo.internal || current.archived !== session.repo.archived)) {
+            throw new ReadError('changed');
+        }
         return {
             provider: 'gitea',
             host: q.host,
@@ -339,6 +349,17 @@ export async function inspectGitea(input: unknown, signal: AbortSignal, run: Cli
         if (err instanceof z.ZodError || err instanceof SyntaxError || err instanceof TypeError) return { error: 'invalid' };
         throw err;
     }
+}
+
+// A public target can receive a PR from a private fork. Missing fork
+// metadata must not turn a normal readable PR into exportable evidence.
+function pullVisibility(repo: z.infer<typeof repoSchema>, head: z.infer<typeof pullDetailSchema>['head']) {
+    if (repo.archived || head.repo?.archived) return undefined;
+    if (repo.private || repo.internal || head.repo?.private || head.repo?.internal) return true;
+    if (repo.private !== false || (head.repo_id && head.repo?.id && head.repo_id !== head.repo.id)) return undefined;
+    const source = head.repo_id ?? head.repo?.id;
+    if (source === repo.id || (source && head.repo?.private === false)) return false;
+    return undefined;
 }
 
 async function runInspect(
@@ -399,7 +420,10 @@ async function runInspect(
                 }
             }
             const after = pullDetailSchema.parse(await getJson(prPath));
-            if (after.head.sha !== head || after.base.sha !== base) throw new ReadError('changed');
+            const repositoryPrivate = pullVisibility(s.repo, rawPR.head);
+            if (after.number !== number || after.html_url !== rawPR.html_url || after.head.sha !== head || after.base.sha !== base ||
+                (after.head.repo_id ?? after.head.repo?.id) !== (rawPR.head.repo_id ?? rawPR.head.repo?.id) ||
+                pullVisibility(s.repo, after.head) !== repositoryPrivate) throw new ReadError('changed');
             const reviews: GiteaReviewItem[] = reviewsRaw
                 .filter(rv => rv.state !== 'PENDING' || rv.user?.login === s.user)
                 .map(rv => ({
@@ -454,7 +478,7 @@ async function runInspect(
                 permissions,
                 canSelfReview: rawPR.user?.login === s.user,
             };
-            return { pullBundle: bundle };
+            return { pullBundle: bundle, repositoryPrivate };
         }
         case 'actions_overview': {
             const wfResp = z.object({ workflows: workflowSchema.array().nullish() }).parse(await getJson('/actions/workflows'));

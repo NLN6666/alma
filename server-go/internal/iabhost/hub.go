@@ -60,6 +60,8 @@ type Config struct {
 	Revoked   func(r *http.Request) bool
 	IsPhone   func(r *http.Request) bool
 	Logf      func(format string, args ...any)
+	// CollabNativeOnly disallows CLI proofs while durable native mode is on.
+	CollabNativeOnly func(context.Context) bool
 }
 
 type result struct {

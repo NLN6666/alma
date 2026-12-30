@@ -80,24 +80,32 @@ func (s *Server) newTurnRunner(b turns.Bridge, th turns.Broadcaster) *turns.Runn
 type turnGrant struct {
 	account, workspace string
 	revision           [32]byte
+	collab             collabAgentSettings
+	autoTools          bool
 	invalid            bool
 }
 
 func (s *Server) turnGrant(ctx context.Context, p *nodebridge.TurnPrepareResponse) turnGrant {
+	g := turnGrant{collab: s.readCollabAgent(ctx)}
 	db := s.DB()
 	if db == nil || p == nil {
-		return turnGrant{}
+		return g
 	}
-	var g turnGrant
 	var fields [8]any
-	err := db.QueryRowContext(ctx, `SELECT coalesce(t.workspace_id,''),coalesce(p.copilot_account_id,p.id),
+	// The Codex plugin resolved the parent model before preparation. There
+	// is no SQL provider account to authorize bound MCP adapters with.
+	err := db.QueryRowContext(ctx, `SELECT coalesce(t.workspace_id,''),coalesce(p.copilot_account_id,p.id,''),
 	t.model,t.tools,w.path,w.project_config,p.base_url,p.api_key,p.key_routes,
 	(SELECT json_group_array(json_array(server_id,client_id,resource_url,scope,access_token,expires_at)) FROM mcp_oauth_tokens)
 	FROM chat_threads t LEFT JOIN workspaces w ON w.id=t.workspace_id
-	JOIN providers p ON p.id=? AND p.enabled=1 WHERE t.id=? AND (t.workspace_id IS NULL OR (w.id IS NOT NULL AND w.archived_at IS NULL))`, p.ProviderID, p.ThreadID).Scan(&g.workspace, &g.account, &fields[0], &fields[1], &fields[2], &fields[3], &fields[4], &fields[5], &fields[6], &fields[7])
+	LEFT JOIN providers p ON p.id=? WHERE t.id=? AND (p.enabled=1 OR (p.id IS NULL AND ?))
+	AND (t.workspace_id IS NULL OR (w.id IS NOT NULL AND w.archived_at IS NULL))`,
+		p.ProviderID, p.ThreadID, p.ProviderID == codexPluginProvider).Scan(&g.workspace, &g.account, &fields[0], &fields[1], &fields[2], &fields[3], &fields[4], &fields[5], &fields[6], &fields[7])
 	if err != nil {
-		return turnGrant{invalid: true}
+		g.invalid = true
+		return g
 	}
+	g.autoTools = persistedAutoTools(fields[1])
 	raw, _ := json.Marshal(fields)
 	g.revision = sha256.Sum256(raw)
 	return g
@@ -116,103 +124,120 @@ func samePanelScope(b *paneltools.Binding, a *mcpclient.Authority) bool {
 
 // preparePolicy filters the actual request before the runner builds its tool set.
 func (s *Server) preparePolicy(ctx context.Context, p *nodebridge.TurnPrepareResponse, host turns.MCPHost) *toolpolicy.Session {
-	if p != nil {
-		var tools, servers []string
-		grant := s.turnGrant(ctx, p)
-		if s.Workspaces != nil {
-			var err error
-			_, _, tools, servers, err = s.Workspaces.ToolBoundary(ctx, p.ThreadID)
-			if err != nil {
-				grant.invalid = true
-			}
-		}
-		if tools != nil {
-			for _, c := range turntools.Companions {
-				if slices.Contains(tools, c.Parent) {
-					tools = append(tools, c.With...)
-				}
-			}
-			tools = append(tools, "AttemptCompletion")
-		}
-		filtered := make([]nodebridge.TurnTool, 0, len(p.Tools))
-		var defaults []string
-		for _, d := range p.Tools {
-			if d.MCP == nil && (strings.HasPrefix(strings.ToLower(d.Name), "collab") || strings.HasPrefix(strings.ToLower(d.Name), "plugin--collab")) {
-				continue
-			}
-			if grant.invalid {
-				break
-			}
-			if d.MCP == nil {
-				if !s.admittedTool(d.Name) || strings.Contains(d.Name, "__") || tools != nil && !slices.Contains(tools, d.Name) {
-					continue
-				}
-				defaults = append(defaults, d.Name)
-			} else if host == nil || servers != nil && !slices.Contains(servers, d.MCP.Server) {
-				continue
-			} else if s.MCP != nil && d.MCP.Tool != "" {
-				a, ok := s.MCP.BoundAuthority(d.MCP.Server)
-				if !ok || a != nil && (grant.workspace != a.WorkspaceID || grant.account == "") {
-					continue
-				}
-			}
-			filtered = append(filtered, d)
-		}
-		p.Tools = filtered
-		if !grant.invalid && tools == nil && (s.Iab == nil || !s.Iab.Connected()) && p.InitialActiveTools != nil && slices.Contains(*p.InitialActiveTools, "ToolSearch") && paneltools.Enabled() {
-			p.SystemPrompt += "\nCollab requires the connected desktop. Do not use alternate channels.\n"
-		}
-		if !grant.invalid && tools == nil && s.Iab != nil && p.InitialActiveTools != nil && slices.Contains(*p.InitialActiveTools, "ToolSearch") && slices.Contains(defaults, "ToolSearch") && !p.BgResume {
-			if b := paneltools.Discover(ctx, s.Iab, p.ThreadID, grant.workspace, p.ProviderID+":"+p.ModelID); b != nil {
-				if s.MCP != nil && b.Endpoint != "" && b.Account != "" {
-					for i := range p.Tools {
-						d := &p.Tools[i]
-						if d.MCP == nil {
-							continue
-						}
-						a, ok := s.MCP.BoundAuthority(d.MCP.Server)
-						if !ok || a == nil || a.WorkspaceID != b.Workspace || a.AccountID != b.Account || hex.EncodeToString(a.Endpoint[:]) != b.Endpoint {
-							continue
-						}
-						d.PanelAlternative = b
-						// Workspace file submission is narrower than submit_task.
-						equivalent := map[string]string{"get_task": "CollabReadWorkspace", "comment_task": "CollabWorkspaceComment"}
-						d.PanelPreferred = samePanelScope(b, a) && slices.Contains(b.Tools, equivalent[d.MCP.Tool]) && !slices.Contains(*p.InitialActiveTools, d.Name)
-					}
-				}
-				for _, name := range b.Tools {
-					spec := paneltools.Specs[name]
-					p.Tools = append(p.Tools, nodebridge.TurnTool{Name: name, Description: spec.Description, Type: "function", InputSchema: spec.InputSchema, Panel: b})
-					if b.InitiallyActive(name) && s.admittedTool(name) {
-						*p.InitialActiveTools = append(*p.InitialActiveTools, name)
-					}
-				}
-			}
-		}
-		if p.InitialActiveTools == nil && len(defaults) < len(filtered) {
-			p.InitialActiveTools = &defaults
+	if p == nil {
+		return nil
+	}
+	grant := s.turnGrant(ctx, p)
+	gen := s.policyGeneration(p.ThreadID, grant.account)
+	current := func(ctx context.Context) bool {
+		return !grant.invalid && ctx.Err() == nil && s.policyGeneration(p.ThreadID, grant.account) == gen && s.turnGrant(ctx, p) == grant
+	}
+	p.PanelNativeOnly = grant.collab.nativeOnly()
+	s.prepareTurnTools(ctx, p, host, &grant, current)
+	sess := s.buildGrantedTurnToolPolicy(ctx, p, host, grant, gen)
+	// The live snapshot supplies metadata, never additional capabilities.
+	var records []toolpolicy.ToolRecord
+	for _, d := range p.Tools {
+		r, ok := sess.Resolve(d.Name)
+		if ok && (d.MCP == nil || r.ServerID == d.MCP.Server && r.NativeName == d.MCP.Tool) {
+			r.PanelPreferred = d.PanelPreferred
+			records = append(records, r)
 		}
 	}
-	sess := s.buildTurnToolPolicy(ctx, p, host)
-	if sess != nil {
-		// The live snapshot supplies metadata, never additional capabilities.
-		var records []toolpolicy.ToolRecord
-		for _, d := range p.Tools {
-			r, ok := sess.Resolve(d.Name)
-			if ok && (d.MCP == nil || r.ServerID == d.MCP.Server && r.NativeName == d.MCP.Tool) {
-				r.PanelPreferred = d.PanelPreferred
-				records = append(records, r)
-			}
-		}
-		sess.SetCatalog(records)
-		visible := sess.VisibleNames()
-		p.Tools = slices.DeleteFunc(p.Tools, func(d nodebridge.TurnTool) bool { return !visible[d.Name] })
-	}
+	sess.SetCatalog(records)
+	visible := sess.VisibleNames()
+	p.Tools = slices.DeleteFunc(p.Tools, func(d nodebridge.TurnTool) bool { return !visible[d.Name] })
 	return sess
+}
+
+func (s *Server) prepareTurnTools(ctx context.Context, p *nodebridge.TurnPrepareResponse, host turns.MCPHost, grant *turnGrant, current func(context.Context) bool) {
+	var tools, servers []string
+	if s.Workspaces != nil {
+		var err error
+		_, _, tools, servers, err = s.Workspaces.ToolBoundary(ctx, p.ThreadID)
+		if err != nil {
+			grant.invalid = true
+		}
+	}
+	if tools != nil {
+		for _, c := range turntools.Companions {
+			if slices.Contains(tools, c.Parent) {
+				tools = append(tools, c.With...)
+			}
+		}
+		tools = append(tools, "AttemptCompletion")
+	}
+	filtered := make([]nodebridge.TurnTool, 0, len(p.Tools))
+	var defaults []string
+	for _, d := range p.Tools {
+		if d.MCP == nil && (strings.HasPrefix(strings.ToLower(d.Name), "collab") || strings.HasPrefix(strings.ToLower(d.Name), "plugin--collab")) {
+			continue
+		}
+		if grant.invalid {
+			break
+		}
+		if d.MCP == nil {
+			if !s.admittedTool(d.Name) || strings.Contains(d.Name, "__") || tools != nil && !slices.Contains(tools, d.Name) {
+				continue
+			}
+			defaults = append(defaults, d.Name)
+		} else if host == nil || servers != nil && !slices.Contains(servers, d.MCP.Server) {
+			continue
+		} else if s.MCP != nil && d.MCP.Tool != "" {
+			a, ok := s.MCP.BoundAuthority(d.MCP.Server)
+			if !ok || a != nil && (grant.workspace != a.WorkspaceID || grant.account == "") {
+				continue
+			}
+		}
+		filtered = append(filtered, d)
+	}
+	p.Tools = filtered
+	auto := !grant.invalid && tools == nil && p.InitialActiveTools != nil && slices.Contains(*p.InitialActiveTools, "ToolSearch")
+	autoPanel := auto && !p.BgResume && slices.Contains(defaults, "ToolSearch")
+	if (s.Iab == nil || !s.Iab.Connected()) && (auto && paneltools.Enabled() || autoPanel && p.PanelNativeOnly && grant.autoTools) {
+		p.SystemPrompt += "\nCollab requires the connected desktop. Do not use alternate channels.\n"
+	}
+	if autoPanel && s.Iab != nil {
+		if b := s.discoverPanel(ctx, p, *grant, current); b != nil {
+			if s.MCP != nil && b.Endpoint != "" && b.Account != "" {
+				for i := range p.Tools {
+					d := &p.Tools[i]
+					if d.MCP == nil {
+						continue
+					}
+					a, ok := s.MCP.BoundAuthority(d.MCP.Server)
+					if !ok || a == nil || a.WorkspaceID != b.Workspace || a.AccountID != b.Account || hex.EncodeToString(a.Endpoint[:]) != b.Endpoint {
+						continue
+					}
+					d.PanelAlternative = b
+					// Workspace file submission is narrower than submit_task.
+					equivalent := map[string]string{"get_task": "CollabReadWorkspace", "comment_task": "CollabWorkspaceComment"}
+					d.PanelPreferred = samePanelScope(b, a) && slices.Contains(b.Tools, equivalent[d.MCP.Tool]) && !slices.Contains(*p.InitialActiveTools, d.Name)
+				}
+			}
+			for _, name := range b.Tools {
+				spec := paneltools.Specs[name]
+				p.Tools = append(p.Tools, nodebridge.TurnTool{Name: name, Description: spec.Description, Type: "function", InputSchema: spec.InputSchema, Panel: b})
+				if b.InitiallyActive(name) && (b.IsProduction() || s.admittedTool(name)) {
+					*p.InitialActiveTools = append(*p.InitialActiveTools, name)
+				}
+			}
+		}
+	}
+	if p.InitialActiveTools == nil && len(defaults) < len(filtered) {
+		p.InitialActiveTools = &defaults
+	}
 }
 
 func (s *Server) buildTurnToolPolicy(ctx context.Context, p *nodebridge.TurnPrepareResponse, host turns.MCPHost) *toolpolicy.Session {
 	grant := s.turnGrant(ctx, p)
+	if p == nil {
+		return nil
+	}
+	return s.buildGrantedTurnToolPolicy(ctx, p, host, grant, s.policyGeneration(p.ThreadID, grant.account))
+}
+
+func (s *Server) buildGrantedTurnToolPolicy(ctx context.Context, p *nodebridge.TurnPrepareResponse, host turns.MCPHost, grant turnGrant, gen [2]uint64) *toolpolicy.Session {
 	st := s.policyState()
 	opts := turns.HostPolicyOptions{
 		Account: grant.account, Workspace: grant.workspace,
@@ -303,7 +328,6 @@ func (s *Server) buildTurnToolPolicy(ctx context.Context, p *nodebridge.TurnPrep
 			initialSeq = snap.Seq
 		}
 	}
-	gen := s.policyGeneration(threadID, opts.Account)
 	opts.Revalidate = func() (bool, string) {
 		if ctx.Err() != nil || grant.invalid || s.policyGeneration(threadID, opts.Account) != gen {
 			return true, ""

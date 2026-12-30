@@ -1296,6 +1296,16 @@
             "system": "システム",
             "more": "その他"
         },
+        "collabAgent": {
+            "nativeTitle": "ネイティブコラボレーション",
+            "nativeDesc": "アクセスできるタスクに紐づくチャットで、Alma がコラボレーションツールを使えるようにします。",
+            "advisorTitle": "Advisor の PR レビュー",
+            "advisorDesc": "Alma は、担当する PR の公開されている証拠だけを選択したモデルに送信します。タスクに紐づくチャットで「Ask Advisor to review the current PR」と送信してください。結果はチャットにだけ表示されます。",
+            "modelTitle": "Advisor モデル",
+            "selectModel": "Advisor モデルを選択",
+            "modelUnavailable": "このモデルは利用できません。再度有効にするか、別のモデルを選んでください。",
+            "noModels": "プロバイダー設定で Codex にログインしてモデルを有効にするか、API プロバイダーのモデルを有効にしてください。"
+        },
         "generalGroups": {
             "models": "モデル",
             "behavior": "動作",

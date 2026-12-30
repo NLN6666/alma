@@ -1474,7 +1474,11 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 
 	if bg == true {
-		s, err := startBashBackground(spawn(command, nil), command, description, threadID, b, time.Duration(explicit)*time.Millisecond)
+		var extra map[string]string
+		if t.p.PanelNativeOnly {
+			extra = map[string]string{"ALMA_COLLAB_PROOF": ""}
+		}
+		s, err := startBashBackground(spawn(command, extra), command, description, threadID, b, time.Duration(explicit)*time.Millisecond)
 		if err != nil {
 			return nil, err
 		}
@@ -1488,7 +1492,10 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	effective := command
 	if remote == nil && envThread != "" {
 		extra["ALMA_THREAD_ID"] = envThread
-		extra["ALMA_COLLAB_PROOF"] = mainCollabProof(envThread)
+		extra["ALMA_COLLAB_PROOF"] = ""
+		if !t.p.PanelNativeOnly {
+			extra["ALMA_COLLAB_PROOF"] = mainCollabProof(envThread)
+		}
 		if envMessage != "" {
 			extra["ALMA_MESSAGE_ID"] = envMessage
 		}

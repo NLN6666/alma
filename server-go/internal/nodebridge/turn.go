@@ -395,6 +395,9 @@ type TurnPrepareResponse struct {
 	// BgResume (G4b) is set on a background-resume turn (opts.source):
 	// a plain generate_response does not fold into it.
 	BgResume bool `json:"bgResume,omitempty"`
+	// PanelNativeOnly disables CLI fallback even if desktop discovery failed
+	// or the turn's native grant was later revoked.
+	PanelNativeOnly bool `json:"-"`
 	// Retry (lifecycle slice D1) is set on a retry attempt Go runs: the
 	// retry shell's counts it goes on from.
 	Retry           *TurnRetryState `json:"retry,omitempty"`

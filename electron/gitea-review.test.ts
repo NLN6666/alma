@@ -20,6 +20,9 @@ function makeRunner(opts: {
     base?: string;
     mergeable?: boolean;
     admin?: boolean;
+    private?: boolean;
+    source?: { id: number; private?: boolean; archived?: boolean };
+    changePrivacy?: boolean;
     wikiSha?: string;
     jobRunId?: string;
     jobAttempt?: number;
@@ -43,6 +46,7 @@ function makeRunner(opts: {
             return ok({
                 id: 42,
                 full_name: scope.repo,
+                private: opts.changePrivacy && calls.filter(c => c.args.includes(endpoint)).length > 1 ? true : opts.private,
                 html_url: `${scope.host}/${scope.repo}`,
                 permissions: { admin: Boolean(opts.admin), push: true, pull: true },
             });
@@ -55,12 +59,15 @@ function makeRunner(opts: {
                 state: 'open',
                 html_url: `${scope.host}/${scope.repo}/pulls/7`,
                 user: { login: prAuthor },
-                head: { sha: head, ref: 'feat/fix' },
+                head: { sha: head, ref: 'feat/fix', repo: opts.source },
                 base: { sha: base, ref: 'main' },
                 mergeable: opts.mergeable ?? true,
                 conflicted_files: opts.mergeable === false ? ['clash.txt'] : [],
             });
         }
+        if (method === 'GET' && endpoint === `repos/${scope.repo}/commits/${head}/status`) return ok({ sha: head, state: 'success', total_count: 1 });
+        if (method === 'GET' && endpoint === `repos/${scope.repo}/pulls/7.diff`) return ok('diff --git a/code b/code');
+        if (method === 'GET' && /^repos\/team\/demo\/pulls\/7\/(files|reviews)\?/.test(endpoint)) return ok([]);
         if (endpoint === `repos/${scope.repo}/pulls/7/reviews` && method === 'POST') {
             return ok({ id: 501, user: { login: user }, state: 'PENDING' });
         }
@@ -93,6 +100,23 @@ afterEach(() => {
 });
 
 describe('gitea-review sidecar', () => {
+    it('distinguishes public, private and unknown PR sources without admin access', async () => {
+        const inspect = (opts: Parameters<typeof makeRunner>[0]) =>
+            inspectGitea({ ...scope, op: 'pr_bundle', number: '7' }, new AbortController().signal, makeRunner(opts).run);
+        expect(await inspect({ private: false, source: { id: 42 } })).toMatchObject({ repositoryPrivate: false });
+        expect(await inspect({ private: false, source: { id: 43, private: true } })).toMatchObject({ repositoryPrivate: true });
+        expect(await inspect({ private: true, source: { id: 43, private: false } })).toMatchObject({ repositoryPrivate: true });
+        for (const result of [
+            await inspect({ private: false }),
+            await inspect({ source: { id: 42 } }),
+            await inspect({ private: false, source: { id: 43, private: false, archived: true } }),
+        ]) {
+            expect(result.pullBundle?.pr.head).toBe(headSha);
+            expect(result.repositoryPrivate).toBeUndefined();
+        }
+        expect(await inspect({ private: false, source: { id: 42 }, changePrivacy: true })).toEqual({ error: 'changed' });
+    });
+
     it('blocks self-approval and stale head writes', async () => {
         const self = makeRunner({ user: 'author', account: '5', prAuthor: 'author' });
         const selfRes = await mutateGitea(

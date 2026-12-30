@@ -1,0 +1,305 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/yetone/alma/server-go/internal/collabcaller"
+	"github.com/yetone/alma/server-go/internal/iabhost"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/paneltools"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
+	"github.com/yetone/alma/server-go/internal/toolpolicy"
+	"github.com/yetone/alma/server-go/internal/workspaces"
+)
+
+func productionCollabEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"ALMA_COLLAB_NATIVE", "ALMA_G3_ROOT", "ALMA_G1_GATE_EVIDENCE"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"ALMA_MCP_SEARCH", "ALMA_MCP_POLICY", "ALMA_ADVISOR_DELEGATE"} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestProductionCollabTurnPolicy(t *testing.T) {
+	productionCollabEnv(t)
+	const pluginModel = codexPluginProvider + ":main"
+	const advisorModel = "byok:review:v2"
+	const evidence = `{"diff":"private synthetic evidence"}`
+	db := routetest.DB(t, `
+		CREATE TABLE app_settings(id,settings_data);
+		INSERT INTO app_settings VALUES ('default','{}');
+		CREATE TABLE chat_threads(id,workspace_id,model,tools);
+		INSERT INTO chat_threads VALUES ('thread','workspace','`+pluginModel+`',NULL);
+		CREATE TABLE providers(id,enabled,copilot_account_id,base_url,api_key,key_routes);
+		INSERT INTO providers VALUES ('byok',1,NULL,'local','key',NULL);
+		CREATE TABLE workspaces(id,path,name,icon,remote_host_id,is_temporary,show_in_list,is_session,is_worktree,parent_workspace_id,
+		  worktree_branch,auto_worktree,auto_worktree_base_branch,pr_number,pr_url,pr_state,pr_base_branch,pinned_references,
+		  project_card,project_config,archived_at,additional_paths,created_at,updated_at);
+		INSERT INTO workspaces (id,path,name,is_temporary,show_in_list,is_session,is_worktree,auto_worktree,created_at,updated_at)
+		  VALUES ('workspace','local','project',0,1,0,0,0,'start','start');
+		CREATE TABLE mcp_oauth_tokens(server_id,client_id,resource_url,scope,access_token,expires_at);
+	`)
+	s := &Server{db: db}
+	s.Workspaces = &workspaces.Service{DB: s.DB}
+	var catalogCalls, modelCalls atomic.Int32
+	var scope atomic.Value
+	scope.Store("node")
+	var allowAfter atomic.Bool
+	allowAfter.Store(true)
+	var allowBefore atomic.Bool
+	allowBefore.Store(true)
+	var staleOnCatalog atomic.Bool
+	var preferred atomic.Value
+	preferred.Store(advisorModel)
+	var wireEvidence atomic.Value
+	wireEvidence.Store(evidence)
+	setPrefs := func(native, advisor bool, model string) {
+		raw, _ := json.Marshal(map[string]any{"collabAgent": map[string]any{"nativeEnabled": native, "advisorEnabled": advisor, "advisorModel": model}})
+		mustExec(t, db, `UPDATE app_settings SET settings_data=? WHERE id='default'`, string(raw))
+	}
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		modelCalls.Add(1)
+		var in map[string]string
+		if r.Method != http.MethodPost || r.URL.Path != "/__alma_go/collab/review" || r.Header.Get(nodebridge.SecretHeader) != "bridge-secret" ||
+			json.NewDecoder(r.Body).Decode(&in) != nil || len(in) != 2 || in["model"] != preferred.Load().(string) || in["evidence"] != evidence {
+			t.Error("Advisor used the wrong transport or model inputs")
+			http.Error(w, "failed", http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"report":"A bounded review","evidence":"must not return","ticket":"must not return"}`))
+	}))
+	t.Cleanup(node.Close)
+	s.Bridge = nodebridge.New(func() string { return strings.TrimPrefix(node.URL, "http://") }, "bridge-secret")
+	s.Iab = iabhost.New(iabhost.Config{Idle: func() bool { return true }, CollabNativeOnly: func(ctx context.Context) bool { return s.readCollabAgent(ctx).nativeOnly() }})
+	host := httptest.NewServer(http.HandlerFunc(s.Iab.ServeHost))
+	t.Cleanup(host.Close)
+	life, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	conn, _, err := websocket.Dial(life, "ws"+strings.TrimPrefix(host.URL, "http")+iabhost.HostPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	if _, _, err := conn.Read(life); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			_, frame, err := conn.Read(life)
+			if err != nil {
+				return
+			}
+			var req struct {
+				ID, Op string
+				Body   struct {
+					Tool, Model, WorkspaceID, Ref, Thread, Action string
+					Args                                          map[string]string
+				}
+			}
+			if json.Unmarshal(frame, &req) != nil || req.Op != "collab" || req.Body.Thread != "thread" || req.Body.WorkspaceID != "workspace" ||
+				req.Body.Action != "native" || req.Body.Model != pluginModel && req.Body.Model != "byok:main" {
+				t.Error("Wrong desktop grant envelope")
+				return
+			}
+			var reply any
+			switch req.Body.Tool {
+			case "catalog":
+				catalogCalls.Add(1)
+				if staleOnCatalog.Swap(false) {
+					if _, err := db.ExecContext(life, `UPDATE app_settings SET settings_data='{}'`); err != nil {
+						t.Error(err)
+						return
+					}
+				}
+				response := map[string]any{"production": true, "advisorModel": preferred.Load(), "ref": "private-ref", "account": "signed-in", "endpoint": "endpoint", "scope": scope.Load()}
+				if scope.Load() == "workspace" {
+					response["initial"], response["tools"] = "CollabSearch", []string{"CollabContext", "CollabSearch"}
+				} else {
+					response["project"], response["task"] = "project", "task"
+					response["initial"], response["tools"] = "CollabReview", []string{"CollabContext", "CollabReview", "CollabComment"}
+				}
+				reply = response
+			case "CollabReview":
+				if req.Body.Ref != "private-ref" || req.Body.Args == nil || len(req.Body.Args) != 0 {
+					t.Error("Review request used model-supplied arguments")
+				}
+				reply = map[string]string{"ticket": "private-ticket", "evidence": wireEvidence.Load().(string), "advisorModel": preferred.Load().(string)}
+			case "review-check":
+				if req.Body.Ref != "private-ref" || req.Body.Args["ticket"] != "private-ticket" {
+					t.Error("Review check did not bind the host ticket")
+				}
+				phase := req.Body.Args["phase"]
+				reply = map[string]bool{"valid": phase == "before" && allowBefore.Load() || phase == "after" && allowAfter.Load()}
+			default:
+				t.Errorf("Unexpected desktop tool %s", req.Body.Tool)
+				return
+			}
+			msg, _ := json.Marshal(map[string]any{"type": "response", "id": req.ID, "status": 200, "body": reply})
+			if conn.Write(life, websocket.MessageText, msg) != nil {
+				return
+			}
+		}
+	}()
+	ctx, stop := context.WithTimeout(t.Context(), 12*time.Second)
+	defer stop()
+	prepare := func(provider string, active ...string) (*nodebridge.TurnPrepareResponse, *toolpolicy.Session) {
+		t.Helper()
+		p := &nodebridge.TurnPrepareResponse{ThreadID: "thread", TurnID: "turn", ProviderID: provider, ModelID: "main", InitialActiveTools: &active,
+			Tools: []nodebridge.TurnTool{{Name: "ToolSearch"}, {Name: "Read"}, {Name: "CollabReview"}, {Name: "plugin--CollabFake"}}}
+		return p, s.preparePolicy(ctx, p, nil)
+	}
+	get := func(p *nodebridge.TurnPrepareResponse, name string) *paneltools.Binding {
+		for _, tool := range p.Tools {
+			if tool.Name == name {
+				return tool.Panel
+			}
+		}
+		return nil
+	}
+
+	p, _ := prepare(codexPluginProvider, "ToolSearch")
+	if p.PanelNativeOnly || catalogCalls.Load() != 0 || !slices.ContainsFunc(p.Tools, func(tool nodebridge.TurnTool) bool { return tool.Name == "Read" }) {
+		t.Fatal("Default off must not discover native tools or disable the Codex turn")
+	}
+	setPrefs(true, true, advisorModel)
+	reg := router.New("")
+	iabhost.Register(reg, s.Iab)
+	body := []byte(`{"action":"read"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/iab/collab", strings.NewReader(string(body)))
+	req.Header.Set("X-Alma-Thread-Id", "thread")
+	req.Header.Set("X-Alma-Collab-Proof", collabcaller.Proof("thread"))
+	checkCLIDenied := func() {
+		t.Helper()
+		w := httptest.NewRecorder()
+		if err := reg.Lookup(req).Handler(w, req, body, false); err != nil || w.Code != 403 {
+			t.Fatalf("Old CLI proof bypassed production native mode: %d %v", w.Code, err)
+		}
+	}
+	checkCLIDenied()
+	p, session := prepare(codexPluginProvider, "ToolSearch")
+	review := get(p, "CollabReview")
+	if review == nil || !p.PanelNativeOnly || !slices.Contains(*p.InitialActiveTools, "CollabReview") || get(p, "CollabComment") == nil {
+		t.Fatal("Production catalog did not provide the authorized native tools")
+	}
+	review.ReviewCurrent = func() bool { return session.Revalidate() == toolpolicy.ReasonOK }
+	invoke := func() any { return review.Invoke(ctx, s.Iab, "CollabReview", map[string]string{}) }
+	wireEvidence.Store(`{"diff":"` + strings.Repeat("审", 22_000) + `"}`)
+	if result := invoke(); result != "SCOPE_DENIED" || modelCalls.Load() != 0 {
+		t.Fatal("Over-limit evidence reached the Advisor model")
+	}
+	wireEvidence.Store(evidence)
+	preferred.Store("byok:other")
+	if result := invoke(); result != "SCOPE_DENIED" || modelCalls.Load() != 0 {
+		t.Fatal("Desktop replaced the user-selected Advisor model")
+	}
+	preferred.Store(advisorModel)
+	allowBefore.Store(false)
+	if result := invoke(); result != "STALE_CONTEXT" || modelCalls.Load() != 0 {
+		t.Fatal("Refused pre-check allowed Advisor inference")
+	}
+	allowBefore.Store(true)
+	allowAfter.Store(false)
+	if result := invoke(); result != "STALE_CONTEXT" || modelCalls.Load() != 1 {
+		t.Fatal("Refused post-check published an Advisor result")
+	}
+	allowAfter.Store(true)
+	raw, _ := json.Marshal(invoke())
+	if string(raw) != `{"report":"A bounded review","source":"Advisor"}` || modelCalls.Load() != 2 {
+		t.Fatal("Only the report and its source may reach the parent")
+	}
+	setPrefs(false, true, advisorModel)
+	if result := invoke(); result != "SCOPE_DENIED" || session.Revalidate() == toolpolicy.ReasonOK || modelCalls.Load() != 2 {
+		t.Fatal("Durable settings failed to revoke an in-flight grant")
+	}
+	setPrefs(true, true, advisorModel)
+	byok, _ := prepare("byok", "ToolSearch")
+	if get(byok, "CollabReview") == nil {
+		t.Fatal("Enabled BYOK parent did not get its native grant")
+	}
+	// A denied model does not disable ordinary project collaboration.
+	mustExec(t, db, `UPDATE workspaces SET project_config=?`, `{"restricted":{"models":["`+pluginModel+`"]}}`)
+	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	if get(p, "CollabReview") != nil || !slices.Contains(*p.InitialActiveTools, "CollabContext") {
+		t.Fatal("Advisor bypassed the project model boundary")
+	}
+	mustExec(t, db, `UPDATE workspaces SET project_config=NULL`)
+	t.Setenv("ALMA_ADVISOR_DELEGATE", "0")
+	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	if get(p, "CollabContext") == nil || get(p, "CollabReview") != nil {
+		t.Fatal("Advisor kill switch affected the wrong tools")
+	}
+	scope.Store("workspace")
+	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	if get(p, "CollabReview") != nil || !slices.Contains(*p.InitialActiveTools, "CollabSearch") {
+		t.Fatal("Workspace catalog did not preserve project-scoped search")
+	}
+	before := catalogCalls.Load()
+	for _, choice := range []any{`["Read"]`, `[]`, nil} {
+		mustExec(t, db, `UPDATE chat_threads SET tools=?`, choice)
+		if choice == nil {
+			mustExec(t, db, `UPDATE workspaces SET project_config='{"restricted":{"tools":["ToolSearch"]}}'`)
+		}
+		p, _ = prepare(codexPluginProvider, "ToolSearch")
+		if get(p, "CollabContext") != nil || catalogCalls.Load() != before {
+			t.Fatal("Prepared tools widened persisted manual, disabled, or restricted controls")
+		}
+	}
+	mustExec(t, db, `UPDATE workspaces SET project_config=NULL`)
+	p, _ = prepare(codexPluginProvider, "Read")
+	if get(p, "CollabContext") != nil || catalogCalls.Load() != before {
+		t.Fatal("Prepared manual selection triggered native discovery")
+	}
+	staleOnCatalog.Store(true)
+	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	if !p.PanelNativeOnly || get(p, "CollabContext") != nil {
+		t.Fatal("Revocation during discovery widened access or reopened CLI fallback")
+	}
+	mustExec(t, db, `UPDATE app_settings SET settings_data=?`, `{"collabAgent":{"nativeEnabled":true,"advisorEnabled":true,"advisorModel":42}}`)
+	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	if !p.PanelNativeOnly || get(p, "CollabContext") == nil || get(p, "CollabReview") != nil {
+		t.Fatal("Invalid Advisor settings overrode native collaboration")
+	}
+	checkCLIDenied()
+	mustExec(t, db, `UPDATE app_settings SET settings_data=?`, `{`)
+	before = catalogCalls.Load()
+	p, _ = prepare(codexPluginProvider, "ToolSearch")
+	if !p.PanelNativeOnly || catalogCalls.Load() != before {
+		t.Fatal("Unreadable settings were considered an explicit opt-out")
+	}
+	checkCLIDenied()
+}
+
+func TestProductionCollabPilotEnvironment(t *testing.T) {
+	productionCollabEnv(t)
+	s := &Server{}
+	for _, input := range []string{"ALMA_COLLAB_NATIVE=1", "ALMA_COLLAB_NATIVE=0", "ALMA_COLLAB_NATIVE="} {
+		got := s.collabChildEnvironment([]string{input, "ALMA_ADVISOR_DELEGATE=0"})
+		if !slices.Contains(got, "ALMA_COLLAB_NATIVE=0") || !slices.Contains(got, "ALMA_ADVISOR_DELEGATE=0") {
+			t.Fatal("Filtering pilot flags enabled the child production route")
+		}
+	}
+	for _, key := range []string{"ALMA_COLLAB_NATIVE", "ALMA_G3_ROOT", "ALMA_G1_GATE_EVIDENCE"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "")
+			if paneltools.ProductionMode() {
+				t.Fatal("Explicit pilot state fell through to production")
+			}
+		})
+	}
+}

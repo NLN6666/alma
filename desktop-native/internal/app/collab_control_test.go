@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -186,6 +187,12 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	reviewMode := os.Getenv("G3_PANEL")
 	if reviewMode == "live" {
 		project = "44444444-4444-4444-8444-444444444444"
+	}
+	production := reviewMode == "production"
+	const gitBase = "https://git.test/"
+	repo := linkIdentity{Project: project}
+	if production {
+		repo.Binding, repo.Repository, repo.URL = "66666666-6666-4666-8666-666666666666", "42", gitBase+"team/demo/"
 	}
 	task := "33333333-3333-4333-8333-333333333333"
 	version := "2"
@@ -438,7 +445,13 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 				_ = out.Encode(collab.ProjectAssociation{UserID: uid, ProjectID: project})
 				return
 			}
-			_ = out.Encode(collab.ProjectAssociation{UserID: uid, ProjectID: project, TaskID: &task, TaskVersion: &version})
+			assoc := collab.ProjectAssociation{UserID: uid, ProjectID: project, TaskID: &task, TaskVersion: &version}
+			if production {
+				assoc.BindingID, assoc.RepositoryID, assoc.RepositoryURL = &repo.Binding, &repo.Repository, &repo.URL
+			}
+			_ = out.Encode(assoc)
+		case "/api/account/gitea":
+			_ = out.Encode(map[string]any{"linked": true, "userName": "alice"})
 		case "/api/projects/" + project + "/tasks/" + task:
 			loads.Add(1)
 			if holdRead.Load() {
@@ -449,6 +462,12 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 				}
 			}
 			d := collab.ProjectTaskDetail{ProjectID: project, Task: node, Capabilities: collab.TaskCapabilities{CanStart: true, CanComment: true, CanSubmit: true, CanCheckList: true}, DescriptionAttachments: []collab.AttachmentView{{FileID: "doc1", Name: "sample.pdf", Size: 459}}}
+			if production {
+				submission, state, head := "77777777-7777-4777-8777-777777777777", "open", strings.Repeat("a", 40)
+				d.CurrentSubmissionID = &submission
+				d.CurrentPullRequests = []collab.SubmittedPullRequestView{{Provider: "git.test", Source: "gitea", Verified: true, Repo: "team/demo", PrNumber: 7, Url: repo.URL + "pulls/7"}}
+				d.Gitea = &collab.TaskGiteaView{Pulls: []collab.GiteaTaskPullView{{Number: 7, State: &state, HeadSha: &head}}}
+			}
 			if writes.Load() > 0 {
 				d.Comments = []collab.TaskCommentView{{ID: "one", Mine: true, ViaAgent: true, Body: "hello"}}
 			}
@@ -467,7 +486,11 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			}
 			_ = out.Encode(d)
 		case "/api/projects/" + project + "/learning":
-			_ = out.Encode([]learningSnapshot{{User: uid, Project: project, Task: task, Version: version, Policy: learningPolicy{Revision: 1, Level: "restricted", LocalOnly: restricted.Load()}}})
+			level := "restricted"
+			if production {
+				level = "public"
+			}
+			_ = out.Encode([]learningSnapshot{{User: uid, Project: project, Task: task, Version: version, Policy: learningPolicy{Revision: 1, Level: level, LocalOnly: restricted.Load()}}})
 		case "/api/snapshot":
 			snapshots.Add(1)
 			manifest := []collab.ProjectManifestEntry{{Key: "node:" + task, Fingerprint: strings.Repeat("A", 64)}, {Key: "project", Fingerprint: strings.Repeat("B", 64)}}
@@ -518,6 +541,15 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	if reviewMode != "" {
 		threads[0].Model = "test:" + localReviewModel
 	}
+	if production {
+		threads[0].Model = "plugin:openai-codex-auth:openai-codex:main"
+		localModels.Store(false)
+		for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", gitBase + "team/demo.git"}} {
+			if err := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...).Run(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	wire := &ux34AgentRig{}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -529,6 +561,14 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			_ = json.NewEncoder(w).Encode(api.ThreadWithMessages{Thread: threads[0], Messages: []api.Message{}})
 		case "/api/collab/model-policy":
 			_ = json.NewEncoder(w).Encode(map[string]bool{"localOnly": localModels.Load()})
+		case "/api/collab/gitea/read":
+			_ = json.NewEncoder(w).Encode(api.CodePage{Provider: "gitea", Host: "https://git.test", User: "alice", Account: "100"})
+		case "/api/collab/gitea/inspect":
+			private := false
+			_ = json.NewEncoder(w).Encode(api.GiteaInspectResponse{
+				Provider: "gitea", Host: "https://git.test", Repo: "team/demo", Repository: "42", User: "alice", Account: "100", RepositoryPrivate: &private,
+				PullBundle: &api.GiteaPullBundle{PR: api.GiteaPullDetailSummary{Number: "7", Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), State: "open", CIState: "success"}, Diff: reviews.data["diff"]},
+			})
 		case "/ws/threads":
 			wire.serve(w, r)
 		default:
@@ -585,7 +625,14 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	key := a.linkKey()
 	book := linkBook{}
 	tree := linkTree{Root: workspace, RootPath: root, Path: root}
-	book.bind(workspace, tree.binding(linkIdentity{Project: project}, ""))
+	remote := ""
+	if production {
+		remote = "origin"
+		a.collab.gitea = gitBase
+		a.models = []api.Model{{ProviderID: "plugin:openai-codex-auth:openai-codex", ProviderType: "plugin", ID: "main"}, {ProviderID: "byok", ProviderType: "custom", ID: "model:review"}}
+		a.settingsTree = map[string]any{"collabAgent": map[string]any{"nativeEnabled": true, "advisorEnabled": true, "advisorModel": "byok:model:review"}}
+	}
+	book.bind(workspace, tree.binding(repo, remote))
 	book.attach(workspace, workspace, "bound", task, linkDigest(root))
 	if !book.save(key) {
 		t.Fatal("save")

@@ -35,6 +35,9 @@ func (g *panelGrant) localPilot() bool {
 }
 
 func (a *App) reviewAvailable(g *panelGrant) bool {
+	if g.agent.native {
+		return g.edge.Task != "" && g.agent.advisor != "" && g.productionPanel()
+	}
 	if !g.localPilot() || g.edge.Task == "" || g.model != "test:"+localReviewModel || os.Getenv("ALMA_G3_ROOT") == "" {
 		return false
 	}

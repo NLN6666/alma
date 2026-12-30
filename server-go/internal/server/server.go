@@ -420,7 +420,7 @@ func NewSecret() string {
 // adds ALMA_GO_BRIDGE_SECRET.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, Secret: NewSecret()}
-	cfg.Child.Env = s.p3Environment(cfg.Child.Env)
+	cfg.Child.Env = s.collabChildEnvironment(cfg.Child.Env)
 	ownports.Add(cfg.PublicPort)
 	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
 	s.Registry = router.New(cfg.Routes)
@@ -606,6 +606,7 @@ func New(cfg Config) *Server {
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
 	s.Proxy.ExtraHeaders = s.proxyLiveDeliveryHeaders
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
+	s.Bridge.AddrFor = s.nodeAddrFor
 	s.sysProxy = &sysproxy.Resolver{} // G359
 	s.herdrInstallProxy()
 	// G1: Go reads the enabled-plugin set itself (disk + database); with
@@ -2305,6 +2306,8 @@ func New(cfg Config) *Server {
 			Revoked:   func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
 			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 			Logf:      log.Printf,
+
+			CollabNativeOnly: func(ctx context.Context) bool { return s.readCollabAgent(ctx).nativeOnly() },
 		})
 		iabhost.Register(r, s.Iab)
 		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket

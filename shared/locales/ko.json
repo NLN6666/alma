@@ -1191,6 +1191,16 @@
             "system": "시스템",
             "more": "더 보기"
         },
+        "collabAgent": {
+            "nativeTitle": "네이티브 협업",
+            "nativeDesc": "접근할 수 있는 작업과 연결된 채팅에서 Alma가 협업 툴을 사용해요.",
+            "advisorTitle": "Advisor PR 검토",
+            "advisorDesc": "Alma는 배정된 PR의 공개 자료만 선택한 모델에 보내요. 작업에 연결된 채팅에서 \"Ask Advisor to review the current PR\"을 입력하세요. 보고서는 채팅에만 표시돼요.",
+            "modelTitle": "Advisor 모델",
+            "selectModel": "Advisor 모델 선택",
+            "modelUnavailable": "이 모델을 사용할 수 없어요. 다시 켜거나 다른 모델을 선택해 주세요.",
+            "noModels": "Provider 설정에서 Codex에 로그인한 뒤 모델을 켜거나 API provider의 모델을 켜 주세요."
+        },
         "generalGroups": {
             "models": "모델",
             "behavior": "동작",

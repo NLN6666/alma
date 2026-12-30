@@ -21,6 +21,7 @@ type panelTurn struct {
 	parent        context.Context
 	cancel        context.CancelFunc
 	reviewStarted atomic.Bool
+	review        atomic.Pointer[panelReviewCheck]
 	mu            sync.Mutex
 	flights       map[string]*panelFlight
 	generation    uint64
@@ -98,18 +99,19 @@ func (g *panelGrant) startBoundTurn(parent context.Context, summary map[string]a
 		names = append(names, "CollabRead", "CollabOpen")
 		if initial == "CollabReview" {
 			names = append(names, initial)
-		}
-		if g.start {
-			names = append(names, "CollabStartTask")
-		}
-		if g.comment {
-			names = append(names, "CollabComment")
-		}
-		if g.check {
-			names = append(names, "CollabChecklist")
-		}
-		if g.submit {
-			names = append(names, "CollabSubmit")
+		} else {
+			if g.start {
+				names = append(names, "CollabStartTask")
+			}
+			if g.comment {
+				names = append(names, "CollabComment")
+			}
+			if g.check {
+				names = append(names, "CollabChecklist")
+			}
+			if g.submit {
+				names = append(names, "CollabSubmit")
+			}
 		}
 	}
 	expires := time.Now().Add(20 * time.Minute)
@@ -162,8 +164,14 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 	var r nativeRequest
 	t := g.turn.Load()
 	denied := map[string]string{"error": "SCOPE_DENIED"}
-	if !g.localPilot() || len(raw) > 65536 || json.Unmarshal(raw, &r) != nil || r.Model != g.model || r.WorkspaceID != g.edge.Workspace || !g.live(t) ||
-		!g.client.CollabLocalModelsOnly(ctx) {
+	if len(raw) > 65536 || json.Unmarshal(raw, &r) != nil || r.Model != g.model || r.WorkspaceID != g.edge.Workspace || !g.live(t) {
+		return 403, denied
+	}
+	if g.agent.native {
+		if !g.productionPanel() {
+			return 403, denied
+		}
+	} else if !g.localPilot() || !g.client.CollabLocalModelsOnly(ctx) {
 		return 403, denied
 	}
 	current := func() bool {
@@ -171,6 +179,9 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 		return a.brIabPeek(func() {
 			thread := a.threadByID(g.thread)
 			ok = thread != nil && autoPanelTools(thread.Tools) && a.panelGrantFor(g.thread) == g && g.live(t)
+			if ok && g.agent.native {
+				ok = !thread.IsIncognito && thread.WorkspaceID != nil && *thread.WorkspaceID == g.edge.Workspace && a.cmpTools(g.thread).auto
+			}
 		}) && ok && ctx.Err() == nil
 	}
 	if r.Tool == "catalog" && r.Ref == "" && current() {
@@ -178,12 +189,19 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 			return 403, denied
 		}
 		catalog := map[string]any{"ref": t.ref, "tools": t.tools}
-		id, _, err := g.resolveBinding(ctx, g.edge.Task)
+		if g.agent.native {
+			catalog["production"] = true
+			if t.initial == "CollabReview" {
+				catalog["advisorModel"] = g.agent.advisor
+			}
+		}
+		id, _, err := g.resolveCurrentBinding(ctx, g.edge.Task, g.agent.native)
 		if err != nil || !current() {
 			return 403, denied
 		}
 		if g.edge.Task != "" {
-			if _, err := learningPost(ctx, g.panel, id, learningRequest{Op: "scope"}); err != nil || !current() {
+			scope, err := learningPost(ctx, g.panel, id, learningRequest{Op: "scope"})
+			if err != nil || scope.Policy.LocalOnly && !g.client.CollabLocalModelsOnly(ctx) || !current() {
 				return 403, denied
 			}
 			catalog["scope"] = "node"
@@ -234,12 +252,18 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 	} else if r.ResultFor != "" {
 		return 403, denied
 	}
+	if r.Tool == "review-check" && g.agent.native && r.Ref == t.ref && t.initial == "CollabReview" && current() {
+		return g.checkProductionReview(ctx, t, r, current)
+	}
 	if r.Ref != t.ref || !slices.Contains(t.tools, r.Tool) || !current() {
 		return 403, denied
 	}
 	if r.Tool == "CollabReview" {
 		if !r.fields() || !a.reviewAvailable(g) || !t.reviewStarted.CompareAndSwap(false, true) {
 			return 403, denied
+		}
+		if g.agent.native {
+			return g.beginProductionReview(ctx, t, current)
 		}
 		return a.authorizeReview(ctx, g, t, current)
 	}

@@ -618,6 +618,7 @@ func (a *App) applySettings(tree map[string]any) {
 		a.gd1ApplyNetwork()
 	} else {
 		a.settingsTree = next
+		a.invalidatePanelAgent()
 	}
 	a.sbApplySettings(next)
 	a.a2OnSettings(next) // a2_update.go

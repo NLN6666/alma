@@ -3,7 +3,23 @@ import { modelFetch, localModelMessage } from './model-destination';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { advisorEnabled, panelEnabled, enforceP3Configuration } from './mcp-stage';
+import { advisorEnabled, panelEnabled, enforceP3Configuration, productionPanelMode } from './mcp-stage';
+
+it('does not reinterpret a stripped pilot selector as a production opt-in', () => {
+    const clean = { APP_ROOT: '', VITE_PUBLIC: '' };
+    for (const value of ['', '0', '1']) {
+        const env = { ...clean, ALMA_COLLAB_NATIVE: value, ALMA_ADVISOR_DELEGATE: '0' };
+        expect(productionPanelMode(env)).toBe(false);
+        expect(enforceP3Configuration(env)).toEqual(['ALMA_COLLAB_NATIVE']);
+        expect(productionPanelMode(env)).toBe(false);
+        expect(env.ALMA_ADVISOR_DELEGATE).toBe('0');
+    }
+    expect(productionPanelMode({ ...clean, ALMA_G3_ROOT: '' })).toBe(false);
+    expect(productionPanelMode({ ...clean, ALMA_G1_GATE_EVIDENCE: '' })).toBe(false);
+    expect(productionPanelMode({ ...clean, ALMA_MCP_SEARCH: 'legacy' })).toBe(false);
+    expect(productionPanelMode({ ...clean, ALMA_MCP_POLICY: 'off' })).toBe(false);
+    expect(productionPanelMode(clean)).toBe(true);
+});
 
 it('requires the migration for historical evidence and revokes delegation on CLI drift', () => {
     const root = mkdtempSync(join(tmpdir(), 'alma-migration-'));

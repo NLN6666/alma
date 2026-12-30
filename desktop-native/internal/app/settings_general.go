@@ -103,6 +103,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 					s.toolThinkingRow(c, p)
 				},
 			}))
+			a.settingsCollabAgent(c, p)
 			vision := s.on("visionModel.enabled")
 			spec := sRowSpec{
 				title: T("settings.visionModel.title", "Vision Model"),

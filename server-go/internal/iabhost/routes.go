@@ -30,6 +30,10 @@ func Register(r *router.Registry, h *Hub) {
 		if !collabcaller.Valid(thread, r.Header.Get("X-Alma-Collab-Proof")) {
 			return httpx.ErrDefer
 		}
+		if h.cfg.CollabNativeOnly != nil && h.cfg.CollabNativeOnly(r.Context()) {
+			http.Error(w, "SCOPE_DENIED", http.StatusForbidden)
+			return nil
+		}
 		req, ok := httpx.JSONBody(r, body, over)
 		if !ok {
 			return httpx.ErrDefer

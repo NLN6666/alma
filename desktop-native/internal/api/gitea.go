@@ -380,22 +380,23 @@ type GiteaRepoSettingsData struct {
 }
 
 type GiteaInspectResponse struct {
-	Provider        string                   `json:"provider"`
-	Host            string                   `json:"host"`
-	Repo            string                   `json:"repo"`
-	Repository      string                   `json:"repository"`
-	User            string                   `json:"user"`
-	Account         string                   `json:"account"`
-	At              string                   `json:"at"`
-	Error           string                   `json:"error"`
-	FeatureDisabled bool                     `json:"featureDisabled"`
-	PullBundle      *GiteaPullBundle         `json:"pullBundle"`
-	ActionsOverview *GiteaActionsOverview    `json:"actionsOverview"`
-	JobLog          *GiteaActionsJobLogChunk `json:"jobLog"`
-	WikiPages       []GiteaWikiMeta          `json:"wikiPages"`
-	WikiPage        *GiteaWikiPage           `json:"wikiPage"`
-	Releases        []GiteaReleaseItem       `json:"releases"`
-	Settings        *GiteaRepoSettingsData   `json:"settings"`
+	RepositoryPrivate *bool                    `json:"repositoryPrivate,omitempty"`
+	Provider          string                   `json:"provider"`
+	Host              string                   `json:"host"`
+	Repo              string                   `json:"repo"`
+	Repository        string                   `json:"repository"`
+	User              string                   `json:"user"`
+	Account           string                   `json:"account"`
+	At                string                   `json:"at"`
+	Error             string                   `json:"error"`
+	FeatureDisabled   bool                     `json:"featureDisabled"`
+	PullBundle        *GiteaPullBundle         `json:"pullBundle"`
+	ActionsOverview   *GiteaActionsOverview    `json:"actionsOverview"`
+	JobLog            *GiteaActionsJobLogChunk `json:"jobLog"`
+	WikiPages         []GiteaWikiMeta          `json:"wikiPages"`
+	WikiPage          *GiteaWikiPage           `json:"wikiPage"`
+	Releases          []GiteaReleaseItem       `json:"releases"`
+	Settings          *GiteaRepoSettingsData   `json:"settings"`
 }
 
 type GiteaMutateResponse struct {

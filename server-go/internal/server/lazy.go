@@ -208,7 +208,6 @@ func (s *Server) lazyWire() {
 	s.Proxy.Demand = s.proxyDemand
 	s.Proxy.Track = s.parkTrack // G245
 	s.Bridge.Idle = s.nodeIdle
-	s.Bridge.AddrFor = s.nodeAddrFor // G358
 	// A threads-rt call pushed on the threads bridge while Node is waking
 	// (or up before every channel's upstream joined) waits for the
 	// handovers too, as a call through Addr does: Node's broadcast for it

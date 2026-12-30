@@ -595,6 +595,7 @@ func (a *App) loadModels(c *api.Client) {
 		a.models = ms
 		a.modelsLoaded = true
 		a.modelsGen++
+		a.invalidatePanelAgent()
 	})
 }
 
@@ -674,6 +675,7 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		a.settingsLoading = false
 		a.settingsLoadErr = ""
 		a.settingsTree = tree
+		a.invalidatePanelAgent()
 		a.tcEnsureSelectedCustoms(tree)
 		herdrApplySkipPerms(tree) // herdr_skipperms.go
 		// gb1_analytics.go: analyticsEnabled opt-in/out

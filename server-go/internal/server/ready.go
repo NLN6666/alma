@@ -127,7 +127,9 @@ func (s *Server) nodeAddr() string { return s.nodeAddrWhy("") }
 // nodeAddrFor (G358) is nodeAddr for a bridge call with a context: a
 // deferral's why in it goes into the wake reason.
 func (s *Server) nodeAddrFor(ctx context.Context) string {
-	return s.nodeAddrWhy(httpx.DeferWhyOf(ctx))
+	proxy.TraceBridge()
+	s.bridgeDemand(httpx.DeferWhyOf(ctx))
+	return s.nodeAddrWaitContext(ctx)
 }
 
 func (s *Server) nodeAddrWhy(why string) string {
@@ -147,15 +149,19 @@ func (s *Server) ptcNodeAddr(why string) string {
 
 // nodeAddrWait is Node's address once a woken child is ready.
 func (s *Server) nodeAddrWait() string {
+	return s.nodeAddrWaitContext(context.Background())
+}
+
+func (s *Server) nodeAddrWaitContext(parent context.Context) string {
 	if (s.early.Load() || s.lazy()) && !s.Child.Ready() {
-		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
+		ctx, cancel := context.WithTimeout(parent, nodeReadyTimeout)
 		_ = s.Child.WaitReady(ctx)
 		cancel()
 	}
 	if s.lazy() {
 		// What Node broadcasts for this call reaches the WebSocket clients
 		// Go took while Node was idle only once their upstreams are up.
-		ctx, cancel := context.WithTimeout(context.Background(), nodeReadyTimeout)
+		ctx, cancel := context.WithTimeout(parent, nodeReadyTimeout)
 		s.awaitHandovers(ctx)
 		cancel()
 	}

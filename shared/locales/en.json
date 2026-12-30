@@ -1191,6 +1191,16 @@
             "system": "System",
             "more": "More"
         },
+        "collabAgent": {
+            "nativeTitle": "Native collaboration",
+            "nativeDesc": "Let Alma use collaboration tools in chats linked to tasks you can access.",
+            "advisorTitle": "Advisor PR review",
+            "advisorDesc": "Alma sends only public evidence from your assigned PR to the selected model. In a chat linked to the task, say “Ask Advisor to review the current PR”. The report stays in chat.",
+            "modelTitle": "Advisor model",
+            "selectModel": "Choose an Advisor model",
+            "modelUnavailable": "This model is unavailable. Enable it again or choose another model.",
+            "noModels": "Enable a signed-in Codex model or an API provider model in Providers."
+        },
         "generalGroups": {
             "models": "Models",
             "behavior": "Behavior",

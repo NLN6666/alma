@@ -35,6 +35,7 @@ import { providerForModel } from './provider-key-routes';
 import { withResponsesMessageType } from './responses-message-type';
 import { withSessionHeaders } from './custom-session-headers';
 import { withModelExtraBody, withModelHeaders } from './model-overrides';
+import { resolveCustomApiFormat } from './gateway-model-hints';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
 // call names its own (withLLMRequestDefaults).
@@ -48,7 +49,9 @@ const copilotSdkCache = new Map<string, ReturnType<typeof createOpenAI>>();
  * Create an AI model instance for the given provider and model ID.
  * This is a shared utility used by tool-analysis, bash-analyzer, and other modules.
  */
-async function getRawAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
+type ModelContextOptions = { sessionId?: string; isolated?: boolean };
+
+async function getRawAIModel(provider: Provider, modelId: string, options?: ModelContextOptions) {
     requireDirectModel(provider.type);
     // A per-model key (alma-releases#894) stands in for the provider's own.
     provider = providerForModel(provider, modelId);
@@ -57,7 +60,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const openai = createOpenAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
+                fetch: withResponsesMessageType(options?.isolated ? openaiNetworkFetch : wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
             });
             return openai(modelId);
         }
@@ -73,7 +76,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             const google = createGoogleGenerativeAI({
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL || undefined,
-                fetch: wrapFetchWithGoogleThinkingLevelFallback(openaiNetworkFetch),
+                fetch: options?.isolated ? openaiNetworkFetch : wrapFetchWithGoogleThinkingLevelFallback(openaiNetworkFetch),
             });
             return google(modelId);
         }
@@ -119,7 +122,7 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 // Responses API uses the /openai/v1 data plane and should NOT send api-version.
                 apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                 useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
+                fetch: withResponsesMessageType(options?.isolated ? openaiNetworkFetch : wrapFetchWithRefusedParams(modelId, openaiNetworkFetch)),
             });
             return provider.isResponseAPI ? azure.responses(modelId) : azure.chat(modelId);
         }
@@ -284,7 +287,19 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
             // Per-model extra body fields (e.g. {"chat_template_kwargs": {"enable_thinking": false}})
             // merged into every JSON request body; the model-configured value wins.
             const baseFetch = withCustomUserAgent(customHeadersObj, openaiNetworkFetch);
-            const sendFetch = withModelExtraBody(modelEntry?.extraBody, baseFetch);
+            if (options?.isolated) {
+                // Match the main chat's gateway protocol without injecting
+                // extra body fields or retrying with refused parameters removed.
+                const format = resolveCustomApiFormat(provider, modelId);
+                const endpoint = { apiKey: provider.apiKey, baseURL: provider.baseURL!, headers: customHeadersObj };
+                if (format === 'anthropic') {
+                    return createAnthropic({ ...endpoint, fetch: baseFetch })(modelId);
+                }
+                if (format === 'openai-responses') {
+                    return createOpenAI({ ...endpoint, fetch: withResponsesMessageType(baseFetch) }).responses(modelId);
+                }
+            }
+            const sendFetch = options?.isolated ? baseFetch : withModelExtraBody(modelEntry?.extraBody, baseFetch);
             // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
             const customFetch: typeof fetch = provider.useMaxCompletionTokens
                 ? async (input, init) => {
@@ -313,7 +328,8 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, customFetch))),
+                fetch: options?.isolated ? customFetch :
+                    wrapFetchWithStreamUsageFallback(wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, customFetch))),
                 headers: customHeadersObj,
                 includeUsage: true,
             });
@@ -328,8 +344,13 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
  * Provider-independent model factory. Every caller, including channel bridges
  * and background/tool-model tasks, crosses the same multimodal boundary.
  */
-export async function getAIModel(provider: Provider, modelId: string, options?: { sessionId?: string }) {
-    return withLlmSession(withStreamingFallback(withUniversalMultimodalInput(await getRawAIModel(provider, modelId, options))));
+export async function getAIModel(provider: Provider, modelId: string, options?: ModelContextOptions) {
+    return wrapResolvedModel(await getRawAIModel(provider, modelId, options), options);
+}
+
+function wrapResolvedModel<T>(model: T, options?: ModelContextOptions): T {
+    const inputModel = withUniversalMultimodalInput(model);
+    return withLlmSession(options?.isolated ? inputModel : withStreamingFallback(inputModel));
 }
 
 /**
@@ -361,7 +382,7 @@ function applyUsageTracking<T>(model: T, providerId: string, modelId: string, us
  * For OpenAI SDK type, uses either Chat Completions API or Responses API
  * based on the sdkConfig.useResponsesAPI flag.
  */
-async function getAIModelForPluginProvider(providerId: string, modelId: string) {
+async function getAIModelForPluginProvider(providerId: string, modelId: string, options?: ModelContextOptions) {
     // Get SDK config and type from plugin provider
     const sdkConfig = await providerRegistry.getSDKConfig(providerId);
     const sdkType = providerRegistry.getSDKType(providerId);
@@ -372,13 +393,14 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
 
     // Create model using the appropriate SDK based on provider's sdkType
     // The custom fetch wrapper handles OAuth headers, request transformation, etc.
+    const pluginFetch = wrapFetchWithProxy(sdkConfig.fetch);
     switch (sdkType) {
         case 'google': {
             // Google Generative AI SDK (Gemini format)
             const google = createGoogleGenerativeAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithGoogleThinkingLevelFallback(wrapFetchWithProxy(sdkConfig.fetch)),
+                fetch: options?.isolated ? pluginFetch : wrapFetchWithGoogleThinkingLevelFallback(pluginFetch),
                 headers: sdkConfig.headers,
             });
             return google(modelId);
@@ -389,7 +411,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             const anthropic = createAnthropic({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithProxy(sdkConfig.fetch),
+                fetch: pluginFetch,
                 headers: sdkConfig.headers,
             });
             return anthropic(modelId);
@@ -401,7 +423,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
                 name: `plugin-${providerId}`,
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, wrapFetchWithProxy(sdkConfig.fetch))),
+                fetch: options?.isolated ? pluginFetch : wrapFetchWithCacheControlFallback(wrapFetchWithRefusedParams(modelId, pluginFetch)),
                 headers: sdkConfig.headers,
             });
             return compatible.chatModel(modelId);
@@ -413,7 +435,7 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
             const openai = createOpenAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
-                fetch: withResponsesMessageType(wrapFetchWithRefusedParams(modelId, wrapFetchWithProxy(sdkConfig.fetch))),
+                fetch: withResponsesMessageType(options?.isolated ? pluginFetch : wrapFetchWithRefusedParams(modelId, pluginFetch)),
                 headers: sdkConfig.headers,
             });
             // Use Responses API if explicitly requested by the plugin
@@ -470,8 +492,7 @@ export async function getProviderTypeById(providerId: string): Promise<string | 
 export async function getAIModelByProviderId(
     providerId: string,
     modelId: string,
-    options?: {
-        sessionId?: string;
+    options?: ModelContextOptions & {
         usage?: ModelUsageOption;
         /** A short tool-model call (picks, rewrite, title): ask for the least reasoning the provider allows (X: @Xezn_w). */
         minimalReasoning?: boolean;
@@ -482,7 +503,7 @@ export async function getAIModelByProviderId(
     return applyAuxReasoning(model, providerId, modelId);
 }
 
-async function getAIModelByProviderIdRaw(providerId: string, modelId: string, options?: { sessionId?: string; usage?: ModelUsageOption }) {
+async function getAIModelByProviderIdRaw(providerId: string, modelId: string, options?: ModelContextOptions & { usage?: ModelUsageOption }) {
     console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
         // Plugin provider - check authentication first
@@ -492,8 +513,8 @@ async function getAIModelByProviderIdRaw(providerId: string, modelId: string, op
         if (!isAuth) {
             return null;
         }
-        const model = await getAIModelForPluginProvider(providerId, modelId);
-        return applyUsageTracking(withLlmSession(withStreamingFallback(withUniversalMultimodalInput(model))), providerId, modelId, options?.usage);
+        const model = await getAIModelForPluginProvider(providerId, modelId, options);
+        return applyUsageTracking(wrapResolvedModel(model, options), providerId, modelId, options?.usage);
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');
@@ -501,7 +522,7 @@ async function getAIModelByProviderIdRaw(providerId: string, modelId: string, op
         if (!provider || !provider.enabled) {
             return null;
         }
-        let model = await getAIModel(provider, modelId, { sessionId: options?.sessionId });
+        let model = await getAIModel(provider, modelId, options);
         // A tool-model call to DeepSeek on OpenCode Go runs without thinking (Discord: Bmj0yp),
         // unless settings.toolModel.thinking lets it think.
         const usage = options?.usage;

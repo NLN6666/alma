@@ -212,6 +212,8 @@ var settingsExtra = []struct {
 	tab, anchor, key, fallback, keywords string
 	goos                                 string // only on this OS, when set
 }{
+	{"general", "settings-general-collab-native", "settings.collabAgent.nativeTitle", "Native collaboration", "CollabPanel native collaboration task tool 原生协作 协同 工具", ""},
+	{"general", "settings-general-collab-advisor", "settings.collabAgent.advisorTitle", "Advisor PR review", "advisor PR review pull request model Codex BYOK 审查 审核 评审 模型", ""},
 	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model", ""},
 	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate To", "translate translation", ""},
 	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login", ""},
@@ -374,6 +376,7 @@ func (a *App) settingsIndex() []settingsHit {
 	}
 	for _, it := range settingsExtra {
 		if it.goos != "" && it.goos != runtime.GOOS ||
+			strings.HasPrefix(it.anchor, "settings-general-collab-") && !a.collabAgentSettingsShown() ||
 			it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() ||
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue

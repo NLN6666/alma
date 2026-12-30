@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -14,6 +15,7 @@ import (
 // the row carries; goos limits a case to the OS that shows the row.
 var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"tool model", "settings-general-tool-model", ""},
+	{"native collaboration", "settings-general-collab-native", ""},
 	{"vision", "settings-general-vision-model", ""},
 	{"coding agent", "settings-general-coding-agent", ""},
 	{"open workspaces", "settings-general-editor", ""},
@@ -90,7 +92,8 @@ func TestSettingsGeneralSearchReachesEveryRow(t *testing.T) {
 		if got, want := sAdvOpen["general"], generalAdvancedAnchors[tc.anchor]; got != want {
 			t.Errorf("%q: Advanced open = %v, want %v", tc.query, got, want)
 		}
-		sh.frames(300) // the highlight ends
+		sh.tt.Advance(2400 * time.Millisecond) // let the highlight expire without repainting 300 idle frames
+		sh.frames(1)
 	}
 }
 

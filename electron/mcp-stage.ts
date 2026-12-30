@@ -9,6 +9,15 @@ export const panelAlternatives = new WeakMap<object, { preferNative: boolean; bl
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const read = (file: string) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
 
+const pilotSelectors = ['ALMA_COLLAB_NATIVE', 'ALMA_G3_ROOT', 'ALMA_G1_GATE_EVIDENCE'] as const;
+// Reject production after stripping an invalid inherited pilot request, too.
+const discardedPilot = new WeakSet<NodeJS.ProcessEnv>();
+
+export function productionPanelMode(env = process.env): boolean {
+    return !discardedPilot.has(env) && pilotSelectors.every(key => !Object.hasOwn(env, key)) &&
+        (env.ALMA_MCP_SEARCH || 'local') === 'local' && (env.ALMA_MCP_POLICY || 'on') === 'on';
+}
+
 function verifyArtifacts(root: string, artifacts: Record<string, string>): boolean {
     const raw = read(resolve(root, 'shared/mcp-g3/dev-migration.json'));
     if (digest(raw) !== '83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b') return false;
@@ -74,10 +83,12 @@ export function registerP3Builtins<T extends Record<string, unknown>>(tools: T):
 // Drop inherited activation requests before loading plugins or launching
 // workers. Status strings are diagnostic only, never proof of acceptance.
 export function enforceP3Configuration(env: NodeJS.ProcessEnv) {
+    const native = panelEnabled(env);
+    if (Object.hasOwn(env, 'ALMA_COLLAB_NATIVE') && !native) discardedPilot.add(env);
     const dropped = [
-        ...(panelEnabled(env) ? [] : ['ALMA_COLLAB_NATIVE']),
+        ...(native ? [] : ['ALMA_COLLAB_NATIVE']),
         'ALMA_ADVISOR',
-        ...(advisorEnabled(env) ? [] : ['ALMA_ADVISOR_LIVE', 'ALMA_ADVISOR_DELEGATE']),
+        ...(advisorEnabled(env) ? [] : ['ALMA_ADVISOR_LIVE', ...(env.ALMA_ADVISOR_DELEGATE === '0' ? [] : ['ALMA_ADVISOR_DELEGATE'])]),
     ].filter(key => Object.hasOwn(env, key));
     for (const key of dropped) delete env[key];
     return dropped;
