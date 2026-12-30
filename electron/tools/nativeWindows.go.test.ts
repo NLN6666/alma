@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -257,10 +257,7 @@ async function build(): Promise<string> {
     const prevPath = process.env.PATH;
     try {
         if (process.env.UPDATE_NATIVE_WINDOWS !== '1' && readFileSync(file, 'utf8').includes('ripgrep (rg) is not installed')) {
-            process.env.PATH = (prevPath ?? '')
-                .split(path.delimiter)
-                .filter(d => d && !existsSync(path.join(d, 'rg.exe')))
-                .join(path.delimiter);
+            process.env.PATH = '';
         }
         process.chdir(base);
         for (const [rel, content] of Object.entries(tree)) {

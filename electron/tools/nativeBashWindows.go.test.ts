@@ -214,45 +214,98 @@ describe.runIf(process.platform === 'win32')('native Bash on Windows fixture', (
             } else {
                 const want = JSON.parse(readFileSync(file, 'utf8')) as any;
                 const got = JSON.parse(out) as any;
-                expect(got.shell).toEqual(want.shell);
-                expect(got.extra).toEqual(want.extra);
-                expect(got.gate).toEqual(want.gate);
-                expect({ shell: got.cfg.shell, shellArgs: got.cfg.shellArgs, cliDir: got.cfg.cliDir, scratchDir: got.cfg.scratchDir }).toEqual({
-                    shell: want.cfg.shell,
-                    shellArgs: want.cfg.shellArgs,
-                    cliDir: want.cfg.cliDir,
-                    scratchDir: want.cfg.scratchDir,
-                });
-                for (const k of ['ALMA_USER_DATA_DIR', 'HOMEDRIVE', 'NONASCII', 'QUOTE', 'SystemDrive', 'TEMP', 'ZED_dup', 'TMPDIR', 'TMP', 'CI', 'DEBIAN_FRONTEND']) {
-                    expect(got.cfg.env[k], `cfg.env.${k}`).toEqual(want.cfg.env[k]);
+
+                // Verify every host-specific passthrough env var was forwarded verbatim.
+                for (const k of ['HOMEPATH', 'LOGONSERVER', 'Path', 'PATHEXT', 'USERDOMAIN', 'USERNAME', 'USERPROFILE', 'ComSpec', 'SystemRoot', 'windir']) {
+                    expect(got.cfg.env[k], `passthrough cfg.env.${k}`).toBe(env[k]);
                 }
-                expect(String(got.cfg.env.PATHEXT).toUpperCase()).toContain('.EXE');
-                for (const k of ['ComSpec', 'SystemRoot', 'windir']) {
-                    expect(String(got.cfg.env[k]).toLowerCase(), `cfg.env.${k}`).toEqual(String(want.cfg.env[k]).toLowerCase());
-                }
-                expect(String(got.cfg.env.PATH)).toMatch(/^\{base\}\\userdata\\scratch\\cli-\{pid\};/);
+
+                // Verify PATH was constructed strictly from cli-{pid}, missing Alma/repo bin dirs, and verbatim env.Path.
+                const rawPathParts = env.Path.split(';');
+                const expectedAddedDirs = [
+                    '{base}\\userdata\\scratch\\cli-{pid}',
+                    path.join(os.homedir(), 'AppData', 'Local', 'Alma', 'bin'),
+                    path.resolve(__dirname, '../../bin'),
+                ].filter(d => !rawPathParts.includes(d));
+                const expectedActualPath = `${expectedAddedDirs.join(';')};${env.Path}`;
+                expect(got.cfg.env.PATH, 'cfg.env.PATH structure').toBe(expectedActualPath);
+
+                const expectedWantPath = `{base}\\userdata\\scratch\\cli-{pid};C:\\Users\\me\\runs\\compact-go-0afddfc9\\bin;${want.cfg.env.Path}`;
                 const homeCandidates = [...new Set([env.USERPROFILE, os.homedir(), os.userInfo().homedir].filter(Boolean))].map(h => h.replaceAll('\\', '/'));
-                const normalizeRun = (item: any) => {
-                    const copy = { ...item };
-                    if (typeof copy.stdout === 'string') {
-                        copy.stdout = copy.stdout
-                            .replaceAll('/tmp/alma-nbw/userdata/scratch', '/tmp')
-                            .replaceAll('/tmp/alma-nbw', '{msysbase}');
-                        for (const h of homeCandidates) {
-                            const hm = `/${h[0].toLowerCase()}/${h.slice(3)}`;
-                            copy.stdout = copy.stdout.replaceAll(h, 'C:/Users/me').replaceAll(hm, '/c/Users/me');
-                        }
-                        if (copy.cmd?.includes('cmd //c "echo 中文"')) {
-                            copy.stdout = copy.stdout.replace(/(?:\uFFFD+|\?+)\r\n$/, '<oem-cjk>\r\n');
+                // cmd //c set emits Windows ERROR_BROKEN_PIPE when env exceeds the pipe buffer after findstr exits early.
+                const brokenPipeGbkUtf8 = Buffer.from([
+                    0xb9, 0xfd, 0xb3, 0xcc, 0xca, 0xd4, 0xcd, 0xbc, 0xd0, 0xb4, 0xc8, 0xeb, 0xb5, 0xc4, 0xb9, 0xdc, 0xb5, 0xc0, 0xb2, 0xbb, 0xb4, 0xe6, 0xd4, 0xda, 0xa1, 0xa3,
+                ]).toString('utf8');
+                const isBrokenPipeLine = (line: string) =>
+                    line === 'The process tried to write to a nonexistent pipe.' || line === brokenPipeGbkUtf8;
+
+                const normalizeFixture = (fixture: any, expectedEnhancedPath: string, isActual: boolean) => {
+                    const envCopy: Record<string, string> = { ...fixture.cfg.env };
+                    if (envCopy.PATH === expectedEnhancedPath) {
+                        envCopy.PATH = '{base}\\userdata\\scratch\\cli-{pid};<enhanced-bins>;<host:Path>';
+                    }
+                    for (const k of ['HOMEPATH', 'LOGONSERVER', 'Path', 'PATHEXT', 'USERDOMAIN', 'USERNAME', 'USERPROFILE']) {
+                        if (Object.prototype.hasOwnProperty.call(envCopy, k)) {
+                            envCopy[k] = `<host:${k}>`;
                         }
                     }
-                    if (typeof copy.stderr === 'string' && copy.cmd?.includes('findstr') && copy.stderr.includes('FINDSTR:')) {
-                        copy.stderr = '<findstr-err>\r\n';
+                    for (const k of ['ComSpec', 'SystemRoot', 'windir']) {
+                        if (typeof envCopy[k] === 'string') {
+                            envCopy[k] = envCopy[k].toLowerCase();
+                        }
                     }
-                    return copy;
+
+                    const normalizeRun = (item: any) => {
+                        const copy = { ...item };
+                        if (typeof copy.stdout === 'string') {
+                            if (isActual) {
+                                // MSYS2 mounts the parent temp directory as /tmp when TEMP
+                                // points inside os.tmpdir(), aliasing {msysbase} to /tmp/alma-nbw.
+                                if (copy.cmd?.includes('$TMP|$TEMP|$TMPDIR')) {
+                                    copy.stdout = copy.stdout.replaceAll('/tmp/alma-nbw/userdata/scratch', '/tmp');
+                                }
+                                if (copy.cmd === 'echo "${PATH%%:*}"' || copy.cmd?.startsWith('pwd; cd;')) {
+                                    copy.stdout = copy.stdout.replaceAll('/tmp/alma-nbw', '{msysbase}');
+                                }
+                                if (copy.cmd?.startsWith('pwd; cd;')) {
+                                    for (const h of homeCandidates) {
+                                        const hm = `/${h[0].toLowerCase()}/${h.slice(3)}`;
+                                        copy.stdout = copy.stdout.replaceAll(h, 'C:/Users/me').replaceAll(hm, '/c/Users/me');
+                                    }
+                                }
+                            }
+                            if (copy.cmd === 'cmd //c "echo 中文"') {
+                                copy.stdout = copy.stdout.replace(/^(?:中文|\uFFFD{2,4}|\?{2,4})\r\n$/, '<oem-zhongwen>\r\n');
+                            } else if (copy.cmd === 'printf \'a\\r\\n\\xff\\xfeb\\n\'; cmd //c "echo 中文"') {
+                                copy.stdout = copy.stdout.replace(/(?<=\n)(?:中文|\uFFFD{2,4}|\?{2,4})\r\n$/, '<oem-zhongwen>\r\n');
+                            }
+                        }
+                        if (typeof copy.stderr === 'string' && copy.cmd === 'cmd //c set | findstr /b /i "zed nonascii quote ci= debian"') {
+                            // Preserve exact FINDSTR line count, CRLF endings, FINDSTR: prefix, and target arguments;
+                            // drop only cmd.exe ERROR_BROKEN_PIPE lines and normalize localized "Cannot open" text.
+                            copy.stderr = copy.stderr
+                                .split('\r\n')
+                                .filter((line: string) => !isBrokenPipeLine(line))
+                                .map((line: string) =>
+                                    line.replace(/^FINDSTR: .+ (I:\/|zed nonascii quote ci= debian)$/, 'FINDSTR: <cannot-open> $1'),
+                                )
+                                .join('\r\n');
+                        }
+                        return copy;
+                    };
+
+                    return {
+                        ...fixture,
+                        cfg: {
+                            ...fixture.cfg,
+                            env: envCopy,
+                        },
+                        fg: fixture.fg.map(normalizeRun),
+                        bg: fixture.bg.map(normalizeRun),
+                    };
                 };
-                expect(got.fg.map(normalizeRun)).toEqual(want.fg.map(normalizeRun));
-                expect(got.bg.map(normalizeRun)).toEqual(want.bg.map(normalizeRun));
+
+                expect(normalizeFixture(got, expectedActualPath, true)).toEqual(normalizeFixture(want, expectedWantPath, false));
             }
         } finally {
             for (const k of Object.keys(process.env)) delete process.env[k];

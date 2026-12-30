@@ -18,7 +18,7 @@ import {
     type InactivityTimerResetRef,
 } from './stream-inactivity';
 import { parseThreadWindow } from './threadWindow';
-import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
+import { parseWslList, posixFolder, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import { fatalProviderError, getRetryAfterMs, RETRY_AFTER_CAP_MS, retryAfterExceedsCap } from './retry-classify';
@@ -40159,6 +40159,7 @@ ${memoryList}`;
             const run = promisify(execFile);
             const ws = await resolveWorkspaceForPath(req.body?.path, {
                 isDirectory: p => {
+                    if (process.platform === 'win32' && posixFolder(p) !== null) return false;
                     try {
                         return fs.statSync(p).isDirectory();
                     } catch {

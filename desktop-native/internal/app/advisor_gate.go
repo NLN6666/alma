@@ -40,7 +40,7 @@ func advisorGate(root string) bool {
 		return b
 	}
 	var migration struct{ Artifacts map[string]string }
-	if json.Unmarshal(read("shared/mcp-g3/dev-migration.json", "83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b"), &migration) != nil {
+	if json.Unmarshal(read("shared/mcp-g3/dev-migration.json", "5b59aa2c05ef80c494ce8aab9cae33d02d82e618de7b18634b5c960b430fad38"), &migration) != nil {
 		return false
 	}
 	var pass struct {

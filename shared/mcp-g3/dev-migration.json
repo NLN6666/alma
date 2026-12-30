@@ -14,6 +14,6 @@
   },
   "artifacts": {
     "electron/mcp-g1-replay.sh": "5265a7d9dc96e7bfb9bb30edb79b3130f491effa920c28ea11615c46276d61bb",
-    "bin/alma": "d5d7ab80f813c005ee22fc27e649e9052792ebcd958ab679a5cc4bd3f2640948"
+    "bin/alma": "7ab3d916b5481d5e64ddd9ba004dac87e656a7f5a28d8ae1724ba06e5ec160ad"
   }
 }

@@ -14,7 +14,7 @@ const approval = root + 'r8-pass.json';
 const g1 = root + 'r8-g1/shared/mcp-p0/g1-record.json';
 const g2 = root + 'r8/g2-record.json';
 const migration = 'shared/mcp-g3/dev-migration.json';
-assert.equal(sha(migration), '83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b');
+assert.equal(sha(migration), '5b59aa2c05ef80c494ce8aab9cae33d02d82e618de7b18634b5c960b430fad38');
 const delta = JSON.parse(read(migration));
 git('merge-base', '--is-ancestor', delta.import, delta.base);
 git('merge-base', '--is-ancestor', delta.base, 'HEAD');

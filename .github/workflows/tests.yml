@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ (github.repository == 'NLN6666/alma' && github.base_ref == 'dev') && '24.22.2' || '22' }}
           cache: pnpm
 
       - name: Install dependencies
@@ -86,7 +86,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ (github.repository == 'NLN6666/alma' && github.base_ref == 'dev') && '24.22.2' || '22' }}
           cache: pnpm
 
       - name: Install dependencies (scripts skipped)

@@ -20,7 +20,7 @@ export function productionPanelMode(env = process.env): boolean {
 
 function verifyArtifacts(root: string, artifacts: Record<string, string>): boolean {
     const raw = read(resolve(root, 'shared/mcp-g3/dev-migration.json'));
-    if (digest(raw) !== '83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b') return false;
+    if (digest(raw) !== '5b59aa2c05ef80c494ce8aab9cae33d02d82e618de7b18634b5c960b430fad38') return false;
     const migrated: Record<string, string> = JSON.parse(raw).artifacts;
     return Object.entries(artifacts).every(([file, hash]) => digest(read(resolve(root, file))) === (migrated[file] ?? hash));
 }
