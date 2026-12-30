@@ -2517,7 +2517,23 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				if t.steeringPending() {
 					goto checkSteering
 				}
-				if advice != "" && t.advisorReviewCurrent(req) {
+				publishReview := func(text string) {
+					msg := *latest
+					msg.Parts = append(slices.Clone(latest.Parts), ai.UIMessagePart{Type: "text", Text: "\n\n" + text, State: "done"})
+					t.publishSnapshotDelta(tr, msg.Parts)
+					t.writeStream(&msg, false)
+					t.flushPending()
+					t.reindex("settle", t.storageID)
+					now := epochMsFine(time.Now())
+					lastStr = &now
+				}
+				if req.ACP {
+					// External agents own their tool loop. Publish the attributed
+					// text instead of sending them another prompt.
+					if advice != "" && t.advisorReviewCurrent(req) {
+						publishReview(advice)
+					}
+				} else if advice != "" && t.advisorReviewCurrent(req) {
 					headers := baseHeaders
 					if fast := t.stepFastHeaders(baseHeaders, supportsFast, initialFastVal, initialFastSet); fast != nil {
 						headers = fast
@@ -2549,15 +2565,8 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 						goto checkSteering
 					}
 					if currentCorrection {
-						msg := *latest
-						msg.Parts = append(slices.Clone(latest.Parts), ai.UIMessagePart{Type: "text", Text: "\n\n" + correction, State: "done"})
-						t.publishSnapshotDelta(tr, msg.Parts)
-						t.writeStream(&msg, false)
-						t.flushPending()
-						t.reindex("settle", t.storageID)
+						publishReview(correction)
 						steps = append(steps, step)
-						now := epochMsFine(time.Now())
-						lastStr = &now
 					}
 				}
 			}

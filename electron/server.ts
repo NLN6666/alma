@@ -34529,7 +34529,7 @@ ${memoryList}`;
             }
 
             let correction: string | undefined;
-            if (turn.advisorInput && !isAcpProvider && !isLeadThread(threadId) && !turn.capturedStreamError &&
+            if (turn.advisorInput && !isLeadThread(threadId) && !turn.capturedStreamError &&
                 hasVisibleAssistantOutput && (allSteps.at(-1)?.finishReason === 'stop' ||
                     (isGeminiTextModel && allSteps.at(-1)?.finishReason === 'tool-calls' &&
                         allSteps.at(-1)?.toolCalls?.length === 1 && allSteps.at(-1).toolCalls[0].toolName === 'AttemptCompletion'))) {
@@ -34548,8 +34548,10 @@ ${memoryList}`;
                     });
                     const catalog = wrapToolsWithHooks(Object.fromEntries(exact.map(key => [key, available[key]])));
                     return bindMainTurn(catalog, thread, providerId, signal, exact, [], exact, false).catalog;
-                }, interrupted);
-                if (advice) {
+                }, interrupted, isAcpProvider);
+                if (advice && isAcpProvider) {
+                    correction = advice;
+                } else if (advice) {
                     const response = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS).catch(() => undefined);
                     if (response?.messages && !interrupted()) {
                         const base = continuationBase(currentModelMessages, response.messages, latestStepInput, allSteps);

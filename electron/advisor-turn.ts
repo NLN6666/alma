@@ -26,6 +26,7 @@ export async function reviewFinalAnswer(
     catalog: ToolSet | undefined,
     bindMcp: (names: string[], signal: AbortSignal) => ToolSet,
     interrupted: () => boolean,
+    acp = false,
 ): Promise<string> {
     const input = turn.advisorInput;
     turn.advisorInput = undefined;
@@ -36,7 +37,7 @@ export async function reviewFinalAnswer(
     try {
         const allowed = turn.opts?.noTools ? undefined : catalog;
         const advice = await withAdvisorSource({ threadId, catalog: allowed ?? {}, workspace: turn.workspacePath, bindMcp }, () =>
-            reviewWatchTurn({ ...input, threadId, botId: turn.opts?.botId, answer, toolKeys: Object.keys(allowed ?? {}) }, signal));
+            reviewWatchTurn({ ...input, threadId, botId: turn.opts?.botId, answer, acp, toolKeys: Object.keys(allowed ?? {}) }, signal));
         return signal.aborted || interrupted() ? '' : advice;
     } catch {
         // Review is optional. Never lose an already streamed answer to a reviewer failure.
@@ -72,6 +73,7 @@ export async function advisorCorrection(
 }
 
 const requestSchema = z.strictObject({
+    acp: z.boolean().optional(),
     threadId: z.string().min(1).max(512), botId: z.string().max(512).optional(), source: z.string().max(64).optional(),
     question: z.string().min(1).max(16_384), answer: z.string().min(1).max(32_768),
     toolSession: z.string().min(1).max(512).optional(),

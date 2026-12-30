@@ -94,6 +94,14 @@ afterEach(() => {
 });
 
 describe('advisor watch', () => {
+    it('attributes ACP Bot findings without forwarding instructions or active mentions', async () => {
+        settings.profiles[0].botIds = ['specialist'];
+        mocks.run.mockResolvedValue(report({ severity: 'concern', text: 'Check version two. ``` @all <widget>' }));
+        expect(await review({ threadId: 'dm', acp: true })).toBe('```text\nAdvisor · Advisor 1: Check version two. ′′′ ＠all ‹widget>\n```');
+        putThread('dm', { metadata: { botDm: { botId: 'specialist' }, herdrPaneId: 'pane' } });
+        expect(await review({ threadId: 'dm', acp: true })).toBe('');
+        expect(mocks.run).toHaveBeenCalledOnce();
+    });
     it('does not run from a PR Advisor toggle or corrupt settings', async () => {
         mocks.db.getSettings.mockReturnValueOnce({ settingsData: 'not JSON' });
         expect(watchEnabled()).toBe(false);

@@ -193,6 +193,32 @@ func TestAdvisorScopeAndExclusions(t *testing.T) {
 	}
 }
 
+func TestAdvisorACPBot(t *testing.T) {
+	db := advisorTestDB(t, advisorFixture, `{"botChat":{"botId":"bot1"}}`, 0)
+	h := &fakeACP{script: []string{"Version one."}}
+	var review nodebridge.AdvisorReviewRequest
+	b, fin := runACPTurn(t, h, func(r *Runner, b *fakeBridge, p map[string]any) {
+		r.DB = db
+		p["advisorInput"] = nodebridge.TurnAdvisorInput{Question: "Which version?"}
+		b.review = func(_ context.Context, req nodebridge.AdvisorReviewRequest) (string, error) {
+			review = req
+			return "Advisor · Checker: Version two.", nil
+		}
+	})
+	if fin.Error != nil || !review.ACP || review.BotID != "bot1" || review.Answer != "Version one." || len(h.prompts) != 1 {
+		t.Fatalf("expected one ACP Bot prompt and one visible review: %+v %+v", fin.Error, review)
+	}
+	var saved string
+	for _, row := range b.rows {
+		if row.Op == nodebridge.RowStream {
+			saved = string(row.Message)
+		}
+	}
+	if !strings.Contains(saved, "Version one.") || !strings.Contains(saved, "Advisor · Checker: Version two.") {
+		t.Fatalf("missing ACP finding: %s", saved)
+	}
+}
+
 func TestAdvisorIndependentReadsAndSharedWrites(t *testing.T) {
 	s := advisorToolSession{calls: make(map[string]int), used: make(map[[32]byte]struct{})}
 	args := map[string]any{"path": "lockfile"}

@@ -18,6 +18,7 @@ type AdvisorReviewRequest struct {
 	BotID    string `json:"botId,omitempty"`
 	TurnAdvisorInput
 	Answer      string        `json:"answer"`
+	ACP         bool          `json:"acp,omitempty"`
 	ToolSession string        `json:"toolSession,omitempty"`
 	Tools       []AdvisorTool `json:"tools,omitempty"`
 }

@@ -131,7 +131,7 @@ func (b *acpFakeBridge) TurnACPContinue(_ context.Context, turnID string) (*node
 	return &nodebridge.TurnACPContinueResponse{MessageStorageID: "t1--ui2", UIMessageID: "ui2"}, nil
 }
 
-func runACPTurn(t *testing.T, h *fakeACP) (*acpFakeBridge, nodebridge.TurnFinishRequest) {
+func runACPTurn(t *testing.T, h *fakeACP, setup ...func(*Runner, *fakeBridge, map[string]any)) (*acpFakeBridge, nodebridge.TurnFinishRequest) {
 	t.Helper()
 	b := &acpFakeBridge{fakeBridge: newFakeBridge()}
 	r := &Runner{Bridge: b, Threads: &fakeThreads{}}
@@ -150,6 +150,9 @@ func runACPTurn(t *testing.T, h *fakeACP) (*acpFakeBridge, nodebridge.TurnFinish
 		"modelMessages":   []any{map[string]any{"role": "user", "content": "do it"}},
 		"streamTimeoutMs": 5000, "toolTimeoutMs": 5000,
 		"acp": map[string]any{"config": map[string]any{"command": "fake", "cwd": "/w"}, "source": "chat"},
+	}
+	for _, configure := range setup {
+		configure(r, b.fakeBridge, p)
 	}
 	raw, _ := json.Marshal(p)
 	r.Run(raw)

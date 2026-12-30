@@ -202,7 +202,7 @@ func advisorCompleted(last *ai.StepResult, latest *ai.UIMessage, geminiCompletio
 func (t *turn) advisorRequest(latest *ai.UIMessage) (nodebridge.AdvisorReviewRequest, advisorReviewer, map[string]nodebridge.TurnTool) {
 	p := t.p
 	reviewer, ok := t.r.Bridge.(advisorReviewer)
-	if !ok || p.BgResume || p.IsAcpProvider || p.ACP != nil || t.bashCtx != nil || t.steerFolded || latest == nil {
+	if !ok || p.BgResume || t.bashCtx != nil || t.steerFolded || latest == nil {
 		return nodebridge.AdvisorReviewRequest{}, nil, nil
 	}
 	input := p.AdvisorInput
@@ -244,6 +244,7 @@ func (t *turn) advisorRequest(latest *ai.UIMessage) (nodebridge.AdvisorReviewReq
 		return nodebridge.AdvisorReviewRequest{}, nil, nil
 	}
 	req := nodebridge.AdvisorReviewRequest{ThreadID: p.ThreadID, BotID: botID, TurnAdvisorInput: reviewInput, Answer: answer}
+	req.ACP = p.IsAcpProvider || p.ACP != nil
 	if slices.ContainsFunc(p.Tools, func(def nodebridge.TurnTool) bool { return def.Name == "CollabReview" && def.Panel != nil }) {
 		return nodebridge.AdvisorReviewRequest{}, nil, nil
 	}
