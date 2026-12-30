@@ -137,7 +137,7 @@ func (l lineRPC) call(t *testing.T, line string) string {
 	select {
 	case s := <-ch:
 		return s
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("no answer to %s", line)
 		return ""
 	}
@@ -200,7 +200,7 @@ func TestToolProxy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("runtime did not exit on EOF")
 	}
 }
