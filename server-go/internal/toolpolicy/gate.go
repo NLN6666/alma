@@ -51,7 +51,7 @@ const approvedG1 = "998d6ed8fe9e799ba2c226167807e8281a778cb818260a77700f79e49f0e
 func MigrationArtifacts(root *os.Root) (map[string]string, error) {
 	raw, err := root.ReadFile("shared/mcp-g3/dev-migration.json")
 	var migration struct{ Artifacts map[string]string }
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))) != "5b59aa2c05ef80c494ce8aab9cae33d02d82e618de7b18634b5c960b430fad38" ||
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))) != "83454686c2dec9848c49d31f6d49331eb704b677efe16f87a8de80107c681e4b" ||
 		json.Unmarshal(raw, &migration) != nil {
 		return nil, fmt.Errorf("G1_GATE_INVALID: missing or unapproved dev migration")
 	}

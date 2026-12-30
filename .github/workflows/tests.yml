@@ -31,6 +31,13 @@ jobs:
           GIT_CONFIG_KEY_1: core.eol
           GIT_CONFIG_VALUE_1: lf
 
+      - name: Fetch migration baseline CLI object for gate tests
+        shell: bash
+        run: |
+          if ! git cat-file -e 1cce255b2732e97398401c662a41a6ff323f5cbe:bin/alma 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin 1cce255b2732e97398401c662a41a6ff323f5cbe
+          fi
+
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4
