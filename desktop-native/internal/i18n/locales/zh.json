@@ -9,7 +9,66 @@
         "showDigest": "查看最近活动摘要",
         "recorderSettings": "打开活动记录器设置…",
         "settings": "设置",
-        "quit": "退出 Alma"
+        "backgroundDelivery": "后台自动交付",
+        "backgroundStopped": "后台自动交付 • 已停止",
+        "openCollab": "打开协作状态",
+        "pauseAllBackground": "暂停全部后台任务",
+        "stopAllBackground": "停止全部后台交付",
+        "quit": "退出 Alma",
+        "quitStopBackground": "退出并停止后台"
+    },
+    "delivery": {
+        "mode": {
+            "observe": "观察",
+            "assisted": "辅助",
+            "autonomous": "自主"
+        },
+        "leave": {
+            "pauseOnLeave": "离开即暂停",
+            "continueClaimed": "仅继续已领取任务",
+            "acceptNew": "允许后台接新任务"
+        },
+        "settings": {
+            "title": "后台试运行模式与离开策略",
+            "desc": "实际执行取试运行模式、离开策略、本机授权与面板策略的交集；模式不会自动升级。",
+            "trialMode": "试运行模式",
+            "leavePolicy": "离开项目页后",
+            "allowLockScreen": "锁屏期间允许模型调用与写入（默认关闭）"
+        },
+        "sidebar": {
+            "label": "后台交付",
+            "approvals": "待审批",
+            "paused": "已暂停",
+            "stopped": "后台交付已停止"
+        },
+        "actions": {
+            "pauseAll": "全部暂停"
+        },
+        "recap": {
+            "title": "离开期间回顾",
+            "markRead": "标记已阅",
+            "dataGap": "部分数据可能不完整（离线或费用未结算）",
+            "pendingApproval": "待审批",
+            "review": "去核对",
+            "paused": "已暂停",
+            "inspect": "查看",
+            "approved": "已验收",
+            "costUnknown": "费用未结算"
+        },
+        "closeWarn": {
+            "title": "后台自动交付运行中",
+            "message": "关闭窗口将终止当前后台交付进程。",
+            "detail": "如需关闭窗口后继续由已授权分身执行，请开启“关闭时最小化到托盘”。",
+            "cancel": "保持打开",
+            "confirm": "关闭并停止后台"
+        },
+        "p13": {
+            "title": "统一身份与设备",
+            "localOnly": "仅本地使用：不注册设备、不发现他人设备、不上传本地历史。"
+        },
+        "p14": {
+            "title": "项目分身群组策略"
+        }
     },
     "personal": {
         "notice": {

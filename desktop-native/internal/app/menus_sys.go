@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 )
 
 // The window- and app-level behaviour electron/main.ts gives the main
@@ -59,9 +60,18 @@ func (a *App) SetupSystem() {
 	a.menusAppMenu()
 	menusContextMenu()
 	a.menusLinks()
-	mygo.Power.OnSuspend(func() { a.update(func() { a.menus.sys.suspended = true }) })
+	mygo.Power.OnSuspend(func() {
+		a.update(func() {
+			a.menus.sys.suspended = true
+			// OS sleep/lock events are forwarded exclusively by server-go's nativepower
+			// so generation is never bumped twice.
+		})
+	})
 	mygo.Power.OnResume(func() {
-		a.update(func() { a.menus.sys.suspended, a.menus.sys.resumedAt = false, time.Now() })
+		a.update(func() {
+			a.menus.sys.suspended, a.menus.sys.resumedAt = false, time.Now()
+			a.deliveryRefresh(true)
+		})
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.menus.sys.quitting = true })
 	a.c3WillQuitHooks() // c3_quit.go: app.willQuit plugin hooks
@@ -102,6 +112,8 @@ func (a *App) menusShowWindow() {
 	winBringOnScreen(a.win) // win_onscreen.go
 	a.win.Show()
 	a.win.Focus()
+	a.deliveryNoteForeground(true, delivery.LeaveReasonNone)
+	a.deliveryRefresh(true)
 }
 
 // menusShowWindowSilent maps the main window without stealing focus, used

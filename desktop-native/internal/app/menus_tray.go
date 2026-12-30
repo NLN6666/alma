@@ -2,6 +2,7 @@ package app
 
 import (
 	_ "embed"
+	"fmt"
 	"log"
 	"runtime"
 	"time"
@@ -135,6 +136,10 @@ func (a *App) menusTrayMenu() {
 	if s.recStore {
 		key += "+store"
 	}
+	if a.deliveryHasScopes() {
+		st := a.deliveryStatus()
+		key += fmt.Sprintf("+bg:%d:%v", len(st.Scopes), st.ExplicitStopAll)
+	}
 	// The language is part of the key: a switch in Settings rebuilds the
 	// menu in the new language.
 	key += "+" + i18n.Catalog()
@@ -161,7 +166,7 @@ func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { a.update(fn) }
 	}
-	return []*mygo.MenuItem{
+	items := []*mygo.MenuItem{
 		{Label: i18n.T("tray.showApp", "Show Alma"), Click: click(a.menusShowWindow)},
 		{Label: i18n.T("tray.quickChat", "Quick Chat"), Click: click(a.qwQcShow)}, // qw_a3.go
 		mygo.Separator(),
@@ -172,13 +177,47 @@ func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
 		}},
 		mygo.Separator(),
 		{Label: i18n.T("tray.settings", "Settings"), Click: click(func() { a.showSettings("", "") })},
+	}
+	if a.deliveryHasScopes() {
+		bgSt := a.deliveryStatus()
+		bgLabel := fmt.Sprintf("%s (%d)", i18n.T("tray.backgroundDelivery", "Background delivery"), len(bgSt.Scopes))
+		if bgSt.ExplicitStopAll {
+			bgLabel = i18n.T("tray.backgroundStopped", "Background delivery • stopped")
+		}
+		items = append(items,
+			mygo.Separator(),
+			&mygo.MenuItem{Label: bgLabel, Submenu: []*mygo.MenuItem{
+				{Label: i18n.T("tray.openCollab", "Open collaboration status"), Click: click(func() {
+					a.menusShowWindow()
+					a.collab.shown = true
+				})},
+				{Label: i18n.T("tray.pauseAllBackground", "Pause all background tasks"), Click: click(func() {
+					a.deliveryPauseAll("tray_pause_all")
+				})},
+				{Label: i18n.T("tray.stopAllBackground", "Stop all background delivery"), Click: click(a.deliveryExplicitStopAll)},
+			}},
+		)
+	}
+	items = append(items,
 		mygo.Separator(),
-		{Label: i18n.T("tray.quit", "Quit Alma"), Click: func(*mygo.MenuItem, *mygo.Window) {
+		&mygo.MenuItem{Label: i18n.T("tray.quit", "Quit Alma"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.menus.sys.quitting = true // isIntentionalQuit
 			lcNoteQuit("tray-menu", nil)
 			mygo.App.Quit()
 		}},
+	)
+	if a.deliveryHasScopes() {
+		items = append(items, &mygo.MenuItem{
+			Label: i18n.T("tray.quitStopBackground", "Quit and stop background"),
+			Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.deliveryExplicitStopAll()
+				a.menus.sys.quitting = true
+				lcNoteQuit("tray-menu-stop-bg", nil)
+				mygo.App.Quit()
+			},
+		})
 	}
+	return items
 }
 
 // menusTrayTicker is the 10s label refresh: the recorder's state from

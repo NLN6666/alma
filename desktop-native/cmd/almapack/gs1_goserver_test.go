@@ -19,3 +19,15 @@ func TestGs1Ldflags(t *testing.T) {
 		t.Fatalf("whitespace version should not inject ldflags, got %q", got)
 	}
 }
+
+func TestGs1DeliverySiblingRel(t *testing.T) {
+	if got := gs1DeliveryRel("windows"); got != "alma-server/go/alma-delivery.exe" {
+		t.Fatalf("windows delivery rel = %q", got)
+	}
+	if got := gs1DeliveryRel("linux"); got != "alma-server/go/alma-delivery" {
+		t.Fatalf("linux delivery rel = %q", got)
+	}
+	if got := gs1DeliveryRel("darwin"); got != "alma-server/go/alma-delivery" {
+		t.Fatalf("darwin delivery rel = %q", got)
+	}
+}

@@ -9,7 +9,66 @@
         "showDigest": "최근 활동 요약 표시",
         "recorderSettings": "Activity Recorder 설정 열기…",
         "settings": "설정",
-        "quit": "Alma 종료"
+        "backgroundDelivery": "백그라운드 전달",
+        "backgroundStopped": "백그라운드 전달 • 중지됨",
+        "openCollab": "협업 상태 열기",
+        "pauseAllBackground": "모든 백그라운드 작업 일시 중지",
+        "stopAllBackground": "모든 백그라운드 전달 중지",
+        "quit": "Alma 종료",
+        "quitStopBackground": "종료 및 백그라운드 중지"
+    },
+    "delivery": {
+        "mode": {
+            "observe": "관찰",
+            "assisted": "보조",
+            "autonomous": "자율"
+        },
+        "leave": {
+            "pauseOnLeave": "이탈 시 일시 중지",
+            "continueClaimed": "수령한 작업만 계속",
+            "acceptNew": "백그라운드에서 새 작업 수령 허용"
+        },
+        "settings": {
+            "title": "백그라운드 실행 모드 및 이탈 정책",
+            "desc": "실제 실행은 시범 모드, 이탈 정책, 로컬 권한, 패널 정책의 교집합을 따르며 모드는 자동으로 승격되지 않아요.",
+            "trialMode": "시범 모드",
+            "leavePolicy": "프로젝트를 떠날 때",
+            "allowLockScreen": "잠금 화면에서 모델 호출 및 쓰기 허용 (기본 꺼짐)"
+        },
+        "sidebar": {
+            "label": "백그라운드 전달",
+            "approvals": "승인 필요",
+            "paused": "일시 중지됨",
+            "stopped": "백그라운드 전달 중지됨"
+        },
+        "actions": {
+            "pauseAll": "모두 일시 중지"
+        },
+        "recap": {
+            "title": "자리를 비운 동안의 요약",
+            "markRead": "확인 완료",
+            "dataGap": "일부 데이터가 불완전할 수 있어요 (오프라인 또는 비용 미정산)",
+            "pendingApproval": "승인 필요",
+            "review": "검토",
+            "paused": "일시 중지됨",
+            "inspect": "열기",
+            "approved": "승인 완료",
+            "costUnknown": "비용 미정산"
+        },
+        "closeWarn": {
+            "title": "백그라운드 전달 실행 중",
+            "message": "창을 닫으면 백그라운드 전달이 중지돼요.",
+            "detail": "창을 닫은 뒤에도 계속 실행하려면 트레이로 닫기 설정을 켜 주세요.",
+            "cancel": "계속 열어 두기",
+            "confirm": "닫고 백그라운드 중지"
+        },
+        "p13": {
+            "title": "통합 계정 및 컴퓨터",
+            "localOnly": "로컬 전용 모드: 기기 등록, 탐색, 로컬 기록 업로드를 하지 않아요."
+        },
+        "p14": {
+            "title": "프로젝트 봇 룸 정책"
+        }
     },
     "personal": {
         "notice": {

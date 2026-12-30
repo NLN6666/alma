@@ -86,6 +86,12 @@ type App struct {
 	postQuiet  func(func()) // tests: where updateIf sends it, not redrawing
 	qh         quitHold     // ux14_quithold.go
 	msgPass    msgPass      // msg_pass.go
+	// deliveryControlMu guards the per-launch loopback Go sidecar control token
+	// handed in from main.go. Never persisted, never sent to any other host.
+	deliveryControlMu    sync.Mutex
+	deliveryControlBase  string
+	deliveryControlToken string
+
 	client     *api.Client
 	swarmBell  hdcBell // hdc_swarm.go: rung on swarm_changed
 	socket     *api.Socket
@@ -452,9 +458,30 @@ func (a *App) onSocketEvent(ev api.Event) {
 	a.update(func() { a.handleEvent(ev) })
 }
 
+// SetDeliveryControlAuth binds the per-launch ALMA_DELIVERY_CONTROL_TOKEN
+// exclusively to the exact loopback Go sidecar BaseURL started by MyGo.
+func (a *App) SetDeliveryControlAuth(baseURL, token string) {
+	a.deliveryControlMu.Lock()
+	a.deliveryControlBase = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	a.deliveryControlToken = strings.TrimSpace(token)
+	a.deliveryControlMu.Unlock()
+}
+
+func (a *App) deliveryControlAuth() (baseURL, token string) {
+	a.deliveryControlMu.Lock()
+	defer a.deliveryControlMu.Unlock()
+	return a.deliveryControlBase, a.deliveryControlToken
+}
+
 // Connect starts syncing with the backend at base. Safe from any goroutine.
 func (a *App) Connect(base string) {
 	client := api.NewClient(base)
+	if !webBuild {
+		if cBase, cTok := a.deliveryControlAuth(); cTok != "" && cBase != "" && strings.TrimRight(strings.TrimSpace(base), "/") == cBase {
+			client.DeliveryControlBase = cBase
+			client.DeliveryControlToken = cTok
+		}
+	}
 	a.tzFollow()
 	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
 	sock.OnEvent = a.onSocketEvent
@@ -470,6 +497,9 @@ func (a *App) Connect(base string) {
 		// client goes in by value (a.client is set on the UI thread).
 		go a.loadModels(client)
 		go a.loadSettings(client)
+		if !webBuild {
+			a.deliveryRefresh(true)
+		}
 	}
 	sock.OnClose = func(error) { a.update(func() { a.connected = false; a.genSnapSeen = false }) }
 	gb1Bind(a, client, sock) // gb1_analytics.go: whose window an event is from
@@ -484,6 +514,9 @@ func (a *App) Connect(base string) {
 		a.updRestoreArm()
 		a.rcRoot().updRestoreStep()
 	})
+	if !webBuild {
+		a.deliveryRefresh(true)
+	}
 	go sock.Run(a.ctx)
 	a.syncSocketsStart(client) // /ws/settings, /ws/providers (sync_ws.go)
 	if a.nwExtra() {

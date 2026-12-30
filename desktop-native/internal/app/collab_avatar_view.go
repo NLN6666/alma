@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -195,7 +196,6 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 	target := f.target
 	path := avatarGrantPath(avatarStoreDir(), f.key, target.Project)
 	g := d.grant
-	runner := a.newAvatarRunner(ctx, g.DeviceID)
 	policy := d.remotePolicy
 	client := a.client
 	go func() {
@@ -204,6 +204,34 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 		var nextPolicy *deliveryPolicyEnvelope
 		nextGrant := g
 		var err error
+		if op == "run_step" {
+			// P0-1: NEVER bypass three-tier pilot mode or single-writer via legacy ReconcileAndStep.
+			// Route exclusively through the sole alma-delivery worker's reverify command.
+			var notice string
+			if !a.deliveryManagedBySidecar() {
+				notice = "后台交付工作进程未就绪（默认关闭），已拒绝旧路径直接执行。请先开启并连接后台交付宿主后重试。"
+			} else {
+				sid := delivery.ScopeIDOf(panel, target.User, target.Project)
+				res := a.deliverySendCommand(sid, g.GrantVersion, "reverify", map[string]string{
+					"taskId": target.Task,
+					"reason": "manual_reverify",
+				})
+				if res.Status == delivery.StatusRejected || res.Status == delivery.StatusConflict {
+					notice = "后台重核被拒绝：" + string(res.Data)
+				} else {
+					notice = fmt.Sprintf("已通过后台唯一执行器提交重核请求（状态：%s）。", res.Status)
+				}
+			}
+			a.update(func() {
+				if !a.linkActive(f) || f.avatar != d {
+					return
+				}
+				f.busy = false
+				d.stepping = false
+				d.notice = notice
+			})
+			return
+		}
 		if op == "bot" {
 			executor, e := resolveProjectExecutor(ctx, client, panel, target)
 			a.update(func() {
@@ -252,19 +280,6 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 				return avatarCallMCP(ag, c, name, args, out)
 			}
 			switch op {
-			case "run_step":
-				summary, e := runner.ReconcileAndStep(ctx, panel, target, path)
-				err = e
-				a.update(func() {
-					if !a.linkActive(f) || f.avatar != d || !d.stepping {
-						return
-					}
-					d.run = summary.Run
-					d.hasRun = true
-				})
-				if err == nil {
-					outNotice = fmt.Sprintf("执行器状态：%s（动作：%s，模型调用：%d）", summary.State, summary.Action, summary.ModelCalls)
-				}
 			case "read_policy":
 				if e := verifyAvatarToken(ctx, call, target); e != nil {
 					err = e
@@ -317,6 +332,7 @@ func (a *App) avatarRunRemote(f *linkFlow, op string) {
 			}
 			d.grant = nextGrant
 			if op == "bind" || op == "run_step" || op == "revoke_sync" {
+				a.deliverySyncGrant(path, nextGrant)
 				a.wakeAvatar()
 			}
 			if nextPolicy != nil {
@@ -414,11 +430,32 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 						return
 					}
 					d.grant = updated
+					sid := delivery.ScopeIDOf(a.collab.panel, f.target.User, f.target.Project)
+					var syncRes delivery.Result
+					if a.collab.bg != nil || a.client != nil {
+						if revoke {
+							syncRes = a.deliverySendCommand(sid, updated.GrantVersion, "revoke", map[string]string{
+								"remoteOperationId": updated.PendingOperationID,
+								"reason":            "member_revoked_local",
+							})
+						} else {
+							syncRes = a.deliverySendCommand(sid, updated.GrantVersion, "pause", map[string]string{
+								"reason": "member_paused_settings",
+							})
+						}
+					}
 					d.confirmOp = ""
-					d.notice = "已在本机暂停分身，保留所有进度与工作树。"
 					if revoke {
-						d.notice = "本机已停用 · 正在尝试同步远端撤权…"
+						if syncRes.Status == delivery.StatusPendingVerify {
+							d.notice = "本机已停用，后端/worker 撤权同步待核实；正在尝试同步远端撤权…"
+						} else {
+							d.notice = "本机已停用 · 正在尝试同步远端撤权…"
+						}
 						a.avatarRunRemote(f, "revoke_sync")
+					} else if syncRes.Status == delivery.StatusPendingVerify || syncRes.Status == delivery.StatusRejected {
+						d.notice = "已在本机落盘暂停，但后端/worker 同步待核实（保留所有进度与工作树）。"
+					} else {
+						d.notice = "已在本机暂停分身，保留所有进度与工作树。"
 					}
 					return
 				}
@@ -453,7 +490,7 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 				if f.target.Task != "" && button("avatar-read-policy", "读取派发策略") {
 					a.avatarRunRemote(f, "read_policy")
 				}
-				if f.target.Task != "" && button("avatar-run-step", "执行一步并核对进度") {
+				if f.target.Task != "" && button("avatar-run-step", "请求后台重核") {
 					a.avatarRunRemote(f, "run_step")
 				}
 				if g.PendingSyncOp == "revoke" && button("avatar-sync-revoke", "核实远端撤权") {
@@ -555,6 +592,11 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 									g.ProviderName = prov.Name
 									g.ProviderType = prov.Type
 									g.ProviderEndpointHost = host
+									if strings.TrimSpace(prov.BaseURL) != "" {
+										g.ModelBaseURL = strings.TrimSpace(prov.BaseURL)
+									} else {
+										g.ModelBaseURL = "https://" + host
+									}
 									if len(prov.Models) > 0 {
 										g.ModelKey = prov.ID + ":" + prov.Models[0]
 									}
@@ -600,6 +642,7 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			if len(d.verdict.BlockedReasons) > 0 {
 				muted("当前阻塞原因：" + strings.Join(d.verdict.BlockedReasons, "、"))
 			}
+			a.avatarDeliveryControlsView(c, p, cp, f)
 			var preview, manual bool
 			ui.Row(c).FillWidth().Wrap().Gap(10).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				if f.target.Task != "" {
@@ -622,7 +665,8 @@ func (a *App) avatarView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 					}
 				}
 				g.AllowedDispatchers = dispatchers
-				g.Automatic = true
+				// Round-2 #1: Only Autonomous mode may set Automatic=true; Observe and Assisted NEVER arm legacy auto-poll.
+				g.Automatic = delivery.NormalizePilotMode(g.PilotMode) == delivery.PilotAutonomous
 				d.confirmOp = "bind"
 				return
 			}

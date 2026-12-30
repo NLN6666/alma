@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -77,8 +78,10 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
 	a.linkReturn(c, p)
+	a.sidebarDeliveryStatus(c, p)
 	if runtime.GOOS == "windows" && sButton(c.Key("collab"), p, btnGhost, "项目协作", false).Clicked() {
 		a.collab.shown = true
+		a.deliveryNoteForeground(true, delivery.LeaveReasonNone)
 	}
 	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	if border != (ui.Color{}) {

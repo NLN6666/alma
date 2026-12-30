@@ -61,6 +61,7 @@ type avatarGrant struct {
 	ProviderName           string          `json:"providerName,omitempty"`
 	ProviderType           string          `json:"providerType,omitempty"`
 	ProviderEndpointHost   string          `json:"providerEndpointHost,omitempty"`
+	ModelBaseURL           string          `json:"modelBaseUrl,omitempty"`
 	MaxModelRequests       int             `json:"maxModelRequests"`
 	MaxTotalTokens         int64           `json:"maxTotalTokens"`
 	MaxCostUSDMicros       int64           `json:"maxCostUsdMicros"`
@@ -72,7 +73,9 @@ type avatarGrant struct {
 	LifetimeDays           int             `json:"lifetimeDays"`
 	ExpiresAt              string          `json:"expiresAt"`
 	RevisionLimit          int             `json:"revisionLimit"`
+	PilotMode              string          `json:"pilotMode,omitempty"` // Observe (default) | Assisted | Autonomous
 	LeavePolicy            string          `json:"leavePolicy"`
+	AllowOnLockScreen      bool            `json:"allowOnLockScreen,omitempty"`
 	AllowPersonalMemory    bool            `json:"allowPersonalMemory"`
 	AllowProjectMemory     bool            `json:"allowProjectMemory"`
 	PreauthorizedActions   map[string]bool `json:"preauthorizedActions"`

@@ -138,6 +138,7 @@ func main() {
 				return
 			}
 			server.Store(s)
+			a.SetDeliveryControlAuth(s.BaseURL, s.DeliveryControlToken)
 			a.Connect(s.BaseURL)
 			a.Gd1Launch()
 			a.ServerProblem(s.Problem) // server_problem.go: an update left the old server, or none

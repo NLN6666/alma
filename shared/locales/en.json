@@ -9,7 +9,66 @@
         "showDigest": "Show recent activity digest",
         "recorderSettings": "Open recorder settings…",
         "settings": "Settings",
-        "quit": "Quit Alma"
+        "backgroundDelivery": "Background delivery",
+        "backgroundStopped": "Background delivery • stopped",
+        "openCollab": "Open collaboration status",
+        "pauseAllBackground": "Pause all background tasks",
+        "stopAllBackground": "Stop all background delivery",
+        "quit": "Quit Alma",
+        "quitStopBackground": "Quit and stop background"
+    },
+    "delivery": {
+        "mode": {
+            "observe": "Observe",
+            "assisted": "Assisted",
+            "autonomous": "Autonomous"
+        },
+        "leave": {
+            "pauseOnLeave": "Pause on leave",
+            "continueClaimed": "Continue claimed only",
+            "acceptNew": "Accept new tasks in background"
+        },
+        "settings": {
+            "title": "Background run mode & leave policy",
+            "desc": "Effective execution takes the intersection of trial mode, leave policy, local grant, and panel policy. Mode never upgrades automatically.",
+            "trialMode": "Trial mode",
+            "leavePolicy": "When leaving project",
+            "allowLockScreen": "Allow model calls and writes while screen is locked (off by default)"
+        },
+        "sidebar": {
+            "label": "Background delivery",
+            "approvals": "Pending",
+            "paused": "Paused",
+            "stopped": "Background delivery stopped"
+        },
+        "actions": {
+            "pauseAll": "Pause all"
+        },
+        "recap": {
+            "title": "While you were away",
+            "markRead": "Mark reviewed",
+            "dataGap": "Some data may be incomplete (offline or unsettled cost)",
+            "pendingApproval": "Approval needed",
+            "review": "Review",
+            "paused": "Paused",
+            "inspect": "Open",
+            "approved": "Approved",
+            "costUnknown": "Unsettled cost"
+        },
+        "closeWarn": {
+            "title": "Active background delivery",
+            "message": "Closing this window will stop background delivery.",
+            "detail": "Enable Close to tray to keep authorized project avatars running while the window is closed.",
+            "cancel": "Keep open",
+            "confirm": "Close and stop background"
+        },
+        "p13": {
+            "title": "Unified identity & devices",
+            "localOnly": "Local-only mode: no device registration, discovery, or local history upload."
+        },
+        "p14": {
+            "title": "Project avatar room policy"
+        }
     },
     "personal": {
         "notice": {
