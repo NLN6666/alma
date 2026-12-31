@@ -80,6 +80,17 @@ func TestCollabCenterQuickSearchBalancesHomeMembersAndBoundFiles(t *testing.T) {
 	if got, err := r.quickSearch(t.Context(), outsider, "mention", "2025"); err == nil || len(got) != 0 {
 		t.Fatalf("unbound project was searched: %v, %+v", err, got)
 	}
+	for _, kind := range []string{"member", "file"} {
+		only, err := r.quickSearch(t.Context(), selected, kind, "2025")
+		if err != nil || len(only) == 0 {
+			t.Fatalf("missing %s matches: %v", kind, err)
+		}
+		for _, ref := range only {
+			if ref.Kind != kind && !(kind == "file" && ref.Kind == "knowledge") {
+				t.Fatalf("%s query returned %s", kind, ref.Kind)
+			}
+		}
+	}
 }
 
 func TestCollabCenterQuickSearchInvalidPatternAndEveryoneOffline(t *testing.T) {

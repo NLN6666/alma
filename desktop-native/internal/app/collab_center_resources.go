@@ -128,7 +128,7 @@ func (r centerReader) catalog(ctx context.Context, project, kind, query string) 
 					break
 				}
 			}
-			add(centerRef{Project: r.home, Kind: kind, ID: m.User, Device: m.Device, Title: "@" + name + " · " + cpShortID(m.User)})
+			add(r.quickMemberRef(m, nil, name))
 		}
 	case "bot":
 		for _, b := range r.botCatalog() {

@@ -813,3 +813,4 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 18:46 · CENTER-REFS · 混合引用发布补测完成；Center 2dd69bd50b 离线升级保留原账号、设备、历史和数据库，客户端以本次修订包为准。
 2026-12-31 19:11 · CENTER-QUICK · 实施团队 @ 人员与文件浮层、# Gitea 引用、消息和头像菜单，验收后启动开发版。
 2026-12-31 19:18 · CENTER-QUICK · 完成并启动 Windows 开发版，未重打安装包；未访问真实协同项目或调用模型。
+2026-12-31 19:36 · CENTER-COLON · 完成无花括号快捷调用、分组排序和成员显示名支持，未重启。

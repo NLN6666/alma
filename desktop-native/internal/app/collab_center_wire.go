@@ -68,10 +68,10 @@ type centerTeam struct {
 }
 
 type centerMember struct {
-	User, Device, Generation string
-	Start                    int64 `json:"start,string"`
-	Delivered                int64 `json:"delivered,string"`
-	Read                     int64 `json:"read,string"`
+	User, Device, Generation, UserName string
+	Start                              int64 `json:"start,string"`
+	Delivered                          int64 `json:"delivered,string"`
+	Read                               int64 `json:"read,string"`
 }
 
 type centerInvite struct {

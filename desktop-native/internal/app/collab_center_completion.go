@@ -23,7 +23,8 @@ type centerCompletion struct {
 }
 
 var centerShortcuts = [...]struct{ prefix, kind string }{
-	{"#PR:", "pr"}, {"#FILES:", "code"}, {"#FOLDERS:", "folder"}, {"#FILES/FOLDERS:", "paths"},
+	{"@MEMBERS:", "member"}, {"@BOTS:", "bot"}, {"@FILES:", "file"}, {"@PR:", "pr"},
+	{"#FILES:", "code"}, {"#FOLDERS:", "folder"}, {"#FILES/FOLDERS:", "paths"}, {"#PR:", "pr"},
 }
 
 func centerBoundary(r rune) bool {
@@ -45,32 +46,18 @@ func centerCompletionAt(text string, caret int) centerCompletion {
 		return centerCompletion{}
 	}
 	q := centerCompletion{text: text, start: start, end: end, token: token, kind: "mention", query: token[1:]}
+	for _, s := range centerShortcuts {
+		if len(token) >= len(s.prefix) && strings.EqualFold(token[:len(s.prefix)], s.prefix) {
+			q.kind, q.query = s.kind, token[len(s.prefix):]
+			return q
+		}
+		if token[0] == '#' && len(token) < len(s.prefix) && strings.EqualFold(token, s.prefix[:len(token)]) {
+			q.kind = "shortcut"
+			return q
+		}
+	}
 	if token[0] == '#' {
 		q.kind = "pr"
-		for _, s := range centerShortcuts {
-			if len(token) < len(s.prefix) && strings.EqualFold(token, s.prefix[:len(token)]) {
-				q.kind = "shortcut"
-				return q
-			}
-			if len(token) < len(s.prefix) || !strings.EqualFold(token[:len(s.prefix)], s.prefix) {
-				continue
-			}
-			q.kind, q.query = s.kind, token[len(s.prefix):]
-			if strings.HasPrefix(q.query, "{") {
-				q.query = q.query[1:]
-				if strings.HasSuffix(q.query, "}") {
-					q.query = strings.TrimSuffix(q.query, "}")
-				} else if strings.HasPrefix(text[end:], "}") {
-					q.end++
-					q.token = text[start:q.end]
-				}
-				if strings.Contains(q.query, "}") && !strings.HasPrefix(q.query, "/") {
-					return centerCompletion{}
-				}
-				return q
-			}
-			break
-		}
 		if len(q.query) > 2 && strings.EqualFold(q.query[:2], "pr") && centerRepoNumber.MatchString(q.query[2:]) {
 			q.query = q.query[2:]
 		}
@@ -90,9 +77,6 @@ func (s *centerState) replaceCompletion(t centerTeam, insert string) {
 	}
 	d.text = q.text[:q.start] + insert + q.text[q.end:]
 	u.caretAfterEdit = utf8.RuneCountInString(q.text[:q.start]) + utf8.RuneCountInString(insert)
-	if strings.HasSuffix(insert, "{}") {
-		u.caretAfterEdit--
-	}
 	u.restoreCaret = true
 }
 
@@ -116,7 +100,7 @@ func (a *App) startCenterCompletion(s *centerState, t centerTeam, q centerComple
 	if q.kind == "shortcut" {
 		for _, s := range centerShortcuts {
 			if strings.HasPrefix(s.prefix, strings.ToUpper(q.token)) {
-				p.results = append(p.results, centerRef{Kind: s.kind, Title: s.prefix + "{}"})
+				p.results = append(p.results, centerRef{Kind: s.kind, Title: s.prefix})
 			}
 		}
 		return

@@ -93,7 +93,11 @@ func (r centerReader) memberInfo(ref centerRef) string {
 			}
 			break
 		}
-		return strings.Join([]string{device, centerL("account", "Account {{id}}", "id", cpShortID(m.User)), role, status}, "\n")
+		account := centerL("account", "Account {{id}}", "id", cpShortID(m.User))
+		if m.UserName != "" {
+			account = m.UserName + " · " + account
+		}
+		return strings.Join([]string{device, account, role, status}, "\n")
 	}
 	return ""
 }

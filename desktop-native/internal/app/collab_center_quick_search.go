@@ -147,36 +147,66 @@ func (r centerReader) quickSearch(ctx context.Context, project, kind, query stri
 	case "pr", "code", "folder", "paths":
 		hits, err := r.quickRepo(budget, project, kind, strings.TrimSpace(query), match)
 		return hits.refs(), err
+	case "member", "bot":
+		return r.quickPeople(budget, match, kind).refs(), nil
+	case "file":
+		if !r.panelReadable(budget, project) {
+			return nil, errCenterResource
+		}
+		files, err := r.quickPanelFiles(budget, project, match)
+		if len(files) > 0 {
+			return files.refs(), nil
+		}
+		return nil, err
 	case "mention":
-		var people, files centerQuickHits
+		var people, files, pulls centerQuickHits
 		var filesErr error
 		var wg sync.WaitGroup
-		wg.Go(func() { people = r.quickPeople(budget, match) })
+		wg.Go(func() { people = r.quickPeople(budget, match, kind) })
 		if r.panelReadable(budget, project) {
 			wg.Go(func() { files, filesErr = r.quickPanelFiles(budget, project, match) })
+			if r.local != nil && r.gitea != "" {
+				// A mixed numeric query is a search term, not a PR coordinate.
+				wg.Go(func() { pulls, _ = r.quickRepo(budget, project, "pr", "", match) })
+			}
 		}
 		wg.Wait()
 		if ctx.Err() != nil {
 			return nil, errCenterResource
 		}
-		if len(people)+len(files) == 0 && filesErr != nil {
+		if len(people)+len(files)+len(pulls) == 0 && filesErr != nil {
 			return nil, filesErr
 		}
-		// Interleave the two independently ranked buckets so a large matching
-		// roster cannot hide files, and a large file list cannot hide people.
-		rows := make([]centerRef, 0, min(centerQuickLimit, len(people)+len(files)))
-		for i := 0; i < max(len(people), len(files)) && len(rows) < centerQuickLimit; i++ {
-			if i < len(people) {
-				rows = append(rows, people[i].ref)
-			}
-			if i < len(files) && len(rows) < centerQuickLimit {
-				rows = append(rows, files[i].ref)
-			}
-		}
-		return rows, nil
+		return centerOrderedResults(people, files, pulls), nil
 	default:
 		return nil, errCenterResource
 	}
+}
+
+// Allocate slots fairly before flattening. A large roster must not push
+// matching files or pull requests past the result limit.
+func centerOrderedResults(groups ...centerQuickHits) []centerRef {
+	counts := make([]int, len(groups))
+	total := 0
+	for total < centerQuickLimit {
+		before := total
+		for i, g := range groups {
+			if counts[i] < len(g) && total < centerQuickLimit {
+				counts[i]++
+				total++
+			}
+		}
+		if before == total {
+			break
+		}
+	}
+	rows := make([]centerRef, 0, total)
+	for i, g := range groups {
+		for _, hit := range g[:counts[i]] {
+			rows = append(rows, hit.ref)
+		}
+	}
+	return rows
 }
 
 func (r centerReader) quickMemberNames(ctx context.Context) map[string]string {
@@ -208,7 +238,10 @@ func (r centerReader) quickMemberNames(ctx context.Context) map[string]string {
 }
 
 func (r centerReader) quickMemberRef(m centerMember, names map[string]string, deviceName string) centerRef {
-	name := names[m.User]
+	name := m.UserName
+	if name == "" {
+		name = names[m.User]
+	}
 	if name == "" {
 		name = deviceName
 	}
@@ -219,17 +252,34 @@ func (r centerReader) quickMemberRef(m centerMember, names map[string]string, de
 		Title: "@" + name + " · " + cpShortID(m.User)}
 }
 
-func (r centerReader) quickPeople(ctx context.Context, match centerQuickMatcher) centerQuickHits {
-	names := r.quickMemberNames(ctx)
+func (r centerReader) quickPeople(ctx context.Context, match centerQuickMatcher, kind string) centerQuickHits {
+	var hits centerQuickHits
+	if kind == "bot" {
+		for _, b := range r.botCatalog() {
+			hits.add(match, b, strings.TrimPrefix(b.Title, "@"))
+		}
+		return hits
+	}
+	var names map[string]string
+	for _, m := range r.team.Members {
+		if m.UserName == "" {
+			names = r.quickMemberNames(ctx)
+			break
+		}
+	}
 	devices := make(map[string]string, len(r.view.Devices))
 	for _, d := range r.view.Devices {
 		devices[d.Device] = d.Name
 	}
-	var hits centerQuickHits
-	hits.add(match, centerRef{Project: r.home, Kind: "everyone", Title: centerL("everyone", "@everyone")}, "@everyone", "@所有人")
+	if kind == "mention" {
+		hits.add(match, centerRef{Project: r.home, Kind: "everyone", Title: centerL("everyone", "@everyone")}, "@everyone", "@所有人")
+	}
 	for _, m := range r.team.Members {
 		device := devices[m.Device]
-		hits.add(match, r.quickMemberRef(m, names, device), names[m.User], device)
+		hits.add(match, r.quickMemberRef(m, names, device), m.UserName, names[m.User], device)
+	}
+	if kind == "member" {
+		return hits
 	}
 	for _, b := range r.botCatalog() {
 		hits.add(match, b, strings.TrimPrefix(b.Title, "@"))
