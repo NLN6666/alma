@@ -53,6 +53,7 @@ type centerResources struct {
 	picker         centerPicker
 	upload         centerUpload
 	bots           centerBots
+	replies        []*centerBotRun
 	detail         *centerDetail
 	bindings       bool
 	section        string

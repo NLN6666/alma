@@ -29,6 +29,8 @@ type centerCommand struct {
 	Seq              int64                        `json:"seq,string,omitempty"`
 	Attachment       string                       `json:"attachment,omitempty"`
 	DerivedFrom      int64                        `json:"derivedFrom,string,omitempty"`
+	BotAuthor        *centerRef                   `json:"botAuthor,omitempty"`
+	Replies          *centerReplyIntent           `json:"-"`
 	Generation       string                       `json:"generation,omitempty"`
 	TargetGeneration string                       `json:"targetGeneration,omitempty"`
 	Migration        *centerMigration             `json:"migration,omitempty"`
@@ -41,6 +43,7 @@ type centerView struct {
 	User, Project, AlmaID, Device, Presence, Gateway string
 	Live                                             bool
 	Resources                                        bool
+	BotAuthors                                       bool
 	Now, Until                                       time.Time
 	Devices                                          []centerDevice
 	Teams                                            []centerTeam
@@ -83,7 +86,8 @@ type centerInvite struct {
 type centerMessage struct {
 	Seq                                       int64 `json:"seq,string"`
 	Device, Text, ClientMessageID, Attachment string
-	DerivedFrom                               int64 `json:"derivedFrom,string,omitempty"`
+	DerivedFrom                               int64      `json:"derivedFrom,string,omitempty"`
+	BotAuthor                                 *centerRef `json:"botAuthor,omitempty"`
 	At                                        time.Time
 	Retracted, CanRetract                     bool
 	Source                                    string
@@ -125,6 +129,9 @@ func centerExchange(ctx context.Context, c *collab.Client, project string, q cen
 		cursor := q.After
 		for _, m := range v.Messages {
 			cursor++
+			if b := m.BotAuthor; b != nil && (!v.BotAuthors || m.DerivedFrom <= t.Start || m.DerivedFrom >= m.Seq || m.Retracted || m.UnavailableRefs != 0 || b.Kind != "bot" || b.Project != project || !clusterID(b.Device) || !centerBotSlug(b.ID)) {
+				return centerView{}, errCenterView
+			}
 			if m.Seq != cursor || m.Seq > t.Last || len(m.Refs)+m.UnavailableRefs > 16 || m.UnavailableRefs < 0 || (m.Retracted && (len(m.Refs)+m.UnavailableRefs > 0 || m.Text != "" || m.Attachment != "")) {
 				return centerView{}, errCenterView
 			}

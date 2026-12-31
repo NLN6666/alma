@@ -21,7 +21,7 @@ func (v centerControls) migrations() {
 	c, p, s := v.c, v.p, v.s
 	ui.Row(c.Key("migration-head")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, centerL("migrationTitle", "Move an older channel")).Grow(1).MinWidth(128).FontSize(15).FontWeight(600).TextColor(p.Foreground).Wrap()
-		if mgBtn(c.Key("scan"), p, btnOpt{V: btnOutline, Sm: true, Icon: cpIcFolderOpen, Label: centerL("migrationScan", "Find my older channels"), Disabled: !s.connected || s.busy || s.pending != nil}).Clicked() {
+		if mgBtn(c.Key("scan"), p, btnOpt{V: btnOutline, Sm: true, Icon: cpIcFolderOpen, Label: centerL("migrationScan", "Find my older channels"), Disabled: !s.connected || s.foregroundBusy() || s.pending != nil}).Clicked() {
 			s.ui.confirm = ""
 			v.do(centerCommand{Op: "scanMigration"})
 		}
@@ -63,7 +63,7 @@ func (v centerControls) migrations() {
 		centerHeading(c, p, centerL("sourceChannels", "Source channels"))
 	}
 	for _, source := range draft.Sources {
-		if v.option("migration-source-"+source.Kind+"-"+source.Source, cpIcFolder, centerLegacyKind(source.Kind)+" · "+source.Title, source.Title, centerLegacyKind(source.Kind)+" · "+cpShortID(source.Source), source.Source == draft.Selected, s.busy || s.pending != nil) {
+		if v.option("migration-source-"+source.Kind+"-"+source.Source, cpIcFolder, centerLegacyKind(source.Kind)+" · "+source.Title, source.Title, centerLegacyKind(source.Kind)+" · "+cpShortID(source.Source), source.Source == draft.Selected, s.foregroundBusy() || s.pending != nil) {
 			if draft.Selected != source.Source {
 				draft.Selected = source.Source
 				draft.Mapping = make(map[string]string, len(source.Seats))
@@ -189,7 +189,7 @@ func (v centerControls) migrationDevicePicker(kind string, legacy centerLegacySe
 			continue
 		}
 		offered = true
-		if v.option("migration-option-"+d.Device, cpIcMonitor, centerL("migrationUseDevice", "Use device {{id}}", "id", cpShortID(d.Device)), v.migrationDevice(d.Device), centerL("account", "Account {{id}}", "id", d.User), mapping[seat] == d.Device, s.busy || s.pending != nil || !s.connected) {
+		if v.option("migration-option-"+d.Device, cpIcMonitor, centerL("migrationUseDevice", "Use device {{id}}", "id", cpShortID(d.Device)), v.migrationDevice(d.Device), centerL("account", "Account {{id}}", "id", d.User), mapping[seat] == d.Device, s.foregroundBusy() || s.pending != nil || !s.connected) {
 			mapping[seat] = d.Device
 			s.ui.migrationSeat, s.ui.confirm = "", ""
 		}

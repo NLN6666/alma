@@ -12,6 +12,7 @@ import (
 type centerBots struct {
 	job      *centerBotRun
 	busy     bool
+	direct   bool
 	cancel   context.CancelFunc
 	err      string
 	reply    string
@@ -38,6 +39,9 @@ func (a *App) centerBotActions(c *ui.Context, p *theme.Palette, s *centerState, 
 		if ref.Kind != "bot" || ref.Device != r.cluster.selfSeat() {
 			continue
 		}
+		if s.replyHandled(t, source, ref) {
+			continue
+		}
 		job := centerBotRun{reader: r, policy: g.policy, bot: ref, source: source, grants: s.botGrants(t, g.policy, ref.ID), away: func() bool { return swarmAway(a) }}
 		if !job.policyOK(s.resources.ctx) {
 			if !job.allowedInputs() && centerButton(c, p, "bot-restricted-"+strconv.Itoa(i), centerL("accessBlocked", "Review permissions for @{{bot}}", "bot", ref.ID), btnGhost, false) && a.centerCurrent(s, t) {
@@ -47,7 +51,7 @@ func (a *App) centerBotActions(c *ui.Context, p *theme.Palette, s *centerState, 
 			}
 			continue
 		}
-		if centerButton(c, p, "bot-action-"+strconv.Itoa(i), centerL("botOpen", "Draft with @{{bot}}", "bot", ref.ID), btnGhost, s.resources.bots.busy) && a.centerCurrent(s, t) {
+		if centerButton(c, p, "bot-action-"+strconv.Itoa(i), centerL("botOpen", "Ask @{{bot}} to reply", "bot", ref.ID), btnGhost, s.resources.bots.job != nil) && a.centerCurrent(s, t) {
 			b := &s.resources.bots
 			b.close()
 			b.job = &job
@@ -78,10 +82,16 @@ func (a *App) centerBotGenerate(s *centerState, t centerTeam, job *centerBotRun)
 			}
 			b.cancel, b.busy = nil, false
 			if !ok {
+				b.direct = false
 				b.err = centerL("botFailed", "No draft was returned. Check the Bot, model budget and current access, then try again.")
 				return
 			}
 			b.reply, b.snapshot = text, snapshot
+			if b.direct && job.teamPublishable(snapshot) {
+				a.centerNextReply(s, t)
+			} else {
+				b.direct = false
+			}
 		})
 	}()
 }
@@ -122,6 +132,10 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 	if job == nil || !a.centerCurrent(s, t) || !job.policyOK(s.resources.ctx) {
 		return
 	}
+	if b.direct {
+		centerHint(c, p, centerL("botSpeaking", "@{{bot}} is replying…", "bot", job.bot.ID))
+		return
+	}
 	ui.Column(c.Key("team-bot")).FillWidth().Shrink(0).Gap(6).Padding(10, 12).Border(1, p.Border).Radius(8).Children(func() {
 		centerHeading(c, p, centerL("botTitle", "Project Bot @{{bot}} · message #{{seq}}", "bot", job.bot.ID, "seq", strconv.FormatInt(job.source.Seq, 10)))
 		if b.err != "" {
@@ -139,7 +153,7 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 			if !job.localModel() {
 				centerHint(c, p, centerL("remoteNotice", "This provider is off-device. Only references approved for external AI use can be sent."))
 			}
-			centerHint(c, p, centerL("botInferHelp", "Send the selected message and bounded excerpts of these references to {{model}} at {{endpoint}}. No tools, private chat history, or automatic posts. Output limit: {{tokens}} tokens.",
+			centerHint(c, p, centerL("botInferHelp", "Send this message and permitted reference excerpts to {{model}} at {{endpoint}}. No private chat history or tools. Limit: {{tokens}} output tokens.",
 				"model", policy.Model, "endpoint", policy.Endpoint, "tokens", strconv.Itoa(min(policy.MaxOutput, centerBotOutput))))
 			refs := job.inputRefs()
 			if len(refs) > 0 {
@@ -163,17 +177,24 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 				if !job.reviewable(b.snapshot, target) {
 					continue
 				}
-				if centerButton(c, p, "bot-review-"+strconv.Itoa(i), centerL("botReview", "Preview posting to {{target}}", "target", centerRefName(target)), btnGhost, s.busy || s.pending != nil) {
+				if centerButton(c, p, "bot-review-"+strconv.Itoa(i), centerL("botReview", "Preview posting to {{target}}", "target", centerRefName(target)), btnGhost, s.foregroundBusy() || s.pending != nil) {
 					a.centerBotPreviewReview(s, t, job, target)
 				}
 			}
 		}
-		ui.Row(c.Key("bot-buttons")).FillWidth().Gap(6).Children(func() {
+		ui.Row(c.Key("bot-buttons")).FillWidth().Wrap().Gap(6).Children(func() {
 			if centerButton(c, p, "bot-close", centerL("botClose", "Discard draft"), btnGhost, false) {
 				b.close()
+				a.centerNextReply(s, t)
 				return
 			}
 			if b.reply == "" && !b.busy {
+				if job.grants.allows("post") && centerButton(c, p, "bot-reply", centerL("botReplyNow", "Approve call and reply as @{{bot}}", "bot", job.bot.ID), btnPrimary, false) {
+					b.direct = true
+					job.remoteApproved = !job.localModel()
+					a.centerBotGenerate(s, t, job)
+					return
+				}
 				label := centerL("botGenerate", "Allow this local model call")
 				if !job.localModel() {
 					label = centerL("remoteConsent", "Allow this remote call")
@@ -185,13 +206,8 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 				return
 			}
 			if b.reply != "" && !b.busy && job.teamPublishable(b.snapshot) &&
-				centerButton(c, p, "bot-publish", centerL("botPublish", "Confirm and post to team"), btnOutline, s.busy || s.pending != nil) {
-				ref := centerRef{Kind: "message", Project: s.project, ID: strconv.FormatInt(job.source.Seq, 10)}
-				refs := centerRefBatch{ref}
-				guard := job.publishGuard(s.resources.ctx, b.snapshot, centerRef{})
-				a.centerDo(s, centerCommand{Op: "send", Team: t.ID, Generation: t.Generation, Text: "@" + job.bot.ID + " · " + b.reply,
-					Refs: &refs, DerivedFrom: job.source.Seq, Guard: &guard})
-				b.close()
+				centerButton(c, p, "bot-publish", centerL("botPublish", "Confirm and post to team"), btnOutline, s.foregroundBusy() || s.pending != nil) {
+				a.centerPostReply(s, t, b)
 			}
 		})
 	})

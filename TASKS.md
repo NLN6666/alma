@@ -818,3 +818,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 19:51 · TEAM-MANAGE · 已完成并启动本机开发版；使用合成面板、Bot、项目资料和回环 HTTPS 验证。未部署远端服务。
 2026-12-31 19:55 · TEAM-MODELS · 为团队主机增加全局默认模型继承与 OpenAI Codex OAuth 选择、调用和撤权复核。
 2026-12-31 20:03 · TEAM-MODELS · 已完成全局继承和 Codex 接入，隔离验证通过。开发进程此前已退出，未重新启动。
+2026-12-31 20:11 · TEAM-REPLY · 实现 @Bot 身份直接回复，隔离心跳与前台操作，验证刷新期间画面与消息权限。
+2026-12-31 20:20 · TEAM-REPLY · 本机回复、后台同步稳定性、服务端契约验证与重启已完成。远端未部署，未实测跨设备真实模型。

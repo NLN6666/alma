@@ -228,7 +228,7 @@ func (v centerControls) teamHost(a *App, t centerTeam) {
 		g = &projectCluster{}
 		clusters[s.project] = g
 	}
-	centerHint(c, palette, centerL("hostScope", "These settings also apply to other teams and Bot rooms in {{project}}. Each reply still needs your approval.", "project", a.roomProjectName(s.project)))
+	centerHint(c, palette, centerL("hostScope", "These settings apply to other teams and Bot rooms in {{project}}. Sending a direct mention approves the indicated reply.", "project", a.roomProjectName(s.project)))
 	if g.online() && g.policy != nil {
 		p := g.policy.policy
 		centerHint(c, palette, centerL("hostConnected", "Connected · {{device}}", "device", p.Avatar))

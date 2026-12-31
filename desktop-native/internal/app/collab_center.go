@@ -33,8 +33,11 @@ type centerState struct {
 	timer                                *time.Timer
 	liveCancel                           context.CancelFunc
 	nextPulse                            time.Time
+	liveAt                               time.Time
 	registrationID                       string
 	refresh                              bool
+	background                           bool
+	queued                               *centerQueuedAction
 }
 
 func centerKey(st *collab.SessionState, project string) string {
@@ -71,7 +74,7 @@ func (a *App) newCenter(project string) *centerState {
 
 func (s *centerState) disconnect() {
 	s.resources.reset()
-	s.nextPulse = time.Time{}
+	s.nextPulse, s.liveAt = time.Time{}, time.Time{}
 	if s.timer != nil {
 		s.timer.Stop()
 		s.timer = nil
@@ -91,7 +94,7 @@ func (s *centerState) stop() {
 		s.cancel()
 	}
 	s.disconnect()
-	s.pending, s.binding = nil, centerBinding{}
+	s.pending, s.queued, s.binding = nil, nil, centerBinding{}
 }
 
 func (c *collabState) stopCenters() {
@@ -183,11 +186,23 @@ func (s *centerState) cursor(t centerTeam) int64 {
 	return s.messages[len(s.messages)-1].Seq
 }
 
-// Serialize requests per seat. No background callback may retry a user write
-// or use a new membership generation to finish an earlier one.
 func (a *App) centerDo(s *centerState, q centerCommand) {
+	a.centerRequest(s, q, q.Op == "pulse")
+}
+
+// Serialize requests per seat. A foreground action accepted while a passive
+// exchange is on the wire runs once, with its original authority and intent.
+func (a *App) centerRequest(s *centerState, q centerCommand, background bool) {
 	st := a.collab.native.session
-	if s == nil || st == nil || st.Session.MustChangePassword || s.busy || a.collab.centers[s.project] != s {
+	if s == nil || st == nil || st.Session.MustChangePassword || a.collab.centers[s.project] != s {
+		return
+	}
+	if s.busy {
+		if q.Op == "pulse" {
+			s.refresh = true
+		} else if !background && !s.foregroundBusy() {
+			s.queueAction(q)
+		}
 		return
 	}
 	switch q.Op {
@@ -281,7 +296,7 @@ func (a *App) centerDo(s *centerState, q centerCommand) {
 			return
 		}
 		q.Generation = t.Generation
-		if q.Refs != nil || q.Op == "bindProject" || q.Op == "defaultProject" || q.Op == "unbindProject" {
+		if q.scopesRevision() {
 			if !s.view.Resources {
 				s.status = centerUpgrade()
 				return
@@ -303,6 +318,7 @@ func (a *App) centerDo(s *centerState, q centerCommand) {
 	if s.pending != nil && q.Op != "pulse" && q.Op != "sync" && q.Op != "delivered" && q.Op != "register" && !q.endsSession() && q != *s.pending {
 		return
 	}
+	s.background = background
 	a.centerDispatch(s, st, q)
 }
 
@@ -314,6 +330,13 @@ func (a *App) centerDispatch(s *centerState, st *collab.SessionState, q centerCo
 		b.Paused = true
 		if !s.save(b) {
 			cvLocalDel(b.Scope)
+		}
+	}
+	if q.Op == "pulse" {
+		s.refresh = false
+		if !s.liveAt.IsZero() {
+			s.liveAt = time.Time{}
+			a.centerSchedule(s)
 		}
 	}
 	s.busy = true
@@ -336,7 +359,7 @@ func (a *App) centerDispatch(s *centerState, st *collab.SessionState, q centerCo
 			if a.collab.centers[s.project] != s || st != a.collab.native.session || s.ctx.Err() != nil {
 				return
 			}
-			s.busy = false
+			s.busy, s.background = false, false
 			if q.Op == "offline" {
 				if collab.IsUnauthorized(err) {
 					a.collabNativeRevoked()
@@ -352,9 +375,11 @@ func (a *App) centerDispatch(s *centerState, st *collab.SessionState, q centerCo
 					}
 					s.status = centerUnavailable()
 					a.centerSchedule(s)
+					a.centerRunQueued(s)
 					return
 				}
 				a.centerFailure(s, q, err)
+				a.centerRunQueued(s)
 				return
 			}
 			a.centerApply(s, q, v)
@@ -369,23 +394,31 @@ func (a *App) centerSchedule(s *centerState) {
 	if s.nextPulse.IsZero() {
 		s.nextPulse = time.Now().Add(15 * time.Second)
 	}
+	deadline := s.nextPulse
+	if !s.liveAt.IsZero() && s.liveAt.Before(deadline) {
+		deadline = s.liveAt
+	}
 	var timer *time.Timer
-	timer = time.AfterFunc(max(time.Millisecond, time.Until(s.nextPulse)), func() {
-		a.update(func() {
+	timer = time.AfterFunc(max(time.Millisecond, time.Until(deadline)), func() {
+		a.updateIf(func() bool {
 			if a.collab.centers[s.project] != s || s.ctx.Err() != nil || s.timer != timer {
-				return
+				return false
 			}
-			s.nextPulse = time.Time{}
+			s.liveAt = time.Time{}
+			if !deadline.Before(s.nextPulse) {
+				s.nextPulse = time.Time{}
+			}
 			if s.busy {
 				s.refresh = true
 				a.centerSchedule(s)
-				return
+				return false
 			}
 			if s.view.Presence == "" {
 				a.centerDo(s, s.registration())
-				return
+				return true
 			}
 			a.centerDo(s, centerCommand{Op: "pulse"})
+			return false
 		})
 	})
 	s.timer = timer
@@ -459,15 +492,17 @@ func (a *App) centerWatch(s *centerState, v centerView) {
 		if h.Type != "ready" && h.Type != "refresh" {
 			return
 		}
-		a.update(func() {
+		a.updateIf(func() bool {
 			if ctx.Err() != nil || a.collab.native.session != st || a.collab.centers[s.project] != s {
-				return
+				return false
 			}
-			if s.busy {
-				s.refresh = true
-				return
+			if s.liveAt.IsZero() {
+				// These hints also include our own writes. Collapse bursts into
+				// one authorized refresh, without treating any hint as a receipt.
+				s.liveAt = time.Now().Add(250 * time.Millisecond)
+				a.centerSchedule(s)
 			}
-			a.centerDo(s, centerCommand{Op: "pulse"})
+			return false
 		})
 	})
 }
@@ -482,7 +517,7 @@ func (a *App) centerApply(s *centerState, q centerCommand, v centerView) {
 	b := s.binding
 	if (b.Device != "" && b.Device != v.Device) || (b.AlmaID != "" && b.AlmaID != v.AlmaID) || !validLinkID.MatchString(v.AlmaID) {
 		s.disconnect()
-		s.pending = nil
+		s.pending, s.queued = nil, nil
 		s.status = i18n.T("center.denied", "Access withdrawn or device revoked.")
 		return
 	}
@@ -525,28 +560,36 @@ func (a *App) centerApply(s *centerState, q centerCommand, v centerView) {
 			s.ui = centerUI{}
 		}
 		s.messages, s.selected = nil, ""
-	} else if old.Revision != t.Revision || old.Start != t.Start {
-		s.messages = nil
-	} else if q.Op == "sync" && q.After == s.cursor(t) {
-		s.messages = append(s.messages, v.Messages...)
+	} else {
+		if old.Revision != t.Revision || old.Start != t.Start {
+			s.messages = nil
+		}
+		if q.Op == "sync" && q.After == s.cursor(t) {
+			s.messages = append(s.messages, v.Messages...)
+		}
 	}
 	v.Messages = nil
 	v.More = s.selected != "" && s.cursor(t) < t.Last
 	s.view = v
 	a.centerSchedule(s)
 	a.centerMigrationApplied(s, q)
+	a.centerRunQueued(s)
+	if s.ctx.Err() != nil {
+		return
+	}
+	a.centerBotUpdated(s, q)
 	if s.busy {
 		return
 	}
 	if s.selected != "" {
 		cursor := s.cursor(t)
 		if v.More && (q.Op != "sync" || cursor == t.Start) {
-			a.centerDo(s, centerCommand{Op: "sync", Team: t.ID, After: cursor})
+			a.centerRequest(s, centerCommand{Op: "sync", Team: t.ID, After: cursor}, true)
 			return
 		}
 		for _, m := range t.Members {
 			if m.Device == v.Device && cursor > m.Delivered && cursor > t.Start {
-				a.centerDo(s, centerCommand{Op: "delivered", Team: t.ID, Seq: cursor})
+				a.centerRequest(s, centerCommand{Op: "delivered", Team: t.ID, Seq: cursor}, true)
 				return
 			}
 		}

@@ -23,7 +23,7 @@ func (v centerControls) header(identity, gitea string) {
 		if mgBtn(c.Key("details"), p, btnOpt{V: btnGhost, Sm: true, Icon: luInfo, IconOnly: true, Label: centerL("details", "Account details")}).Clicked() {
 			s.ui.details = !s.ui.details
 		}
-		if s.view.Device != "" && mgBtn(c.Key("refresh"), p, btnOpt{V: btnGhost, Sm: true, Icon: bpIRefreshCw, IconOnly: true, Label: centerL("refresh", "Refresh center"), Disabled: s.busy || s.pending != nil}).Clicked() {
+		if s.view.Device != "" && mgBtn(c.Key("refresh"), p, btnOpt{V: btnGhost, Sm: true, Icon: bpIRefreshCw, IconOnly: true, Label: centerL("refresh", "Refresh center"), Disabled: s.foregroundBusy() || s.pending != nil}).Clicked() {
 			v.do(centerCommand{Op: "pulse"})
 		}
 	})
@@ -114,7 +114,7 @@ func (v centerControls) deviceDirectory() {
 			ui.Text(c, v.device(s.view.Device)).TextColor(p.Foreground).FontSize(14).FontWeight(600).MaxLines(1).Ellipsis("…").Tooltip(v.device(s.view.Device))
 			d6Xs(c, p, centerL("thisDevice", "This device")+"  ·  "+centerL("discoverable", "Device discovery")).Wrap()
 		})
-		v.discoverySwitch("discoverable", s.discoverable, s.busy || s.pending != nil || !s.connected, func() { v.do(centerCommand{Op: "visibility", Discoverable: !s.discoverable}) })
+		v.discoverySwitch("discoverable", s.discoverable, s.foregroundBusy() || s.pending != nil || !s.connected, func() { v.do(centerCommand{Op: "visibility", Discoverable: !s.discoverable}) })
 	})
 	if s.discoverable {
 		d6Xs(c, p, centerL("localHelp", "Project members can find and invite this device.")).Wrap().FillWidth()

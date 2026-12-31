@@ -188,7 +188,7 @@ func TestCollabCenterManageBotPermissions(t *testing.T) {
 		})
 	}, 660, 510)
 	approval.SetRendering(true)
-	centerPickerClick(t, approval, "Draft with @fixture-reviewer")
+	centerPickerClick(t, approval, "Ask @fixture-reviewer to reply")
 	overviewShot(t, approval, "team-remote-consent")
 	if !strings.Contains(strings.Join(approval.Texts(), " "), j.policy.policy.Endpoint) || !approval.HasText("Allow this remote call") || approval.HasText("Allow this local model call") {
 		t.Fatal(approval.Texts())

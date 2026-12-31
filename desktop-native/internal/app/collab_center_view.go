@@ -63,6 +63,9 @@ func (s *centerState) centerConfirmed(q centerCommand) {
 	case "invite":
 		u.inviteDevice, u.inviteHistory = "", false
 	case "send":
+		if q.DerivedFrom != 0 {
+			return
+		}
 		// Keep an edited draft, including changes made while resolving a lost reply.
 		d := s.drafts[centerSeat{q.Team, q.Generation}]
 		if d != nil && d.matches(q) {
@@ -215,7 +218,7 @@ func renderCenter(c *ui.Context, p *theme.Palette, s *centerState, identity, git
 		}
 		if s.pending != nil {
 			centerHint(c, p, centerL("pending", "The center has not confirmed this action. No delivery or membership change is assumed."))
-			if centerButton(c, p, "retry", centerL("retry", "Retry the same request"), btnOutline, s.busy) {
+			if centerButton(c, p, "retry", centerL("retry", "Retry the same request"), btnOutline, s.foregroundBusy()) {
 				dispatch(centerCommand{Op: "retry"})
 			}
 		}
@@ -243,19 +246,19 @@ func renderCenter(c *ui.Context, p *theme.Palette, s *centerState, identity, git
 func centerTime(at time.Time) string { return at.Local().Format("2006-01-02 15:04") }
 
 func (v centerControls) button(key, label string, variant btnVariant, disabled bool) bool {
-	return centerButton(v.c, v.p, key, label, variant, disabled || v.s.busy || v.s.pending != nil || !v.s.connected)
+	return centerButton(v.c, v.p, key, label, variant, disabled || v.s.foregroundBusy() || v.s.pending != nil || !v.s.connected)
 }
 
 func (v centerControls) confirm(key, label, detail string, q centerCommand) {
 	u := &v.s.ui
 	if u.confirm != key {
-		if centerButton(v.c, v.p, key, label, btnOutline, v.s.busy || v.s.pending != nil || (!v.s.connected && q.Op != "logoutAll")) {
+		if centerButton(v.c, v.p, key, label, btnOutline, v.s.foregroundBusy() || v.s.pending != nil || (!v.s.connected && q.Op != "logoutAll")) {
 			u.confirm = key
 		}
 		return
 	}
 	centerHint(v.c, v.p, detail)
-	if centerButton(v.c, v.p, key+"-confirm", centerL("confirm", "Confirm"), btnDestructive, v.s.busy || v.s.pending != nil || (!v.s.connected && q.Op != "logoutAll")) {
+	if centerButton(v.c, v.p, key+"-confirm", centerL("confirm", "Confirm"), btnDestructive, v.s.foregroundBusy() || v.s.pending != nil || (!v.s.connected && q.Op != "logoutAll")) {
 		u.confirm = ""
 		v.do(q)
 	}
@@ -267,7 +270,7 @@ func (v centerControls) confirm(key, label, detail string, q centerCommand) {
 func (v centerControls) binding() {
 	c, p, s := v.c, v.p, v.s
 	u := &s.ui
-	if s.busy && !s.bound && s.pending == nil {
+	if s.foregroundBusy() && !s.bound && s.pending == nil {
 		centerHint(c, p, centerL("checking", "Checking the saved device profile…"))
 		return
 	}
@@ -289,19 +292,19 @@ func (v centerControls) binding() {
 	if s.bound {
 		label = centerL("reconnect", "Reconnect this device")
 	}
-	if centerButton(c, p, "register", label, btnPrimary, s.busy || s.pending != nil || name == "" || !validName) {
+	if centerButton(c, p, "register", label, btnPrimary, s.foregroundBusy() || s.pending != nil || name == "" || !validName) {
 		listed := u.listed
 		if s.bound {
 			listed = s.discoverable
 		}
 		v.do(centerCommand{Op: "register", Name: name, Discoverable: listed})
 	}
-	if s.bound && centerButton(c, p, "forget", centerL("forget", "Forget local binding"), btnGhost, s.busy || s.pending != nil) {
+	if s.bound && centerButton(c, p, "forget", centerL("forget", "Forget local binding"), btnGhost, s.foregroundBusy() || s.pending != nil) {
 		u.confirm = "forget"
 	}
 	if u.confirm == "forget" {
 		centerHint(c, p, centerL("forgetDetail", "This clears the profile on this device. Revoke its access from another connected device if the center has not confirmed revocation."))
-		if centerButton(c, p, "forget-confirm", centerL("confirm", "Confirm"), btnOutline, s.busy || s.pending != nil) {
+		if centerButton(c, p, "forget-confirm", centerL("confirm", "Confirm"), btnOutline, s.foregroundBusy() || s.pending != nil) {
 			u.confirm = ""
 			v.do(centerCommand{Op: "unbind"})
 		}
@@ -399,7 +402,7 @@ func (v centerControls) teams() {
 	u := &s.ui
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, centerL("myTeams", "My teams")+"  ·  "+strconv.Itoa(len(s.view.Teams))).FontWeight(600).FontSize(14).TextColor(p.Foreground).Grow(1)
-		if mgBtn(c.Key("new-team"), p, btnOpt{V: btnOutline, Sm: true, Icon: cpIcPlus, Label: centerL("newTeam", "New team"), Disabled: s.busy || s.pending != nil || !s.connected}).Clicked() {
+		if mgBtn(c.Key("new-team"), p, btnOpt{V: btnOutline, Sm: true, Icon: cpIcPlus, Label: centerL("newTeam", "New team"), Disabled: s.foregroundBusy() || s.pending != nil || !s.connected}).Clicked() {
 			u.newTeam = !u.newTeam
 		}
 	})
@@ -421,7 +424,7 @@ func (v centerControls) teams() {
 			if team.Owner == s.view.Device {
 				detail += "   ·   " + centerL("owner", "Owner")
 			}
-			if v.option("select-"+team.ID, cpIcUsers, team.Name, team.Name, detail, team.ID == s.selected, s.busy || s.pending != nil || !s.connected) {
+			if v.option("select-"+team.ID, cpIcUsers, team.Name, team.Name, detail, team.ID == s.selected, s.foregroundBusy() || s.pending != nil || !s.connected) {
 				if team.ID == s.selected {
 					v.do(centerCommand{Op: "close"})
 				} else {
@@ -462,7 +465,7 @@ func (v centerControls) team(t centerTeam) {
 		if centerButton(c, p, "chat", centerL("openChat", "Open chat"), btnPrimary, false) {
 			v.do(centerCommand{Op: "chat", Team: t.ID})
 		}
-		if mgBtn(c.Key("close-team"), p, btnOpt{V: btnGhost, Icon: cpIcX, IconOnly: true, Sm: true, Label: centerL("closeTeam", "Close team"), Disabled: s.busy || s.pending != nil}).Clicked() {
+		if mgBtn(c.Key("close-team"), p, btnOpt{V: btnGhost, Icon: cpIcX, IconOnly: true, Sm: true, Label: centerL("closeTeam", "Close team"), Disabled: s.foregroundBusy() || s.pending != nil}).Clicked() {
 			v.do(centerCommand{Op: "close"})
 		}
 	})
@@ -548,7 +551,7 @@ func (v centerControls) invitePicker(t centerTeam) {
 			if u.inviteDevice == d.Device {
 				found = true
 			}
-			if v.option("invite-select-"+d.Device, cpIcMonitor, v.device(d.Device)+" · "+v.account(d.User), v.device(d.Device), v.account(d.User), u.inviteDevice == d.Device, s.busy || s.pending != nil || !s.connected) {
+			if v.option("invite-select-"+d.Device, cpIcMonitor, v.device(d.Device)+" · "+v.account(d.User), v.device(d.Device), v.account(d.User), u.inviteDevice == d.Device, s.foregroundBusy() || s.pending != nil || !s.connected) {
 				u.inviteDevice, u.inviteHistory, found = d.Device, false, true
 			}
 		}
@@ -570,7 +573,7 @@ func (v centerControls) invitePicker(t centerTeam) {
 			d6Sm(c, p, centerL("fullHistory", "Include earlier messages")).Wrap()
 			d6Xs(c, p, centerL("historyStart", "Visible messages begin after #{{seq}}.", "seq", strconv.FormatInt(after, 10))).Wrap()
 		})
-		b := ui.ButtonBase(c).Label(label).Disabled(s.busy || s.pending != nil || !s.connected)
+		b := ui.ButtonBase(c).Label(label).Disabled(s.foregroundBusy() || s.pending != nil || !s.connected)
 		switchIn(c, p, b, u.inviteHistory)
 		if b.Clicked() {
 			u.inviteHistory = !u.inviteHistory
@@ -626,7 +629,7 @@ func (v centerControls) history(a *App, t centerTeam) {
 		}
 		rows := make([]botIMRow, to-from)
 		for j, m := range msgs[from:to] {
-			rows[j] = botIMRow{t: m.At.Local(), s: botIMSender{key: m.Device, name: v.device(m.Device), self: m.Device == s.view.Device}}
+			rows[j] = botIMRow{t: m.At.Local(), s: v.chatSender(a, t, m)}
 		}
 		groupBotRows(rows)
 		ui.List(c.Key("history-"+strconv.Itoa(u.page)), u.list, len(rows), func(j int) {
@@ -683,6 +686,10 @@ func (v centerControls) history(a *App, t centerTeam) {
 		centerHint(c, p, centerUpgrade())
 	}
 	body := strings.TrimSpace(d.text)
+	replies := a.centerReplyPlan(s, t, d.refs)
+	if replies != nil {
+		centerHint(c, p, replies.notice())
+	}
 	valid := len(d.refs) == 0 || s.view.Resources
 	for _, x := range d.refs {
 		if !t.bound(s.project, x.Project) {
@@ -695,11 +702,11 @@ func (v centerControls) history(a *App, t centerTeam) {
 	if tooLong {
 		centerHint(c, p, centerL("messageLimit", "Use no more than 16,000 characters."))
 	}
-	blocked := !s.connected || s.busy || s.pending != nil || !valid || s.resources.picker.attaching || s.resources.upload.draft != nil
+	blocked := !s.connected || s.foregroundBusy() || s.pending != nil || !valid || s.resources.picker.attaching || s.resources.upload.draft != nil
 	send := func(text string) {
 		text = strings.TrimSpace(text)
 		if !blocked && (text != "" || len(d.refs) > 0) && centerTextLength(text) <= 16000 {
-			v.do(centerCommand{Op: "send", Team: t.ID, Text: text, Refs: d.batch()})
+			v.do(centerCommand{Op: "send", Team: t.ID, Text: text, Refs: d.batch(), Replies: replies})
 		}
 	}
 	form, _ := a.composerFrame(c, p, false)
@@ -749,6 +756,12 @@ func (v centerControls) history(a *App, t centerTeam) {
 
 func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botIMRow) {
 	c, p, s := v.c, v.p, v.s
+	if author := s.messageBot(t, m); author != nil {
+		if m.BotAuthor == nil {
+			m.Text = strings.TrimPrefix(m.Text, "@"+author.ID+" · ")
+		}
+		m.BotAuthor = author
+	}
 	seq := strconv.FormatInt(m.Seq, 10)
 	menus := v.messageMenus(a, t, m, seq, row.head && !row.s.self)
 	a.botIMRowFrame(c, p, row, t.ID+":"+t.Generation+":"+seq, botIMMaxPct, false, menus, nil, func() {
@@ -786,20 +799,22 @@ func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botI
 			}
 		}
 		if m.Device == s.view.Device {
-			delivered := 0
-			read := make(map[string]bool)
-			for _, member := range t.Members {
-				if member.Device == m.Device || m.Seq <= member.Start {
-					continue
+			if m.BotAuthor == nil {
+				delivered := 0
+				read := make(map[string]bool)
+				for _, member := range t.Members {
+					if member.Device == m.Device || m.Seq <= member.Start {
+						continue
+					}
+					if member.Delivered >= m.Seq {
+						delivered++
+					}
+					if member.User != s.view.User && member.Read >= m.Seq {
+						read[member.User] = true
+					}
 				}
-				if member.Delivered >= m.Seq {
-					delivered++
-				}
-				if member.User != s.view.User && member.Read >= m.Seq {
-					read[member.User] = true
-				}
+				centerHint(c, p, centerL("receipts", "Center received · Devices reached: {{devices}} · Accounts that read it: {{people}}", "devices", delivered, "people", len(read)))
 			}
-			centerHint(c, p, centerL("receipts", "Center received · Devices reached: {{devices}} · Accounts that read it: {{people}}", "devices", delivered, "people", len(read)))
 			if m.CanRetract {
 				v.confirm("retract-"+seq, centerL("retract", "Withdraw message"), centerL("retractHelp", "The message will be hidden in team history. Copies already saved elsewhere cannot be removed."), centerCommand{Op: "retract", Team: t.ID, Seq: m.Seq})
 			}

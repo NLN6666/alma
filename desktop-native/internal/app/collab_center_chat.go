@@ -86,19 +86,19 @@ func (a *App) centerConversation(c *ui.Context, p *theme.Palette, s *centerState
 		} else {
 			d6Xs(c, p, a.roomProjectName(s.project)).MaxLines(1).Ellipsis("…")
 		}
-		if centerButton(c, p, "refresh", centerL("refresh", "Refresh center"), btnGhost, s.busy) {
+		if centerButton(c, p, "refresh", centerL("refresh", "Refresh center"), btnGhost, s.foregroundBusy()) {
 			dispatch(centerCommand{Op: "pulse"})
 		}
 	})
 	if s.status != "" {
 		centerHint(c, p, s.status)
 	}
-	if s.pending != nil && s.pending.Team == t.ID && centerButton(c, p, "retry", centerL("retry", "Retry the same request"), btnOutline, s.busy) {
+	if s.pending != nil && s.pending.Team == t.ID && centerButton(c, p, "retry", centerL("retry", "Retry the same request"), btnOutline, s.foregroundBusy()) {
 		dispatch(centerCommand{Op: "retry"})
 	}
 	if s.selected != t.ID {
 		// A background page must not undo a selection in the settings window.
-		if !a.settingsOpen && !a.collab.shown && !s.busy && s.connected && s.pending == nil && s.status == "" {
+		if !a.settingsOpen && !a.collab.shown && !s.foregroundBusy() && s.connected && s.pending == nil && s.status == "" {
 			dispatch(centerCommand{Op: "select", Team: t.ID})
 		}
 		return

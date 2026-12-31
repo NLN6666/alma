@@ -18,12 +18,16 @@ func (v centerControls) messageMenus(a *App, t centerTeam, message centerMessage
 				if message.Seq > t.Start && m.Item(centerL("quoteMessage", "Quote message")).Chosen() {
 					a.addCenterRefs(s, t, centerRef{Kind: "message", Project: s.project, ID: seq})
 				}
-				if sender, ok := v.messageSender(t, message.Device); ok && m.Item(centerL("mentionSender", "Mention sender")).Chosen() {
+				if message.BotAuthor != nil {
+					if m.Item(centerL("mentionSender", "Mention sender")).Chosen() {
+						a.addCenterRefs(s, t, *message.BotAuthor)
+					}
+				} else if sender, ok := v.messageSender(t, message.Device); ok && m.Item(centerL("mentionSender", "Mention sender")).Chosen() {
 					a.addCenterRefs(s, t, sender)
 				}
 			}
 			if message.Device == s.view.Device && message.CanRetract {
-				if m.Item(centerL("retract", "Withdraw message")).Disabled(!s.connected || s.busy || s.pending != nil).Chosen() {
+				if m.Item(centerL("retract", "Withdraw message")).Disabled(!s.connected || s.foregroundBusy() || s.pending != nil).Chosen() {
 					s.ui.confirm = "retract-" + seq
 				}
 			}
@@ -32,7 +36,13 @@ func (v centerControls) messageMenus(a *App, t centerTeam, message centerMessage
 			}
 		}
 	}
-	if hasAvatar && message.Device != "" {
+	if hasAvatar && message.BotAuthor != nil {
+		menus.avatar = func(m *ui.Menu) {
+			if a.centerCurrent(s, t) && m.Item(centerL("mentionSender", "Mention sender")).Chosen() {
+				a.addCenterRefs(s, t, *message.BotAuthor)
+			}
+		}
+	} else if hasAvatar && message.Device != "" {
 		if sender, ok := v.messageSender(t, message.Device); ok {
 			menus.avatar = func(m *ui.Menu) {
 				if a.centerCurrent(s, t) {

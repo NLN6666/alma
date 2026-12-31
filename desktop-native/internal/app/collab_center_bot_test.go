@@ -25,6 +25,7 @@ import (
 )
 
 type centerBotTest struct {
+	centerHandler       atomic.Pointer[http.HandlerFunc]
 	job                 centerBotRun
 	requests            chan centerBotPayload
 	writes              atomic.Int32
@@ -108,6 +109,10 @@ func newCenterBotTest(t *testing.T, taskOnly bool, extra ...centerRef) *centerBo
 	r := centerPanelTestReader(t, func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
 		case "/api/projects/" + project + "/center":
+			if handler := f.centerHandler.Load(); handler != nil {
+				(*handler)(w, req)
+				return
+			}
 			var q centerCommand
 			if json.NewDecoder(req.Body).Decode(&q) != nil || q.User != user || q.Presence != centerPresence ||
 				q.Team != team.ID || q.Profile != profile || q.Generation != team.Generation {
@@ -334,7 +339,7 @@ func TestCollabCenterBotApprovalEvidenceAndPublishRevocation(t *testing.T) {
 			t.Fatal("expected UI callback from loopback request")
 		}
 	}
-	click("Draft with @fixture-reviewer")
+	click("Ask @fixture-reviewer to reply")
 	if len(f.requests) != 0 || s.resources.bots.busy || f.writes.Load() != 0 {
 		t.Fatal("opening a mentioned Bot inferred or posted without approval")
 	}

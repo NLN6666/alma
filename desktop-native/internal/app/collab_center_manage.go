@@ -158,7 +158,7 @@ func (s *centerState) toggleBotGrant(slug string, g *centerBotGrants, key string
 func (v centerControls) botAccess(a *App, t centerTeam) {
 	s, c, p := v.s, v.c, v.p
 	centerHeading(c, p, centerL("manageAccess", "Bot tools and project access"))
-	centerHint(c, p, centerL("accessHelp", "Only in this team, on this device. Each model call and post still needs approval. Private chats, shell and personal tools stay off."))
+	centerHint(c, p, centerL("accessHelp", "Only for my Bots in this team. Sending a direct mention approves one reply. Other members cannot authorize calls on my device."))
 	r := a.centerReader(s, t)
 	g := a.collab.clusters[s.project]
 	found := false
@@ -175,12 +175,12 @@ func (v centerControls) botAccess(a *App, t centerTeam) {
 				s.toggleBotGrant(bot.ID, grants, key)
 			}
 		}
-		check("run", centerL("accessRun", "Draft replies when mentioned"))
+		check("run", centerL("accessRun", "Respond when mentioned"))
 		check("messages", centerL("accessMessages", "Read quoted team messages"))
 		check("tasks", centerL("accessTasks", "Read projects and tasks"))
 		check("files", centerL("accessFiles", "Read files and knowledge"))
 		check("repo", centerL("accessRepo", "Read code, issues and PRs"))
-		check("post", centerL("accessPost", "Post reviewed team replies"))
+		check("post", centerL("accessPost", "Allow replies in team chat"))
 		check("comment", centerL("accessComment", "Comment on tasks and Gitea PRs"))
 		centerHint(c, p, centerL("accessProjects", "Allowed projects · the host project is required to draft."))
 		for _, id := range t.projects(s.project) {
