@@ -38,8 +38,13 @@ func (a *App) centerBotActions(c *ui.Context, p *theme.Palette, s *centerState, 
 		if ref.Kind != "bot" || ref.Device != r.cluster.selfSeat() {
 			continue
 		}
-		job := centerBotRun{reader: r, policy: g.policy, bot: ref, source: source, away: func() bool { return swarmAway(a) }}
+		job := centerBotRun{reader: r, policy: g.policy, bot: ref, source: source, grants: s.botGrants(t, g.policy, ref.ID), away: func() bool { return swarmAway(a) }}
 		if !job.policyOK(s.resources.ctx) {
+			if !job.allowedInputs() && centerButton(c, p, "bot-restricted-"+strconv.Itoa(i), centerL("accessBlocked", "Review permissions for @{{bot}}", "bot", ref.ID), btnGhost, false) && a.centerCurrent(s, t) {
+				s.closeTeamManagement()
+				s.resources.detail = nil
+				s.resources.bindings, s.resources.section = true, "access"
+			}
 			continue
 		}
 		if centerButton(c, p, "bot-action-"+strconv.Itoa(i), centerL("botOpen", "Draft with @{{bot}}", "bot", ref.ID), btnGhost, s.resources.bots.busy) && a.centerCurrent(s, t) {
@@ -125,12 +130,15 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 		switch {
 		case b.busy:
 			if b.reply == "" {
-				centerHint(c, p, centerL("botWorking", "Checking access and drafting locally…"))
+				centerHint(c, p, centerL("botWorking", "Checking access and drafting…"))
 			} else {
 				centerHint(c, p, centerL("refLoading", "Checking access…"))
 			}
 		case b.reply == "":
 			policy := job.policy.policy
+			if !job.localModel() {
+				centerHint(c, p, centerL("remoteNotice", "This provider is off-device. Only references approved for external AI use can be sent."))
+			}
 			centerHint(c, p, centerL("botInferHelp", "Send the selected message and bounded excerpts of these references to {{model}} at {{endpoint}}. No tools, private chat history, or automatic posts. Output limit: {{tokens}} tokens.",
 				"model", policy.Model, "endpoint", policy.Endpoint, "tokens", strconv.Itoa(min(policy.MaxOutput, centerBotOutput))))
 			refs := job.inputRefs()
@@ -166,7 +174,12 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 				return
 			}
 			if b.reply == "" && !b.busy {
-				if centerButton(c, p, "bot-confirm", centerL("botGenerate", "Allow this local model call"), btnOutline, false) {
+				label := centerL("botGenerate", "Allow this local model call")
+				if !job.localModel() {
+					label = centerL("remoteConsent", "Allow this remote call")
+				}
+				if centerButton(c, p, "bot-confirm", label, btnOutline, false) {
+					job.remoteApproved = !job.localModel()
 					a.centerBotGenerate(s, t, job)
 				}
 				return

@@ -28,7 +28,8 @@ func TestCollabCenterResourceBindingsAndCard(t *testing.T) {
 		ui.Column(c).Fill().Background(p.Background).Children(func() { a.centerConversation(c, p, s, team, func(q centerCommand) { sent = append(sent, q) }) })
 	}, 1040, 810)
 	click := func(label string) { t.Helper(); centerPickerClick(t, tt, label) }
-	click("Other Project ▾")
+	click("Manage team")
+	click("Projects and repositories")
 	click("Make default")
 	if len(sent) != 1 || sent[0].Op != "defaultProject" || sent[0].Target != s.project {
 		t.Fatal(sent)
@@ -41,7 +42,7 @@ func TestCollabCenterResourceBindingsAndCard(t *testing.T) {
 	if len(sent) != 2 || sent[1].Op != "unbindProject" || sent[1].Target != team.DefaultProject {
 		t.Fatal(sent)
 	}
-	click("Close details")
+	click("Close team settings")
 	click("@everyone")
 	centerPickerAwait(t, events)()
 	tt.Frame()

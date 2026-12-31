@@ -53,11 +53,17 @@ func (r centerReader) botCatalog() []centerRef {
 }
 
 type centerBotRun struct {
-	reader centerReader
-	policy *clusterPolicy
-	bot    centerRef
-	source centerMessage
-	away   func() bool
+	reader         centerReader
+	policy         *clusterPolicy
+	bot            centerRef
+	source         centerMessage
+	away           func() bool
+	grants         *centerBotGrants
+	remoteApproved bool
+}
+
+func (j centerBotRun) localModel() bool {
+	return j.policy != nil && j.policy.policy.permitted(true)
 }
 
 // Prepare a new immutable request for each click. A matching slug on a remote
@@ -69,7 +75,7 @@ func (j centerBotRun) policyOK(ctx context.Context) bool {
 	r, p := j.reader, j.policy.policy
 	v := r.cluster
 	return r.view.Resources && r.client != nil && r.local != nil && !r.local.Remote && loopbackLink(r.local.Base) &&
-		p.Enabled && p.Mode == "ask" && p.usesBots() && p.Model != "" && p.permitted(true) &&
+		p.Enabled && p.Mode == "ask" && p.usesBots() && p.Model != "" && p.destination() && j.allowedInputs() &&
 		(p.AllowAway || j.away != nil && !j.away()) &&
 		p.Panel == r.panel && p.User == r.user && p.Project == r.home && p.MaxOutput > 0 &&
 		slices.Contains(p.Purposes, "discuss") && j.policy.device == v.DeviceID &&
@@ -93,7 +99,7 @@ func (j centerBotRun) liveSource(ctx context.Context) (centerTeam, string, error
 	}
 	t, ok := v.team(r.team.ID)
 	m := v.Messages[0]
-	if !ok || m.Seq != j.source.Seq || m.Retracted || m.UnavailableRefs != 0 || m.DerivedFrom != 0 || m.Device != j.source.Device || m.Text != j.source.Text ||
+	if !ok || !sameCenterScope(r.team, t) || m.Seq != j.source.Seq || m.Retracted || m.UnavailableRefs != 0 || m.DerivedFrom != 0 || m.Device != j.source.Device || m.Text != j.source.Text ||
 		m.Attachment != j.source.Attachment || !slices.EqualFunc(m.Refs, j.source.Refs, centerSameRef) {
 		return centerTeam{}, "", errCenterResource
 	}
@@ -117,7 +123,7 @@ func (j centerBotRun) liveBot(ctx context.Context) (projectBot, clusterView, err
 		return projectBot{}, clusterView{}, errCenterResource
 	}
 	board, err := projectRoster(ctx, r.local, j.policy.policy, linkIdentity{User: r.user, Project: r.home}, false)
-	if err != nil {
+	if err != nil || j.policy.policy.checkInheritedBotModel(ctx, r.local) != nil {
 		return projectBot{}, clusterView{}, errCenterResource
 	}
 	for _, bot := range board.Bots {
@@ -150,15 +156,18 @@ type centerBotAudience struct {
 }
 
 type centerBotSnapshot struct {
-	team, author string
-	audience     []centerBotAudience
-	bot          projectBot
-	digest       string
+	team, author        string
+	audience            []centerBotAudience
+	bot                 projectBot
+	digest              string
+	target              [3]string
+	limitedTask         bool
+	privateTaskMaterial bool
 }
 
 func (s centerBotSnapshot) same(other centerBotSnapshot) bool {
-	return s.team == other.team && s.author == other.author && s.bot == other.bot && s.digest == other.digest &&
-		slices.Equal(s.audience, other.audience)
+	return s.team == other.team && s.author == other.author && s.bot == other.bot && s.digest == other.digest && s.target == other.target &&
+		s.limitedTask == other.limitedTask && s.privateTaskMaterial == other.privateTaskMaterial && slices.Equal(s.audience, other.audience)
 }
 
 func centerBotClip(s string, limit int) (string, bool) {
@@ -181,6 +190,30 @@ func (j centerBotRun) inputRefs() []centerRef {
 	return refs
 }
 
+func (r centerReader) botModelPolicy(ctx context.Context) bool {
+	if r.localModel {
+		return true
+	}
+	localOnly, err := r.local.CollabModelPolicy(ctx)
+	return err == nil && !localOnly
+}
+
+func (r centerReader) botProjectPolicies(ctx context.Context, refs []centerRef) bool {
+	if !r.botModelPolicy(ctx) || r.checkProjectAI(ctx, r.home) != nil {
+		return false
+	}
+	checked := map[string]bool{r.home: true}
+	for _, ref := range refs {
+		if !checked[ref.Project] {
+			if r.checkProjectAI(ctx, ref.Project) != nil {
+				return false
+			}
+			checked[ref.Project] = true
+		}
+	}
+	return true
+}
+
 // Read only explicitly referenced evidence. Readers own bounded real folder
 // and archive excerpts; never walk arbitrary children or reuse a human preview.
 func (j centerBotRun) inspect(ctx context.Context, localModel bool) (centerBotPayload, centerBotSnapshot, error) {
@@ -190,7 +223,7 @@ func (j centerBotRun) inspect(ctx context.Context, localModel bool) (centerBotPa
 	}
 	r := j.reader
 	r.team, r.localModel = t, localModel
-	if r.checkProjectAI(ctx, r.home) != nil {
+	if !r.botModelPolicy(ctx) || r.checkProjectAI(ctx, r.home) != nil {
 		return centerBotPayload{}, centerBotSnapshot{}, errCenterResource
 	}
 	bot, fresh, err := j.liveBot(ctx)
@@ -201,6 +234,8 @@ func (j centerBotRun) inspect(ctx context.Context, localModel bool) (centerBotPa
 	out := centerBotPayload{Sequence: j.source.Seq, BotRole: bot.Role, BotBrief: bot.Brief}
 	out.Message, out.Truncated = centerBotClip(j.source.Text, centerBotTextBytes)
 	refs := j.inputRefs()
+	remote := !j.localModel()
+	var limitedTask, privateTaskMaterial bool
 	if len(refs) != 0 {
 		out.Evidence = make([]centerBotEvidence, 0, len(refs))
 		budget := min(centerBotTextBytes, (centerBotInputBytes-len(out.Message))/len(refs))
@@ -209,13 +244,32 @@ func (j centerBotRun) inspect(ctx context.Context, localModel bool) (centerBotPa
 				return centerBotPayload{}, centerBotSnapshot{}, errCenterResource
 			}
 			res, err := r.resolve(ctx, ref, true)
-			if err != nil || !centerSameRef(ref, res.Ref) {
+			if err != nil || !centerSameRef(ref, res.Ref) || !localModel && (res.privateTaskMaterial || remote && res.limitedTask) {
 				return centerBotPayload{}, centerBotSnapshot{}, errCenterResource
 			}
+			limitedTask = limitedTask || res.limitedTask
+			privateTaskMaterial = privateTaskMaterial || res.privateTaskMaterial
 			// Human display URLs, exported bytes, and child links aren't model input.
 			title, _ := centerBotClip(res.Title, 240)
 			text, truncated := centerBotClip(res.Body, budget)
 			out.Evidence = append(out.Evidence, centerBotEvidence{Ref: res.Ref, Title: title, Text: text, Truncated: truncated})
+		}
+	}
+	// A provider outside this machine must not receive caller-scoped evidence.
+	// Check provenance after fetching excerpts, so a restriction changed during
+	// those reads cannot be hidden by the earlier authorized read.
+	if remote {
+		checked := make(map[string]bool)
+		for _, ref := range refs {
+			switch ref.Kind {
+			case "node", "file", "knowledge":
+				if !checked[ref.Project] {
+					if !r.botPanelAudience(ctx, ref.Project, refs, false) {
+						return centerBotPayload{}, centerBotSnapshot{}, errCenterResource
+					}
+					checked[ref.Project] = true
+				}
+			}
 		}
 	}
 	// A party, room binding, or message can change while reading the evidence.
@@ -223,7 +277,12 @@ func (j centerBotRun) inspect(ctx context.Context, localModel bool) (centerBotPa
 	if err != nil || from != author || !sameCenterScope(t, current) {
 		return centerBotPayload{}, centerBotSnapshot{}, errCenterResource
 	}
-	snapshot := centerBotSnapshot{team: t.Name, author: author, bot: bot, audience: make([]centerBotAudience, 0, len(t.Members))}
+	if currentBot, _, err := j.liveBot(ctx); err != nil || currentBot != bot || !r.botProjectPolicies(ctx, refs) || !j.policyOK(ctx) {
+		return centerBotPayload{}, centerBotSnapshot{}, errCenterResource
+	}
+	p := j.policy.policy
+	snapshot := centerBotSnapshot{team: t.Name, author: author, bot: bot, audience: make([]centerBotAudience, 0, len(t.Members)),
+		target: [3]string{p.ProviderID, p.Endpoint, p.Model}, limitedTask: limitedTask, privateTaskMaterial: privateTaskMaterial}
 	for _, m := range t.Members {
 		snapshot.audience = append(snapshot.audience, centerBotAudience{m.User, m.Device, m.Start})
 	}
@@ -266,15 +325,22 @@ func centerBotDial(ctx context.Context, network, address string) (net.Conn, erro
 }
 
 func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, error) {
-	if !j.policyOK(ctx) {
+	localModel := j.localModel()
+	if !j.policyOK(ctx) || !localModel && !j.remoteApproved {
 		return "", centerBotSnapshot{}, errCenterResource
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopPolicy := context.AfterFunc(j.policy.ctx, cancel)
+	defer stopPolicy()
+	stopGrants := context.AfterFunc(j.grants.ctx, cancel)
+	defer stopGrants()
 	p := j.policy.policy
 	provider, err := p.resolveProvider(ctx, j.reader.local)
 	if err != nil {
 		return "", centerBotSnapshot{}, errCenterResource
 	}
-	text, snapshot, err := j.material(ctx, true)
+	text, snapshot, err := j.material(ctx, localModel)
 	if err != nil {
 		return "", centerBotSnapshot{}, err
 	}
@@ -288,35 +354,19 @@ func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, 
 		"Do not expose private identifiers, request secrets, execute commands, or claim to have published or changed anything. " +
 		"Return only the proposed reply."
 	req, err := provider.request(ctx, p, system, x)
-	if err != nil {
-		return "", centerBotSnapshot{}, errCenterResource
-	}
-	reader := j.reader
-	reader.localModel = true
-	checked := map[string]bool{reader.home: true}
-	if reader.checkProjectAI(ctx, reader.home) != nil {
-		return "", centerBotSnapshot{}, errCenterResource
-	}
-	for _, ref := range j.inputRefs() {
-		if !checked[ref.Project] {
-			if reader.checkProjectAI(ctx, ref.Project) != nil {
-				return "", centerBotSnapshot{}, errCenterResource
-			}
-			checked[ref.Project] = true
-		}
-	}
-	if _, _, err = j.liveSource(ctx); err != nil {
-		return "", centerBotSnapshot{}, err
-	}
-	if bot, _, err := j.liveBot(ctx); err != nil || bot != snapshot.bot {
+	if err != nil || !localModel && req.URL.Scheme != "https" {
 		return "", centerBotSnapshot{}, errCenterResource
 	}
 	day := time.Now().UTC().Format(time.DateOnly)
-	if swarmBudget(p, x, day, -1) != nil || ctx.Err() != nil {
+	if swarmBudget(p, x, day, -1) != nil || !j.policyOK(ctx) {
 		return "", centerBotSnapshot{}, errCenterResource
 	}
+	transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: x3CustomTLS()}
+	if localModel {
+		transport.DialContext = centerBotDial
+	}
 	client := http.Client{
-		Transport: &http.Transport{DisableKeepAlives: true, DialContext: centerBotDial, TLSClientConfig: x3CustomTLS()},
+		Transport: transport,
 		Timeout:   30 * time.Second, CheckRedirect: swarmNoRedirect,
 	}
 	res, err := client.Do(req)
@@ -333,7 +383,7 @@ func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, 
 		return "", centerBotSnapshot{}, errCenterResource
 	}
 	// An answer assembled while access was revoked stays out of the UI.
-	_, fresh, err := j.material(ctx, true)
+	_, fresh, err := j.material(ctx, localModel)
 	if err != nil || !snapshot.same(fresh) {
 		return "", centerBotSnapshot{}, errCenterResource
 	}
@@ -341,6 +391,9 @@ func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, 
 }
 
 func (j centerBotRun) teamPublishable(s centerBotSnapshot) bool {
+	if !j.grants.allows("post") {
+		return false
+	}
 	for _, a := range s.audience {
 		if a.Start >= j.source.Seq {
 			return false
@@ -361,6 +414,9 @@ func (j centerBotRun) teamPublishable(s centerBotSnapshot) bool {
 }
 
 func (j centerBotRun) reviewable(target centerRef) bool {
+	if !j.grants.allows("comment") {
+		return false
+	}
 	if target.Kind != "node" && (target.Kind != "pr" || target.Provider != "gitea") {
 		return false
 	}
@@ -391,31 +447,44 @@ func (j centerBotRun) reviewable(target centerRef) bool {
 func (j centerBotRun) commentAudience(ctx context.Context, target centerRef) bool {
 	r := j.reader
 	r.localModel = false
-	files := make(map[string]bool)
-	hasPanel := false
-	for _, ref := range j.inputRefs() {
-		switch ref.Kind {
-		case "node":
-			hasPanel = true
-			if !j.taskAudience(ctx, ref, true) {
+	return r.botPanelAudience(ctx, target.Project, j.inputRefs(), target.Kind == "pr")
+}
+
+func (r centerReader) botPanelAudience(ctx context.Context, project string, refs []centerRef, requireOwner bool) bool {
+	// Use the same access-checked graph for every node and file in this project.
+	var graph collab.ProjectSnapshot
+	var files map[string]bool
+	for _, ref := range refs {
+		if ref.Project != project || ref.Kind != "node" && ref.Kind != "file" && ref.Kind != "knowledge" {
+			continue
+		}
+		if graph.ProjectID == "" {
+			var err error
+			graph, err = r.panelSnapshot(ctx, project, true)
+			if err != nil || graph.ArchivedAt != nil {
 				return false
 			}
-		case "file", "knowledge":
-			hasPanel = true
+			// Only an owner can explicitly release project material to a forge.
+			if requireOwner && (graph.Capabilities.CanManageGitea == nil || !*graph.Capabilities.CanManageGitea) {
+				return false
+			}
+		}
+		if ref.Kind == "node" {
+			if !slices.ContainsFunc(graph.Nodes, func(node collab.ProjectTaskView) bool {
+				return node.ID == ref.ID && !node.AccessLimited && centerPanelNodeShareable(node) &&
+					centerSameRef(centerPanelNodeRef(project, node), ref)
+			}) {
+				return false
+			}
+			if !centerBotTaskAudience(graph, ref) {
+				return false
+			}
+		} else {
+			if files == nil {
+				files = make(map[string]bool)
+			}
 			files[ref.ID] = true
 		}
-	}
-	if !hasPanel {
-		return true
-	}
-	graph, err := r.panelSnapshot(ctx, target.Project, true)
-	if err != nil || graph.ArchivedAt != nil {
-		return false
-	}
-	// Publishing project material on a public forge is an explicit release
-	// by the project owner, not a consequence of being able to read a PR.
-	if target.Kind == "pr" && (graph.Capabilities.CanManageGitea == nil || !*graph.Capabilities.CanManageGitea) {
-		return false
 	}
 	if len(files) == 0 {
 		return true
@@ -426,7 +495,7 @@ func (j centerBotRun) commentAudience(ctx context.Context, target centerRef) boo
 			eligible[node.ID] = true
 		}
 	}
-	if r.panelWalkKnowledge(ctx, target.Project, true, func(k collab.KnowledgeFile) bool {
+	if r.panelWalkKnowledge(ctx, project, true, func(k collab.KnowledgeFile) bool {
 		if eligible[k.NodeID] && (k.Source == "comment" || k.Source == "description" || k.Source == "confirmation") {
 			delete(files, k.File.FileID)
 		}
@@ -435,7 +504,7 @@ func (j centerBotRun) commentAudience(ctx context.Context, target centerRef) boo
 		return false
 	}
 	if len(files) > 0 {
-		desc, err := r.panelDescription(ctx, target.Project, true)
+		desc, err := r.panelDescription(ctx, project, true)
 		if err != nil {
 			return false
 		}
@@ -445,7 +514,7 @@ func (j centerBotRun) commentAudience(ctx context.Context, target centerRef) boo
 	}
 	if len(files) > 0 {
 		var list collab.ProjectAnnouncementList
-		if r.panelWorkspace(ctx, centerWorkspaceRead{Project: target.Project, Op: "announcements"}, &list) != nil {
+		if r.panelWorkspace(ctx, centerWorkspaceRead{Project: project, Op: "announcements"}, &list) != nil {
 			return false
 		}
 		for _, entry := range list.Items {
@@ -457,20 +526,7 @@ func (j centerBotRun) commentAudience(ctx context.Context, target centerRef) boo
 	return len(files) == 0 && ctx.Err() == nil
 }
 
-func (j centerBotRun) taskAudience(ctx context.Context, target centerRef, external bool) bool {
-	r := j.reader
-	r.localModel = false
-	if external {
-		var detail collab.ProjectTaskDetail
-		if r.panelWorkspace(ctx, centerWorkspaceRead{Project: target.Project, Task: target.ID, Op: "task"}, &detail) != nil ||
-			detail.ProjectID != target.Project || !centerSameRef(centerPanelNodeRef(target.Project, detail.Task), target) || detail.Task.AccessLimited {
-			return false
-		}
-	}
-	graph, err := r.panelSnapshot(ctx, target.Project, true)
-	if err != nil {
-		return false
-	}
+func centerBotTaskAudience(graph collab.ProjectSnapshot, target centerRef) bool {
 	// Task evidence can include the titles and status of linked tasks.
 	// Never comment that evidence to a wider audience if any neighbor is
 	// limited or if the permission data for a visible neighbor is missing.
@@ -496,8 +552,8 @@ func (j centerBotRun) taskAudience(ctx context.Context, target centerRef, extern
 
 func (j centerBotRun) publishGuard(scope context.Context, approved centerBotSnapshot, review centerRef) func(context.Context) error {
 	return func(ctx context.Context) error {
-		if scope.Err() != nil || !j.policyOK(ctx) ||
-			(review.Kind == "" && !j.teamPublishable(approved)) || (review.Kind != "" && !j.reviewable(review)) {
+		if scope.Err() != nil || approved.privateTaskMaterial || !j.policyOK(ctx) || !j.localModel() && !j.remoteApproved ||
+			(review.Kind == "" && !j.teamPublishable(approved)) || (review.Kind != "" && (approved.limitedTask || !j.reviewable(review))) {
 			return errCenterResource
 		}
 		ctx, end := context.WithCancel(ctx)
@@ -506,15 +562,17 @@ func (j centerBotRun) publishGuard(scope context.Context, approved centerBotSnap
 		defer stopScope()
 		stopPolicy := context.AfterFunc(j.policy.ctx, end)
 		defer stopPolicy()
+		stopGrants := context.AfterFunc(j.grants.ctx, end)
+		defer stopGrants()
 		// Local-only AI permission can permit a private draft but cannot
 		// authorize text disclosure beyond the local model.
 		_, current, err := j.material(ctx, false)
 		if err != nil || !approved.same(current) || ctx.Err() != nil {
 			return errCenterResource
 		}
-		if bot, _, err := j.liveBot(ctx); err != nil || bot != approved.bot || ctx.Err() != nil {
-			return errCenterResource
-		}
+		r := j.reader
+		r.localModel = false
+		refs := j.inputRefs()
 		if review.Kind != "" {
 			if !j.commentAudience(ctx, review) {
 				return errCenterResource
@@ -522,11 +580,21 @@ func (j centerBotRun) publishGuard(scope context.Context, approved centerBotSnap
 		} else {
 			// Center projects the direct source references for each reader.
 			// A task's included dependency text is not a direct reference.
-			for _, ref := range j.inputRefs() {
-				if ref.Kind == "node" && !j.taskAudience(ctx, ref, false) {
-					return errCenterResource
+			for _, ref := range refs {
+				if ref.Kind == "node" {
+					graph, err := r.panelSnapshot(ctx, ref.Project, true)
+					if err != nil || !centerBotTaskAudience(graph, ref) {
+						return errCenterResource
+					}
 				}
 			}
+		}
+		if _, _, err := j.liveSource(ctx); err != nil {
+			return errCenterResource
+		}
+		if bot, _, err := j.liveBot(ctx); err != nil || bot != approved.bot ||
+			!r.botProjectPolicies(ctx, refs) || !j.policyOK(ctx) || scope.Err() != nil {
+			return errCenterResource
 		}
 		return nil
 	}

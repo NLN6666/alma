@@ -36,16 +36,17 @@ type swarmRule struct {
 	Until                              time.Time
 }
 type swarmPolicy struct {
-	ProviderID                                              string `json:",omitempty"`
-	RoomProfile                                             string `json:",omitempty"`
-	RoomID, BotID                                           string
-	BotRoles                                                map[string]string
-	GoalTasks                                               map[string]string
+	InheritBotModel                                          bool   `json:",omitempty"`
+	ProviderID                                               string `json:",omitempty"`
+	RoomProfile                                              string `json:",omitempty"`
+	RoomID, BotID                                            string
+	BotRoles                                                 map[string]string
+	GoalTasks                                                map[string]string
 	Panel, User, Project, Avatar, Endpoint, Model, Key, Mode string
-	Enabled, AllowAway                                      bool
+	Enabled, AllowAway                                       bool
 	Daily, ProjectDaily, MemberDaily, ChainLimit, MaxOutput  int
-	Purposes                                                []string
-	Rules                                                   []swarmRule
+	Purposes                                                 []string
+	Rules                                                    []swarmRule
 }
 
 // Older saved profiles also wrote Relay:null when no endpoint was configured.

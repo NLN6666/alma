@@ -470,12 +470,20 @@ func (v centerControls) team(t centerTeam) {
 	if !s.ui.manage {
 		return
 	}
+	v.teamMembers(t)
+}
+
+func (v centerControls) teamMembers(t centerTeam) {
+	c, p, s := v.c, v.p, v.s
 	centerDivider(c, p, "members-divider")
 	centerHeading(c, p, centerL("members", "Member devices"))
 	for _, m := range t.Members {
 		ui.Row(c.Key("member-" + m.Device)).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Icon(c, cpIcMonitor).Size(16, 16).TextColor(p.MutedForeground)
 			label := v.account(m.User)
+			if m.UserName != "" {
+				label = m.UserName + " · " + cpShortID(m.User)
+			}
 			if m.Device == t.Owner {
 				label += " · " + centerL("owner", "Owner")
 			}

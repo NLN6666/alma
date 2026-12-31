@@ -32,6 +32,8 @@ type centerResource struct {
 	Title, Body, URL, Task, TaskVersion, LocalPath string
 	Children                                       []centerRef
 	CanComment                                     bool
+	limitedTask                                    bool
+	privateTaskMaterial                            bool
 	Data                                           []byte
 }
 type centerReader struct {
@@ -53,6 +55,9 @@ type centerResources struct {
 	bots           centerBots
 	detail         *centerDetail
 	bindings       bool
+	section        string
+	repoManage     centerRepoManage
+	grants         map[string]*centerBotGrants
 	lastText       string
 	caretAfterEdit int
 	restoreCaret   bool

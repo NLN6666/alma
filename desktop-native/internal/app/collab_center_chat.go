@@ -77,8 +77,10 @@ func (a *App) centerConversation(c *ui.Context, p *theme.Palette, s *centerState
 	ui.Row(c.Key("header")).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Children(func() {
 		ui.Text(c, t.Name).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		if s.view.Resources {
-			if centerButton(c, p, "projects", a.roomProjectName(t.defaultProject(s.project))+" ▾", btnOutline, s.selected != t.ID) {
-				s.resources.bindings = !s.resources.bindings
+			if centerButton(c, p, "projects", centerL("teamManage", "Manage team"), btnOutline, s.selected != t.ID) {
+				open := !s.resources.bindings
+				s.closeTeamManagement()
+				s.resources.bindings = open
 				s.resources.detail = nil
 			}
 		} else {

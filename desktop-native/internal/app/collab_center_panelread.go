@@ -306,10 +306,13 @@ func (r centerReader) panelNode(ctx context.Context, ref centerRef, ai bool) (ce
 	for _, node := range s.Nodes {
 		byID[node.ID] = node
 	}
-	if node, ok := byID[ref.ID]; !ok || !centerPanelNodeShareable(node) || node.Version != d.Task.Version {
+	node, ok := byID[ref.ID]
+	if !ok || !centerPanelNodeShareable(node) || node.Version != d.Task.Version {
 		return centerResource{}, errCenterResource
 	}
-	out := centerResource{Ref: resolved, Title: resolved.Title, CanComment: d.Capabilities.CanComment, Task: ref.ID, TaskVersion: resolved.Version}
+	out := centerResource{Ref: resolved, Title: resolved.Title, CanComment: d.Capabilities.CanComment, Task: ref.ID, TaskVersion: resolved.Version,
+		limitedTask:         d.Task.AccessLimited || node.AccessLimited,
+		privateTaskMaterial: d.CurrentNote != nil || len(d.CurrentAttachments) != 0}
 	var body centerPanelBody
 	body.entry(centerL("readStatus", "Status"), centerPanelNodeStatus(d.Task))
 	for _, id := range d.Task.AssigneeIDs {
@@ -335,6 +338,7 @@ func (r centerReader) panelNode(ctx context.Context, ref centerRef, ai bool) (ce
 		}
 		out.Children = append(out.Children, x)
 		body.line(centerRefName(x))
+		out.privateTaskMaterial = true
 	}
 	if d.CurrentPullRequest != nil {
 		addPull(*d.CurrentPullRequest)
@@ -358,6 +362,7 @@ func (r centerReader) panelNode(ctx context.Context, ref centerRef, ai bool) (ce
 			other, label = edge.ToNodeID, centerL("readRequiredBy", "Required by")
 		}
 		if node, found := byID[other]; found && centerPanelID(other) {
+			out.privateTaskMaterial = out.privateTaskMaterial || node.AccessLimited
 			body.entry(label, node.Title+" ("+centerPanelNodeStatus(node)+"; "+edge.Threshold+")")
 		}
 	}
@@ -380,6 +385,11 @@ func (r centerReader) panelNode(ctx context.Context, ref centerRef, ai bool) (ce
 		centerPanelAttachments(&out, &body, comment.Attachments)
 	}
 	for _, submission := range d.History {
+		// Submission and review read permission is separate from task access.
+		// Mark the exact projected material, not a second read of task detail.
+		if submission.Note != nil || len(submission.Attachments) != 0 || submission.Review != nil {
+			out.privateTaskMaterial = true
+		}
 		if submission.Note != nil {
 			body.entry(centerL("refDelivery", "Submission"), *submission.Note)
 		}

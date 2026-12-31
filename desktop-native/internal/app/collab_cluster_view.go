@@ -14,8 +14,9 @@ import (
 )
 
 type clusterChoice struct {
-	title, bot, room string
-	roles            map[string]string
+	title, bot, room, roomName string
+	botModel                   string
+	roles                      map[string]string
 }
 type clusterForm struct {
 	away                       bool
@@ -95,7 +96,7 @@ func clusterChoices(bots []api.BotProfile, rooms []api.BotRoom) []clusterChoice 
 			continue
 		}
 		names[b.ID] = b.Slug
-		out = append(out, clusterChoice{title: "@" + b.Slug, bot: b.ID, roles: map[string]string{b.ID: "作为项目成员，独立分析本次摘录并给出建议。"}})
+		out = append(out, clusterChoice{title: "@" + b.Slug, bot: b.ID, botModel: clusterBotModel(b), roles: map[string]string{b.ID: "作为项目成员，独立分析本次摘录并给出建议。"}})
 	}
 	for _, room := range rooms {
 		if room.Paused || room.BudgetUsd != nil {
@@ -116,11 +117,24 @@ func clusterChoices(bots []api.BotProfile, rooms []api.BotRoom) []clusterChoice 
 			}
 		}
 		if len(roles) > 0 {
-			out = append(out, clusterChoice{title: fmt.Sprintf("房间 · %s（%d 个 Bot）", room.Title, len(roles)), room: room.ThreadID, roles: roles})
+			out = append(out, clusterChoice{title: fmt.Sprintf("房间 · %s（%d 个 Bot）", room.Title, len(roles)), room: room.ThreadID, roomName: room.Title, roles: roles})
 		}
 	}
 	return out
 }
+
+func fetchClusterChoices(ctx context.Context, c *api.Client) ([]clusterChoice, error) {
+	list, err := c.ListBots(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	rooms, err := c.ListRooms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return clusterChoices(list.Bots, rooms), nil
+}
+
 func (a *App) loadClusterChoices(project string, g *projectCluster) {
 	c := a.client
 	if c == nil || c.Remote || !loopbackLink(c.Base) {
@@ -132,15 +146,7 @@ func (a *App) loadClusterChoices(project string, g *projectCluster) {
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
-		list, err := c.ListBots(ctx, false)
-		var choices []clusterChoice
-		if err == nil {
-			var rooms []api.BotRoom
-			rooms, err = c.ListRooms(ctx)
-			if err == nil {
-				choices = clusterChoices(list.Bots, rooms)
-			}
-		}
+		choices, err := fetchClusterChoices(ctx, c)
 		var models []clusterModel
 		var providerErr error
 		if len(choices) != 0 {
@@ -172,20 +178,20 @@ func (a *App) loadClusterChoices(project string, g *projectCluster) {
 func (a *App) leaveCluster(project string, g *projectCluster) {
 	s := &a.collab
 	client := s.native.session.Client
-	q := clusterCommand{User: g.view.User, Op: "remove", DeviceID: g.view.DeviceID, Presence: g.view.Presence}
+	q := clusterRemoval(g.view)
 	cvLocalDel(clusterKey(s.native.session.Base, s.native.session.Session.UserID, project))
 	if f := s.links.flow; f != nil && f.swarm != nil && f.swarm.cluster != nil && f.swarm.cluster == g.policy {
 		f.swarm.disconnect(errSwarm)
 	}
 	g.stop()
 	delete(s.clusters, project)
+	a.sbTouch()
 	if q.DeviceID == "" {
 		return
 	}
+	ctx := a.collabNativeCtx()
 	go func() {
-		ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 6*time.Second)
-		defer cancel()
-		if _, err := clusterExchange(ctx, client, project, q); err != nil {
+		if err := retireCluster(ctx, client, project, q); err != nil {
 			a.update(func() {
 				if s.native.session != nil && s.native.session.Client == client {
 					a.pushToast(toastError, "本机已退出", "未确认远端下线，在线记录将在心跳到期后失效。")

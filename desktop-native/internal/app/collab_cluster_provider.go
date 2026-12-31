@@ -19,6 +19,41 @@ type clusterModel struct {
 	ProviderID, Name, Model, Endpoint string
 }
 
+func (m clusterModel) key() string { return m.ProviderID + ":" + m.Model }
+
+// Only an explicit per-Bot model has unambiguous ownership. Never guess the
+// provider for a legacy bare model ID or borrow the private chat's model.
+func clusterBotModel(b api.BotProfile) string {
+	if b.Model == nil {
+		return ""
+	}
+	key := strings.TrimSpace(*b.Model)
+	provider, model, ok := strings.Cut(key, ":")
+	if !ok || provider == "" || model == "" {
+		return ""
+	}
+	return key
+}
+
+func (p swarmPolicy) checkInheritedBotModel(ctx context.Context, local *api.Client) error {
+	if !p.InheritBotModel {
+		return nil
+	}
+	if p.BotID == "" || p.RoomID != "" || p.ProviderID == "" || p.Model == "" || local == nil || local.Remote || !loopbackLink(local.Base) {
+		return errSwarm
+	}
+	list, err := local.ListBots(ctx, false)
+	if err != nil {
+		return errSwarm
+	}
+	for _, b := range list.Bots {
+		if b.ID == p.BotID && b.Enabled && b.DailyBudgetUsd == nil && clusterBotModel(b) == (clusterModel{ProviderID: p.ProviderID, Model: p.Model}).key() {
+			return nil
+		}
+	}
+	return errSwarm
+}
+
 func clusterModels(providers []api.ProvConfig) []clusterModel {
 	var models []clusterModel
 	for _, p := range providers {
@@ -55,7 +90,7 @@ func (f *clusterForm) setModels(models []clusterModel) {
 	f.modelKey = "pick"
 	f.modelOptions = []selOpt{{value: "pick", label: "选择 Provider 和模型"}}
 	for _, m := range models {
-		f.modelOptions = append(f.modelOptions, selOpt{value: m.ProviderID + ":" + m.Model, label: m.Name + " · " + m.Model})
+		f.modelOptions = append(f.modelOptions, selOpt{value: m.key(), label: m.Name + " · " + m.Model})
 	}
 	f.modelOptions = append(f.modelOptions, selOpt{value: "", label: "手动填写接口和密钥"})
 }
@@ -65,7 +100,7 @@ func (f *clusterForm) target() clusterModel {
 		return clusterModel{Model: strings.TrimSpace(f.model), Endpoint: strings.TrimSpace(f.endpoint)}
 	}
 	for _, m := range f.models {
-		if m.ProviderID+":"+m.Model == f.modelKey {
+		if m.key() == f.modelKey {
 			return m
 		}
 	}
@@ -144,6 +179,9 @@ type clusterProvider struct {
 }
 
 func (p swarmPolicy) resolveProvider(ctx context.Context, local *api.Client) (clusterProvider, error) {
+	if err := p.checkInheritedBotModel(ctx, local); err != nil {
+		return clusterProvider{}, err
+	}
 	if p.ProviderID == "" {
 		return clusterProvider{format: "openai-chat", key: p.Key}, nil
 	}

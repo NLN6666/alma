@@ -101,7 +101,8 @@ func (a *App) openCenterDetail(s *centerState, t centerTeam, x centerRef) {
 		return
 	}
 	d := &centerDetail{busy: true}
-	s.resources.detail, s.resources.bindings = d, false
+	s.closeTeamManagement()
+	s.resources.detail = d
 	r, scope := a.centerReader(s, t), s.resources.ctx
 	go func() {
 		ctx, cancel := context.WithTimeout(scope, 18*time.Second)
@@ -124,7 +125,7 @@ func (a *App) centerReviewDraft(s *centerState, t centerTeam, x centerRef, text 
 	if !a.centerCurrent(s, t) {
 		return
 	}
-	s.resources.bindings = false
+	s.closeTeamManagement()
 	s.resources.detail = &centerDetail{item: centerResource{Ref: x, Title: centerRefName(x)}, editing: true, text: text, guard: guard}
 }
 func (r centerReader) publishComment(ctx context.Context, x centerRef, text string, guard func(context.Context) error) error {
@@ -169,6 +170,9 @@ func (v centerControls) projectBindings(a *App, t centerTeam) {
 		if id == t.defaultProject(s.project) {
 			centerHint(c, p, centerL("currentProject", "Default"))
 		}
+		if bound {
+			v.teamRepo(a, t, id)
+		}
 		if t.Owner != s.view.Device {
 			return
 		}
@@ -203,12 +207,12 @@ func (v centerControls) projectBindings(a *App, t centerTeam) {
 func (v centerControls) resourcePanel(a *App, t centerTeam) {
 	s, c, p := v.s, v.c, v.p
 	u := &s.resources
-	if centerButton(c, p, "close-details", centerL("refClose", "Close details"), btnGhost, false) {
-		u.detail, u.bindings = nil, false
+	if u.bindings {
+		v.teamManagement(a, t)
 		return
 	}
-	if u.bindings {
-		v.projectBindings(a, t)
+	if centerButton(c, p, "close-details", centerL("refClose", "Close details"), btnGhost, false) {
+		u.detail = nil
 		return
 	}
 	d := u.detail

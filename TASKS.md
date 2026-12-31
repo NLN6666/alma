@@ -814,3 +814,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 19:11 · CENTER-QUICK · 实施团队 @ 人员与文件浮层、# Gitea 引用、消息和头像菜单，验收后启动开发版。
 2026-12-31 19:18 · CENTER-QUICK · 完成并启动 Windows 开发版，未重打安装包；未访问真实协同项目或调用模型。
 2026-12-31 19:36 · CENTER-COLON · 完成无花括号快捷调用、分组排序和成员显示名支持，未重启。
+2026-12-31 19:38 · TEAM-MANAGE · 实施团队聊天管理入口，整合仓库、主机、BYOK、个人 Bot 与权限；完成定向验证后启动本机开发版。
+2026-12-31 19:51 · TEAM-MANAGE · 已完成并启动本机开发版；使用合成面板、Bot、项目资料和回环 HTTPS 验证。未部署远端服务。

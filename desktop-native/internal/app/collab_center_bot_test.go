@@ -25,19 +25,20 @@ import (
 )
 
 type centerBotTest struct {
-	job           centerBotRun
-	requests      chan centerBotPayload
-	writes        atomic.Int32
-	revoked       atomic.Bool
-	retract       atomic.Bool
-	revokeOnRun   atomic.Bool
-	localOnly     atomic.Bool
-	disableInRead atomic.Bool
-	botDisabled   atomic.Bool
-	limitedTask   atomic.Bool
-	limitedParent atomic.Bool
-	owner         atomic.Bool
-	taskFiles     atomic.Bool
+	job                 centerBotRun
+	requests            chan centerBotPayload
+	writes              atomic.Int32
+	revoked             atomic.Bool
+	retract             atomic.Bool
+	revokeOnRun         atomic.Bool
+	localOnly           atomic.Bool
+	disableInRead       atomic.Bool
+	botDisabled         atomic.Bool
+	limitedTask         atomic.Bool
+	limitedParent       atomic.Bool
+	privateTaskMaterial atomic.Int32
+	owner               atomic.Bool
+	taskFiles           atomic.Bool
 }
 
 func newCenterBotTest(t *testing.T, taskOnly bool, extra ...centerRef) *centerBotTest {
@@ -193,7 +194,14 @@ func newCenterBotTest(t *testing.T, taskOnly bool, extra ...centerRef) *centerBo
 					w.WriteHeader(http.StatusForbidden)
 					return
 				}
-				fmt.Fprintf(w, `{"projectId":%q,"task":{"id":%q,"title":"Check the gauges","state":"InReview","version":"7","accessLimited":%t,"description":"Disagreement between samples A and B."}}`, project, node.ID, f.limitedTask.Load())
+				var private string
+				switch f.privateTaskMaterial.Load() {
+				case 1:
+					private = `,"currentNote":"Sensitive current submission"`
+				case 2:
+					private = `,"history":[{"review":{"verdict":"Reject","reason":"Sensitive review reason"}}]`
+				}
+				fmt.Fprintf(w, `{"projectId":%q,"task":{"id":%q,"title":"Check the gauges","state":"InReview","version":"7","accessLimited":%t,"description":"Disagreement between samples A and B."}%s}`, project, node.ID, f.limitedTask.Load(), private)
 			case "project":
 				fmt.Fprintf(w, `{"projectId":%q,"name":"Pressure testing","capabilities":{"canManageGitea":%t},"nodes":[{"id":%q,"version":"7","accessLimited":%t},{"id":%q,"title":"Calibrate the gauges","state":"Done","version":"1","accessLimited":%t}],"effectiveEdges":[{"fromNodeId":%q,"toNodeId":%q,"threshold":"Done"}]}`,
 					project, f.owner.Load(), node.ID, f.limitedTask.Load(), centerReadTestParent, f.limitedParent.Load(), centerReadTestParent, node.ID)
@@ -272,7 +280,7 @@ func newCenterBotTest(t *testing.T, taskOnly bool, extra ...centerRef) *centerBo
 	r.panel, r.local, r.team, r.view, r.cluster = p.Panel, api.NewClient(local.URL), team, snapshot, cluster
 	r.gitea = "https://forge.test/"
 	r.proof = centerCommand{User: user, Profile: profile, Device: device, Presence: centerPresence}
-	f.job = centerBotRun{reader: r, policy: &clusterPolicy{policy: p, device: clusterDevice, ctx: t.Context()}, bot: bot, source: source}
+	f.job = centerBotRun{reader: r, policy: &clusterPolicy{policy: p, device: clusterDevice, ctx: t.Context()}, bot: bot, source: source, grants: &centerBotGrants{ctx: t.Context()}}
 	return f
 }
 

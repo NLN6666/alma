@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/collab"
@@ -13,7 +16,7 @@ import (
 
 type clusterNode struct {
 	Seat, Roster, User, DeviceID, Name string
-	Bots                              int
+	Bots                               int
 }
 type clusterView struct {
 	SupportsRooms, Live               bool
@@ -37,13 +40,21 @@ type clusterCommand struct {
 type projectCluster struct {
 	chats        map[string]*clusterChat
 	form         clusterForm
+	hostForm     *teamHostForm
 	view         clusterView
 	policy       *clusterPolicy
+	policyCancel context.CancelFunc
+	replacing    *clusterReplacement
 	cancel       context.CancelFunc
 	ctx          context.Context
 	live         *clusterLive
 	liveReady    bool
+	hostHandoff  bool
 	notice, task string
+}
+
+type clusterReplacement struct {
+	cancel context.CancelFunc
 }
 
 func clusterAddress(user, device string) string {
@@ -85,15 +96,21 @@ func (g *projectCluster) status() string {
 	return "定期同步项目"
 }
 func (g *projectCluster) stop() {
+	if g.replacing != nil {
+		g.replacing.cancel()
+		g.replacing = nil
+	}
 	if g.cancel != nil {
 		g.cancel()
 		g.cancel = nil
 	}
 	g.ctx = nil
 	g.live, g.liveReady = nil, false
+	g.hostHandoff = false
 	g.view = clusterView{}
 	g.chats = nil
 	g.policy = nil
+	g.policyCancel = nil
 	g.task = ""
 }
 func (s *collabState) stopClusters() {
@@ -112,6 +129,17 @@ func clusterExchange(ctx context.Context, c *collab.Client, project string, q cl
 		return clusterView{}, errSwarm
 	}
 	return v, nil
+}
+
+func clusterRemoval(v clusterView) clusterCommand {
+	return clusterCommand{User: v.User, Op: "remove", DeviceID: v.DeviceID, Presence: v.Presence}
+}
+
+func retireCluster(ctx context.Context, c *collab.Client, project string, q clusterCommand) error {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	_, err := clusterExchange(ctx, c, project, q)
+	return err
 }
 
 func clusterID(s string) bool {
@@ -234,7 +262,9 @@ func (a *App) watchCluster(g *projectCluster, ws *clusterLive, client *collab.Cl
 	var history [128]receipt
 	seen := make(map[[2]string]int, len(history))
 	cursor := 0
-	active := func() bool { return ws.ctx.Err() == nil && g.live == ws && g.online() && a.collab.clusters[v.Project] == g }
+	active := func() bool {
+		return ws.ctx.Err() == nil && g.live == ws && g.online() && a.collab.clusters[v.Project] == g
+	}
 	client.WatchCenter(ws.ctx, v.Project, "cluster", v.User, v.DeviceID, v.Presence, func(h collab.LiveHint) {
 		switch h.Type {
 		case "ready", "offline":
@@ -290,26 +320,115 @@ func (a *App) watchCluster(g *projectCluster, ws *clusterLive, client *collab.Cl
 	})
 }
 
+func (a *App) installClusterPolicy(g *projectCluster, p swarmPolicy, v clusterView, remember bool) {
+	if g.policyCancel != nil {
+		g.policyCancel()
+		for _, chat := range g.chats {
+			chat.busy = false
+		}
+	}
+	ctx, cancel := context.WithCancel(g.ctx)
+	g.policyCancel = cancel
+	id := clusterKey(p.Panel, p.User, p.Project)
+	g.policy = &clusterPolicy{p, linkDigest(id, qwPaUUID(), v.DeviceID, v.Presence), v.DeviceID, ctx}
+	if f := a.collab.links.flow; f != nil && f.target.Project == p.Project && f.swarm != nil {
+		f.swarm.disconnect(errSwarm)
+	}
+	g.notice = ""
+	if remember && !saveClusterProfile(id, p) {
+		cvLocalDel(id)
+		g.notice = "系统凭据库不可用，本次仅临时加入。"
+	}
+}
+
 func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
+	a.connectCluster(g, p, remember, false)
+}
+
+func (a *App) handoffCluster(ctx context.Context, g *projectCluster, pending *clusterReplacement, previous *clusterPolicy, p swarmPolicy, v clusterView, remember bool) ([]clusterRoomSummary, bool) {
+	type result struct {
+		rooms     []clusterRoomSummary
+		committed bool
+	}
+	var decide sync.Once
+	done := make(chan result, 1)
+	stop := context.AfterFunc(ctx, func() {
+		decide.Do(func() { done <- result{} })
+	})
+	defer stop()
+	a.update(func() {
+		decide.Do(func() {
+			if ctx.Err() != nil || a.collab.clusters[p.Project] != g || g.replacing != pending || g.policy != previous || !g.online() {
+				done <- result{}
+				return
+			}
+			g.cancel()
+			g.ctx, g.cancel, g.replacing = ctx, pending.cancel, nil
+			g.live, g.liveReady = nil, false
+			g.hostHandoff = v.SupportsRooms
+			g.task = ""
+			rooms := g.view.Rooms
+			g.view = v
+			a.installClusterPolicy(g, p, v, remember)
+			a.sbTouch()
+			done <- result{rooms: rooms, committed: true}
+		})
+	})
+	// The UI commit and cancellation cannot both decide. Once committed, even
+	// immediate cancellation must retire the old presence, not the new one.
+	out := <-done
+	return out.rooms, out.committed
+}
+
+func (a *App) connectCluster(g *projectCluster, p swarmPolicy, remember, replace bool) {
 	s := &a.collab
-	if webBuild || !swarmEnabled() || s.native.session == nil || g.cancel != nil || !p.Enabled ||
-		p.Mode != "ask" || !p.usesBots() || !p.destination() || p.User != s.native.session.Session.UserID || p.Panel != s.native.session.Base {
+	if webBuild || !swarmEnabled() || s.native.session == nil || g.replacing != nil || g.hostHandoff || !p.Enabled ||
+		p.Mode != "ask" || !p.usesBots() || !p.destination() || p.User != s.native.session.Session.UserID || p.Panel != s.native.session.Base ||
+		replace && (!g.online() || g.policy == nil) || !replace && g.cancel != nil {
 		return
 	}
 	client := s.native.session.Client
 	local := a.client
+	var previous *clusterPolicy
+	var retire clusterCommand
+	if replace {
+		previous = g.policy
+		old := previous.policy
+		p.RoomProfile = old.RoomProfile
+		if old.Avatar == p.Avatar && old.BotID == p.BotID && old.RoomID == p.RoomID && maps.Equal(old.BotRoles, p.BotRoles) {
+			// A provider change only renews the local approval, not the
+			// server's device presence, roster, or room seat.
+			a.installClusterPolicy(g, p, g.view, remember)
+			return
+		}
+		retire = clusterRemoval(g.view)
+	}
 	if p.RoomProfile == "" {
 		p.RoomProfile = qwPaUUID()
 	}
-	ctx, cancel := context.WithCancel(a.collabNativeCtx())
-	g.cancel = cancel
-	g.ctx = ctx
-	g.notice = "正在核实项目成员和设备…"
-	id := clusterKey(p.Panel, p.User, p.Project)
+	root := a.collabNativeCtx()
+	ctx, cancel := context.WithCancel(root)
+	var pending *clusterReplacement
+	if replace {
+		pending = &clusterReplacement{cancel: cancel}
+		g.replacing = pending
+		g.notice = centerL("hostUpdating", "Updating the project Bot host…")
+	} else {
+		g.cancel, g.ctx = cancel, ctx
+		g.notice = "正在核实项目成员和设备…"
+	}
 	go func() {
 		defer func() {
 			a.update(func() {
-				if g.ctx != ctx || s.clusters[p.Project] != g {
+				if s.clusters[p.Project] != g {
+					return
+				}
+				if pending != nil && g.replacing == pending {
+					g.replacing = nil
+					g.notice = centerL("hostUpdateFailed", "The update could not be confirmed. The previous configuration was not replaced.")
+					return
+				}
+				if g.ctx != ctx {
 					return
 				}
 				policy := g.policy
@@ -324,6 +443,8 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 		q := clusterCommand{User: p.User, Op: "join", DeviceID: qwPaUUID(), Name: p.Avatar, Bots: len(p.BotRoles)}
 		var live *clusterLive
 		var schedule clusterSchedule
+		var oldRooms []clusterRoomSummary
+		retiring := ""
 		for ctx.Err() == nil {
 			var refresh <-chan struct{}
 			if live != nil {
@@ -359,6 +480,24 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 			if !schedule.observe(start, time.Now(), request.Op, v) {
 				return
 			}
+			joining := request.Op == "join"
+			if joining && pending != nil {
+				// The old presence and its approvals stay live until the new
+				// join has a verified receipt. Do not clear the sealed profile
+				// or detach its durable room seat on a rejected join.
+				var committed bool
+				oldRooms, committed = a.handoffCluster(ctx, g, pending, previous, p, v, remember)
+				if !committed {
+					_ = retireCluster(root, client, p.Project, clusterRemoval(v))
+					return
+				}
+				if retireCluster(root, client, p.Project, retire) != nil {
+					// Keep the new presence alive, but don't try to claim a
+					// durable room seat until the old presence has expired.
+					retiring = retire.DeviceID
+					schedule.pulseAt = time.Now()
+				}
+			}
 			watch := v.Live && live == nil
 			if watch {
 				liveCtx, stop := context.WithCancel(ctx)
@@ -368,27 +507,32 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 				live = nil
 			}
 			ws := live
-			joining := request.Op == "join"
+			syncRoomState := pending == nil || v.selfSeat() != "" || !v.SupportsRooms
+			carriedRooms := oldRooms
+			if syncRoomState {
+				oldRooms = nil
+			}
 			a.update(func() {
 				if ctx.Err() != nil || s.clusters[p.Project] != g {
 					return
 				}
-				if joining {
-					g.notice = ""
-					g.policy = &clusterPolicy{p, linkDigest(id, v.DeviceID, v.Presence), v.DeviceID, ctx}
-					if f := s.links.flow; f != nil && f.target.Project == p.Project && f.swarm != nil {
-						f.swarm.disconnect(errSwarm)
-					}
+				if joining && pending == nil {
+					a.installClusterPolicy(g, p, v, remember)
 				}
 				old := g.view.Rooms
 				if g.live != ws {
 					g.live, g.liveReady = ws, false
 				}
 				g.view = v
-				a.syncClusterChat(g, old, start)
-				if remember && joining && !saveClusterProfile(id, p) {
-					cvLocalDel(id)
-					g.notice = "系统凭据库不可用，本次仅临时加入。"
+				if syncRoomState {
+					if g.hostHandoff {
+						g.hostHandoff = false
+						a.sbTouch()
+					}
+					if carriedRooms != nil {
+						old = carriedRooms
+					}
+					a.syncClusterChat(g, old, start)
 				}
 			})
 			if watch {
@@ -396,7 +540,11 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 			}
 			if request.Op != "sync" {
 				q = clusterCommand{User: p.User, Op: "pulse", DeviceID: v.DeviceID, Presence: v.Presence}
-				if v.SupportsRooms {
+				if retiring != "" && !slices.ContainsFunc(v.Nodes, func(n clusterNode) bool { return n.User == p.User && n.DeviceID == retiring }) {
+					retiring = ""
+					schedule.pulseAt = time.Now()
+				}
+				if v.SupportsRooms && retiring == "" {
 					q.Profile = p.RoomProfile
 				}
 			}
