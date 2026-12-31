@@ -962,7 +962,11 @@ func (a *App) collabTaskDrawer(c *ui.Context, p *theme.Palette, proj *collab.Pro
 			// Public Comments
 			cpDivider(c, cp)
 			ui.Column(c.Key("td-comments")).FillWidth().Padding(8, 0).Gap(8).Children(func() {
-				ui.Text(c, fmt.Sprintf("任务评论 · %d", len(detail.Comments))).FontWeight(650).FontSize(14).TextColor(cp.ink)
+				header := ui.Text(c.Key("comments-heading"), fmt.Sprintf("任务评论 · %d", len(detail.Comments))).FontWeight(650).FontSize(14).TextColor(cp.ink)
+				if cur.noticeKind == "task.mentioned" {
+					header.ScrollIntoView()
+					cur.noticeKind = ""
+				}
 				for _, cm := range detail.Comments {
 					who := "已离开的成员"
 					if cm.AuthorName != nil && *cm.AuthorName != "" {

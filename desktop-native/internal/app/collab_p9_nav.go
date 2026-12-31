@@ -45,6 +45,8 @@ type collabNavEntry struct {
 	DeadlineFilter string // all|overdue|none
 	SortByDue      bool
 	ScrollY        float32
+	noticeKind     string
+	noticeTitle    string
 }
 
 type collabWorkspaceState struct {
@@ -69,6 +71,9 @@ type collabWorkspaceState struct {
 	notifLoaded   bool
 	notifErr      string
 	notifOffline  bool
+	notices       collabNoticeState
+	alertPrefs    collabAlertPrefs
+	alerts        map[string]*collabAlertDelivery
 	siteAnn       collab.SiteAnnouncementList
 	siteAnnLoaded bool
 	siteAnnErr    string
@@ -89,7 +94,7 @@ type collabWorkspaceState struct {
 	siteAnnWithdrawID string
 
 	// Command retry state for mark-read etc.
-	cmdBusy bool
+	marking map[string]bool
 	cmdErr  string
 
 	// Project sub-view caches (scoped to syncProjID)
@@ -260,6 +265,9 @@ func (ws *collabWorkspaceState) resetAll() {
 	ws.notifLoaded = false
 	ws.notifErr = ""
 	ws.notifOffline = false
+	ws.notices.stop()
+	ws.alertPrefs = collabAlertPrefs{}
+	ws.alerts = nil
 	ws.siteAnn = collab.SiteAnnouncementList{}
 	ws.siteAnnLoaded = false
 	ws.siteAnnErr = ""
@@ -275,7 +283,7 @@ func (ws *collabWorkspaceState) resetAll() {
 	ws.siteAnnBusy = false
 	ws.siteAnnErr = ""
 	ws.siteAnnWithdrawID = ""
-	ws.cmdBusy = false
+	ws.marking = nil
 	ws.cmdErr = ""
 	ws.admin.resetAll()
 	ws.clearProjectCaches()
@@ -304,31 +312,35 @@ func (a *App) collabNavStartSession() {
 	if n.session == nil || n.session.Session.MustChangePassword {
 		return
 	}
+	ws.notices.restore(n.session)
 	gen := n.gen
 	client := n.session.Client
-	ns := collab.NewNotificationSync(
+	var ns *collab.NotificationSync
+	ns = collab.NewNotificationSync(
 		client,
 		func() {
 			a.update(func() {
-				if n.gen != gen || n.ws.notifSync == nil {
+				if n.gen != gen || n.ws.notifSync != ns {
 					return
 				}
 				n.ws.notifOffline = false
-				a.collabLoadNotifications(1)
+				a.collabRefreshNotices()
+				a.collabLoadSiteAnnouncements()
 				a.collabLoadSummary()
 			})
 		},
 		func() {
 			a.update(func() {
-				if n.gen != gen || n.ws.notifSync == nil {
+				if n.gen != gen || n.ws.notifSync != ns {
 					return
 				}
 				n.ws.notifOffline = true
+				a.collabRetryNotices()
 			})
 		},
 		func() {
 			a.update(func() {
-				if n.gen != gen {
+				if n.gen != gen || n.ws.notifSync != ns {
 					return
 				}
 				a.collabNativeRevoked()
@@ -538,6 +550,7 @@ func (a *App) collabReconcileProjectSync(projectID string) {
 					return
 				}
 				if state.Phase == collab.SyncRevoked {
+					a.collabRevokeNotices(projectID)
 					n.ws.cancelActiveDownloads()
 					a.collabExitRolePreview(true)
 					a.collab.dropFlow()
@@ -686,48 +699,20 @@ func (a *App) collabLoadWorkspacePage(kind string, page int) {
 	}()
 }
 
-func (a *App) collabLoadNotifications(page int) {
-	n := &a.collab.native
-	if n.session == nil {
-		return
-	}
-	gen, client := n.gen, n.session.Client
-	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
-	go func() {
-		defer cancel()
-		data, err := client.Notifications(ctx, page)
-		a.update(func() {
-			if n.gen != gen || n.session == nil {
-				return
-			}
-			if err != nil {
-				if collab.IsUnauthorized(err) {
-					a.collabNativeRevoked()
-					return
-				}
-				n.ws.notifErr = err.Error()
-				return
-			}
-			n.ws.notifPage = data
-			n.ws.notifLoaded = true
-			n.ws.notifErr = ""
-			n.ws.notifOffline = false
-		})
-	}()
-}
-
 func (a *App) collabLoadSiteAnnouncements() {
 	n := &a.collab.native
 	if n.session == nil {
 		return
 	}
+	n.ws.notices.siteRequest++
+	request := n.ws.notices.siteRequest
 	gen, client := n.gen, n.session.Client
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
 		data, err := client.SiteAnnouncements(ctx)
 		a.update(func() {
-			if n.gen != gen || n.session == nil {
+			if n.gen != gen || n.session == nil || n.ws.notices.siteRequest != request {
 				return
 			}
 			if err != nil {
@@ -736,8 +721,10 @@ func (a *App) collabLoadSiteAnnouncements() {
 					return
 				}
 				n.ws.siteAnnErr = err.Error()
+				a.collabRetryNotices()
 				return
 			}
+			a.collabSyncSiteAlert(data)
 			n.ws.siteAnn = data
 			n.ws.siteAnnLoaded = true
 			n.ws.siteAnnErr = ""
@@ -931,13 +918,16 @@ func (a *App) collabExecCreateProject(retry bool) {
 	}()
 }
 
-func (a *App) collabMarkNotificationRead(projectID, notifID string, page int) {
+func (a *App) collabMarkNotificationRead(projectID, notifID string) {
 	n := &a.collab.native
 	ws := &n.ws
-	if n.session == nil || ws.cmdBusy {
+	if n.session == nil || ws.marking[notifID] {
 		return
 	}
-	ws.cmdBusy = true
+	if ws.marking == nil {
+		ws.marking = make(map[string]bool)
+	}
+	ws.marking[notifID] = true
 	ws.cmdErr = ""
 	gen, client := n.gen, n.session.Client
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
@@ -951,7 +941,7 @@ func (a *App) collabMarkNotificationRead(projectID, notifID string, page int) {
 			if n.gen != gen {
 				return
 			}
-			ws.cmdBusy = false
+			delete(ws.marking, notifID)
 			if err != nil {
 				if collab.IsUnauthorized(err) {
 					a.collabNativeRevoked()
@@ -960,7 +950,8 @@ func (a *App) collabMarkNotificationRead(projectID, notifID string, page int) {
 				ws.cmdErr = err.Error()
 				return
 			}
-			a.collabLoadNotifications(page)
+			a.collabDismissAlert(notifID)
+			a.collabRefreshNotices()
 			a.collabLoadSummary()
 		})
 	}()

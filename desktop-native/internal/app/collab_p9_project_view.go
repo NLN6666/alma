@@ -360,10 +360,23 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 	})
 
 	// 5. Project announcements.
+	cur := ws.current()
+	target := -1
+	jump := cur != nil && cur.ProjectID == proj.ProjectID && (cur.noticeKind == "project.announcement" || cur.noticeKind == "project.announcement.mentioned") && ws.projAnn != nil
+	if jump {
+		target = collabAnnouncementIndex(ws.projAnn.Items, cur.noticeTitle)
+		if target >= 5 {
+			ws.projAnnAll = true
+		}
+		cur.noticeKind, cur.noticeTitle = "", ""
+	}
 	canPubAnn := proj.Capabilities.CanPublishAnnouncements != nil && *proj.Capabilities.CanPublishAnnouncements
 	ui.Column(c.Key("ov-ann")).Padding(22, 26).Gap(14).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, "项目公告").FontWeight(600).TextColor(p.Foreground).Grow(1)
+			heading := ui.Text(c.Key("ann-heading"), "项目公告").FontWeight(600).TextColor(p.Foreground).Grow(1)
+			if jump && target < 0 {
+				heading.ScrollIntoView()
+			}
 			if canPubAnn && button("pann-new", "发布新公告", btnOutline, ws.projAnnBusy) {
 				ws.projAnnComposing = !ws.projAnnComposing
 			}
@@ -402,7 +415,10 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 			}
 			ui.Column(c.Key("pa-"+ann.ID)).Padding(10).Gap(4).Radius(swCardRadius).Border(1, p.Border).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, ann.Title).FontWeight(500).TextColor(p.Foreground).Grow(1)
+					title := ui.Text(c.Key("ann-title"), ann.Title).FontWeight(500).TextColor(p.Foreground).Grow(1)
+					if i == target {
+						title.ScrollIntoView()
+					}
 					if ann.CanWithdraw {
 						if ws.projAnnWithdrawID == ann.ID {
 							if button("pawd-ok-"+ann.ID, "确认撤回", btnOutline, ws.projAnnBusy) {

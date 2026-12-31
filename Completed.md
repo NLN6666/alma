@@ -61,3 +61,6 @@
 2026-12-31 12:20 · COLLAB-AUTH · 工具选择器显示原生协作、登录提示和 Codex 请求状态。关联任务通过已登录账号分项授权，支持恢复只读。MyGo 明暗两种布局、Go 请求回环、Node 转发、四种任务操作、撤销和未知回执防重通过。
 2026-12-31 13:15 · P13 · 桌面项目概览和团队设置接入中心设备目录、邀请及持久团队。TestCollabCenterMyGo 渲染与点击、NativeLifecycle、CenterPanel、原生登录撤权、原有项目中继与分身定向测试、语言检查通过。临时 PostgreSQL 19、双 HTTPS 接入、真实 Alma Relay 1.10.0 在同机回环完成注册、拒绝无效令牌及通知验证，未打包部署。
 2026-12-31 13:28 · P13-03 · 增加「项目团队 → 迁移」，组织者选择旧频道、逐人映射设备，成员在原渠道和新设备确认，再导入文字历史。Go 旧频道夹具、MyGo 交互、P11 房间、语言及双网关联测通过。
+2026-12-31 13:21 · COLLAB-NOTIFY · Alma 侧栏显示协作未读数，登录后后台接收任务与公告，支持 Windows 系统提醒、点击跳转、双向已读、设备分账号及项目/类型静音。desktop-native/internal/app/collab_notices.go、collab_alert_*.go 及工作台接入完成。隔离 TLS/SSE、跨页补偿、撤权、弹窗回调和 MyGo 界面定向测试通过；系统投递使用测试替身。
+2026-12-31 13:25 · COLLAB-NOTIFY · 按实例和账号在本机保存到达时间及边界 ID、网站公告 ID，不保存正文或凭据。TestCollabNoticeRestartCatchup 重建 App 并重读磁盘，同账号离线新增任务和网站公告各提醒一次，已读及其他账号不重放。
+2026-12-31 13:26 · COLLAB-NOTIFY · 跨页补发后继续核对活跃弹窗，只有确认已读或读至末页仍不可见才撤销。TestCollabNoticeCatchup 后页保留与撤权回归通过。

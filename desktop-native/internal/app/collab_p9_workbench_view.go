@@ -659,6 +659,7 @@ func (a *App) collabViewNotifications(c *ui.Context, p *theme.Palette, cur *coll
 			cpStatusPill(c, cp, map[bool]string{true: "danger", false: "locked"}[ws.notifPage.Unread > 0], fmt.Sprintf("%d 条未读", ws.notifPage.Unread))
 		}
 	})
+	a.collabAlertSettings(c, p)
 	if ws.notifOffline {
 		cpBanner(c, cp, "notif-off", "warn", "", "通知连接中断，正在重连…", nil)
 	}
@@ -729,16 +730,12 @@ func (a *App) collabViewNotifications(c *ui.Context, p *theme.Palette, cur *coll
 					ui.Text(c, item.ProjectName+" · "+item.CreatedAt).FontSize(12).TextColor(cp.muted)
 				})
 				if button("nt-open-"+item.ID, "查看对象", btnOutline, false) {
-					if item.NodeID == nil || *item.NodeID == "" {
-						a.collabNavTo(collabNavEntry{Kind: routeProject, ProjectID: item.ProjectID, Tab: "overview", Filter: "active", DeadlineFilter: "all"})
-					} else {
-						a.collabNavTo(collabNavEntry{Kind: routeProject, ProjectID: item.ProjectID, Tab: "tasks", TaskID: *item.NodeID, Filter: "active", DeadlineFilter: "all"})
-					}
+					a.collabOpenNotice(item)
 				}
 				if item.Read {
 					ui.Text(c, "已读").FontSize(12).TextColor(cp.muted)
-				} else if button("nt-read-"+item.ID, "标为已读", btnGhost, ws.cmdBusy) {
-					a.collabMarkNotificationRead(item.ProjectID, item.ID, cur.Page)
+				} else if button("nt-read-"+item.ID, "标为已读", btnGhost, ws.marking[item.ID]) {
+					a.collabMarkNotificationRead(item.ProjectID, item.ID)
 				}
 			})
 		}
@@ -798,7 +795,11 @@ func (a *App) collabViewSiteAnnouncements(c *ui.Context, p *theme.Palette, butto
 		cpCard(c, cp, "sa-"+item.ID, cp.cardPad(), func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Icon(c, cpIcMegaphone).Size(15, 15).TextColor(cp.brand)
-				ui.Text(c, item.Title).FontSize(15).FontWeight(640).TextColor(cp.ink).Grow(1)
+				title := ui.Text(c.Key("site-title"), item.Title).FontSize(15).FontWeight(640).TextColor(cp.ink).Grow(1)
+				if cur := ws.current(); cur != nil && cur.noticeKind == "site.announcement" && cur.noticeTitle == item.ID {
+					title.ScrollIntoView()
+					cur.noticeKind, cur.noticeTitle = "", ""
+				}
 				if ws.siteAnn.Unread != nil && *ws.siteAnn.Unread == item.ID {
 					cpTagPill(c, cp, "brand", "未读")
 					if button("sa-ack-"+item.ID, "知道了", btnOutline, false) {
@@ -845,6 +846,8 @@ func collabWSStateLabel(it collab.WorkspaceItem) string {
 func collabNotifLabel(it collab.NotificationItem) string {
 	approved := it.Approved != nil && *it.Approved
 	switch it.Kind {
+	case "site.announcement":
+		return "网站公告"
 	case "task.assigned":
 		return "任务已指派给你"
 	case "task.ready":
