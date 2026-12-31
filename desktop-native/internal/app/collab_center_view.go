@@ -176,7 +176,32 @@ func centerHeading(c *ui.Context, p *theme.Palette, label string) {
 }
 
 func centerButton(c *ui.Context, p *theme.Palette, key, label string, variant btnVariant, disabled bool) bool {
-	return mgBtn(c.Key(key), p, btnOpt{Label: label, V: variant, Sm: true, Disabled: disabled}).Clicked()
+	return mgBtn(c.Key(key), p, btnOpt{Label: label, V: variant, Sm: true, Disabled: disabled}).AlignSelf(ui.Start).Clicked()
+}
+
+func (v centerControls) option(key string, icon *ui.SVG, label, title, detail string, selected, disabled bool) bool {
+	c, p := v.c, v.p
+	b := ui.ButtonBase(c.Key(key)).Label(label).Disabled(disabled).FillWidth().AlignItems(ui.Center).Gap(10).Padding(9, 10).Radius(8)
+	if selected || b.Hovered() {
+		b.Background(p.Muted)
+	}
+	b.Children(func() {
+		ui.Icon(c, icon).Size(17, 17).TextColor(p.MutedForeground).Shrink(0)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Text(c, title).TextColor(p.Foreground).FontWeight(550).FontSize(14).Wrap()
+			d6Xs(c, p, detail).Wrap()
+		})
+		if selected {
+			ui.Icon(c, cpIcCheck).Size(16, 16).TextColor(p.Foreground)
+		} else {
+			centerChevron(c, p, false)
+		}
+	})
+	return b.Clicked()
+}
+
+func (v centerControls) actions(key string, draw func()) {
+	ui.Row(v.c.Key(key)).FillWidth().Wrap().Gap(7).AlignItems(ui.Center).Justify(ui.End).Children(draw)
 }
 
 func renderCenter(c *ui.Context, p *theme.Palette, s *centerState, identity, gitea string, names map[string]string, dispatch func(centerCommand)) {
@@ -328,24 +353,38 @@ func (v centerControls) invitations() {
 		centerHint(c, p, centerL("noInvites", "No pending invitations for this device."))
 		return
 	}
-	for _, invite := range s.view.Invites {
-		ui.Column(c.Key("invitation-"+invite.ID)).FillWidth().MinWidth(0).Padding(12).Gap(8).Radius(8).Border(1, p.Border).Children(func() {
-			centerHeading(c, p, invite.Name)
-			centerHint(c, p, centerL("inviteScope", "From {{from}} to {{to}} · Ends {{at}}", "from", v.device(invite.From), "to", v.device(invite.Target), "at", centerTime(invite.Until)))
-			centerHint(c, p, centerL("invitationTarget", "Target device ID: {{id}}", "id", invite.Target))
-			centerHint(c, p, centerL("historyStart", "Visible messages begin after #{{seq}}.", "seq", strconv.FormatInt(invite.After, 10)))
+	for i, invite := range s.view.Invites {
+		if i > 0 {
+			centerDivider(c, p, "divider-"+invite.ID)
+		}
+		ui.Column(c.Key("invitation-"+invite.ID)).FillWidth().MinWidth(0).Padding(4, 2).Gap(9).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+				icon := cpIcInbox
+				if invite.From == s.view.Device {
+					icon = cpIcArrowUpRight
+				}
+				ui.Box(c).Size(34, 34).Radius(9).Background(p.Muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Icon(c, icon).Size(18, 18).TextColor(p.Foreground) })
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					centerHeading(c, p, invite.Name)
+					d6Xs(c, p, centerL("inviteScope", "From {{from}} to {{to}} · Ends {{at}}", "from", v.device(invite.From), "to", v.device(invite.Target), "at", centerTime(invite.Until))).Wrap()
+				})
+			})
+			ui.Column(c).FillWidth().Gap(3).Padding(9, 12).Radius(7).Background(p.Muted).Children(func() {
+				d6Sm(c, p, centerL("historyStart", "Visible messages begin after #{{seq}}.", "seq", strconv.FormatInt(invite.After, 10))).Wrap()
+				d6Xs(c, p, centerL("invitationTarget", "Target device ID: {{id}}", "id", invite.Target)).Wrap().Selectable()
+			})
 			if !invite.Until.After(s.view.Now) {
 				centerHint(c, p, centerL("expired", "Invitation expired."))
 				return
 			}
-			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+			v.actions("invite-actions", func() {
 				switch {
 				case invite.Target == s.view.Device:
+					if v.button("decline", centerL("decline", "Decline invitation"), btnGhost, false) {
+						v.do(centerCommand{Op: "decline", Invite: invite.ID})
+					}
 					if v.button("accept", centerL("accept", "Join on this device"), btnPrimary, false) {
 						v.do(centerCommand{Op: "accept", Invite: invite.ID})
-					}
-					if v.button("decline", centerL("decline", "Decline invitation"), btnOutline, false) {
-						v.do(centerCommand{Op: "decline", Invite: invite.ID})
 					}
 				case invite.From == s.view.Device:
 					if v.button("cancel-invite", centerL("cancelInvite", "Withdraw invitation"), btnOutline, false) {
@@ -360,13 +399,9 @@ func (v centerControls) invitations() {
 func (v centerControls) teams() {
 	c, p, s := v.c, v.p, v.s
 	u := &s.ui
-	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-		for _, team := range s.view.Teams {
-			if team.ID != s.selected && v.button("select-"+team.ID, team.Name, btnOutline, false) {
-				v.do(centerCommand{Op: "select", Team: team.ID})
-			}
-		}
-		if v.button("new-team", centerL("newTeam", "New team"), btnOutline, false) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, centerL("myTeams", "My teams")+"  ·  "+strconv.Itoa(len(s.view.Teams))).FontWeight(600).FontSize(14).TextColor(p.Foreground).Grow(1)
+		if mgBtn(c.Key("new-team"), p, btnOpt{V: btnOutline, Sm: true, Icon: cpIcPlus, Label: centerL("newTeam", "New team"), Disabled: s.busy || s.pending != nil || !s.connected}).Clicked() {
 			u.newTeam = !u.newTeam
 		}
 	})
@@ -382,11 +417,24 @@ func (v centerControls) teams() {
 			v.do(centerCommand{Op: "create", Name: name})
 		}
 	}
-	for _, team := range s.view.Teams {
-		if team.ID == s.selected {
-			v.team(team)
-			return
+	ui.Column(c.Key("team-list")).FillWidth().Gap(3).Children(func() {
+		for _, team := range s.view.Teams {
+			detail := centerL("deviceCount", "Devices: {{count}}", "count", len(team.Members))
+			if team.Owner == s.view.Device {
+				detail += "   ·   " + centerL("owner", "Owner")
+			}
+			if v.option("select-"+team.ID, cpIcUsers, team.Name, team.Name, detail, team.ID == s.selected, s.busy || s.pending != nil || !s.connected) {
+				if team.ID == s.selected {
+					v.do(centerCommand{Op: "close"})
+				} else {
+					v.do(centerCommand{Op: "select", Team: team.ID})
+				}
+			}
 		}
+	})
+	if team, ok := s.view.team(s.selected); ok {
+		v.team(team)
+		return
 	}
 	if len(s.view.Teams) == 0 {
 		centerHint(c, p, centerL("noTeams", "This device has not joined a team. Create one or accept a device invitation."))
@@ -406,16 +454,17 @@ func (u *centerUI) selectTeam(t centerTeam) {
 func (v centerControls) team(t centerTeam) {
 	c, p, s := v.c, v.p, v.s
 	s.ui.selectTeam(t)
-	centerHeading(c, p, t.Name)
-	ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		if centerButton(c, p, "chat", centerL("openChat", "Open chat"), btnPrimary, false) {
-			v.do(centerCommand{Op: "chat", Team: t.ID})
-		}
+	centerDivider(c, p, "team-divider")
+	ui.Row(c.Key("team-actions")).FillWidth().AlignItems(ui.Center).Wrap().Gap(7).Children(func() {
+		ui.Text(c, t.Name).Grow(1).MinWidth(95).FontSize(15).FontWeight(600).TextColor(p.Foreground).Wrap()
 		if centerButton(c, p, "manage", centerL("manageMembers", "Manage membership"), btnOutline, false) {
 			s.ui.manage = !s.ui.manage
 			s.ui.confirm = ""
 		}
-		if centerButton(c, p, "close-team", centerL("closeTeam", "Close team"), btnGhost, s.busy || s.pending != nil) {
+		if centerButton(c, p, "chat", centerL("openChat", "Open chat"), btnPrimary, false) {
+			v.do(centerCommand{Op: "chat", Team: t.ID})
+		}
+		if mgBtn(c.Key("close-team"), p, btnOpt{V: btnGhost, Icon: cpIcX, IconOnly: true, Sm: true, Label: centerL("closeTeam", "Close team"), Disabled: s.busy || s.pending != nil}).Clicked() {
 			v.do(centerCommand{Op: "close"})
 		}
 	})
@@ -423,19 +472,25 @@ func (v centerControls) team(t centerTeam) {
 	if !s.ui.manage {
 		return
 	}
+	centerDivider(c, p, "members-divider")
 	centerHeading(c, p, centerL("members", "Member devices"))
 	for _, m := range t.Members {
-		ui.Column(c.Key("member-" + m.Device)).FillWidth().Gap(4).Children(func() {
-			label := v.device(m.Device) + " · " + v.account(m.User)
+		ui.Row(c.Key("member-" + m.Device)).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Icon(c, cpIcMonitor).Size(16, 16).TextColor(p.MutedForeground)
+			label := v.account(m.User)
 			if m.Device == t.Owner {
 				label += " · " + centerL("owner", "Owner")
 			}
-			centerHint(c, p, label)
+			ui.Column(c).Grow(1).MinWidth(112).Gap(2).Children(func() {
+				d6Sm(c, p, v.device(m.Device)).Wrap()
+				d6Xs(c, p, label).Wrap()
+			})
 			if t.Owner == s.view.Device && m.Device != s.view.Device && m.Generation != "" {
 				v.confirm("remove-"+m.Device+"-"+m.Generation, centerL("remove", "Remove device"), centerL("removeHelp", "This device loses access to team history. Files already downloaded are not removed."), centerCommand{Op: "remove", Team: t.ID, Target: m.Device, TargetGeneration: m.Generation})
 			}
 		})
 	}
+	centerDivider(c, p, "members-end")
 	if t.Owner == s.view.Device {
 		v.invitePicker(t)
 	} else {
@@ -445,7 +500,10 @@ func (v centerControls) team(t centerTeam) {
 	if t.Owner == s.view.Device {
 		leaveHelp = centerL("leaveOwner", "Another eligible device becomes the owner. If none remain, the team is deleted. Files already downloaded are not removed.")
 	}
-	v.confirm("leave", centerL("leave", "Leave team"), leaveHelp, centerCommand{Op: "leave", Team: t.ID})
+	centerDivider(c, p, "leave-divider")
+	v.actions("leave-action", func() {
+		v.confirm("leave", centerL("leave", "Leave team"), leaveHelp, centerCommand{Op: "leave", Team: t.ID})
+	})
 }
 
 func (v centerControls) invitePicker(t centerTeam) {
@@ -479,13 +537,12 @@ func (v centerControls) invitePicker(t centerTeam) {
 	}
 	centerHeading(c, p, centerL("inviteDevice", "Invite a device"))
 	found := false
-	ui.Row(c.Key("invite-choices")).FillWidth().Wrap().Gap(6).Children(func() {
+	ui.Column(c.Key("invite-choices")).FillWidth().Gap(3).Children(func() {
 		for _, d := range candidates {
-			style := btnOutline
 			if u.inviteDevice == d.Device {
-				style, found = btnPrimary, true
+				found = true
 			}
-			if v.button("invite-select-"+d.Device, v.device(d.Device)+" · "+v.account(d.User), style, false) {
+			if v.option("invite-select-"+d.Device, cpIcMonitor, v.device(d.Device)+" · "+v.account(d.User), v.device(d.Device), v.account(d.User), u.inviteDevice == d.Device, s.busy || s.pending != nil || !s.connected) {
 				u.inviteDevice, u.inviteHistory, found = d.Device, false, true
 			}
 		}
@@ -502,14 +559,23 @@ func (v centerControls) invitePicker(t centerTeam) {
 			centerHint(c, p, centerL("inviteImportedFloor", "Later invitations cannot include imported messages."))
 		}
 	}
-	if v.button("invite-history", label, btnOutline, false) {
-		u.inviteHistory = !u.inviteHistory
-	}
-	centerHint(c, p, centerL("invitationTarget", "Target device ID: {{id}}", "id", u.inviteDevice))
-	centerHint(c, p, centerL("historyStart", "Visible messages begin after #{{seq}}.", "seq", strconv.FormatInt(after, 10)))
-	if v.button("send-invitation", centerL("sendInvite", "Send device invitation"), btnPrimary, false) {
-		v.do(centerCommand{Op: "invite", Team: t.ID, Target: u.inviteDevice, After: after})
-	}
+	ui.Row(c.Key("invite-history")).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			d6Sm(c, p, centerL("fullHistory", "Include earlier messages")).Wrap()
+			d6Xs(c, p, centerL("historyStart", "Visible messages begin after #{{seq}}.", "seq", strconv.FormatInt(after, 10))).Wrap()
+		})
+		b := ui.ButtonBase(c).Label(label).Disabled(s.busy || s.pending != nil || !s.connected)
+		switchIn(c, p, b, u.inviteHistory)
+		if b.Clicked() {
+			u.inviteHistory = !u.inviteHistory
+		}
+	})
+	d6Xs(c, p, centerL("invitationTarget", "Target device ID: {{id}}", "id", u.inviteDevice)).Wrap().Selectable()
+	v.actions("invite-send", func() {
+		if v.button("send-invitation", centerL("sendInvite", "Send device invitation"), btnPrimary, false) {
+			v.do(centerCommand{Op: "invite", Team: t.ID, Target: u.inviteDevice, After: after})
+		}
+	})
 }
 
 func (u *centerUI) historyPage(msgs []centerMessage, start int64) (from, to, pageCount int, tail int64) {

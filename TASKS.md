@@ -806,3 +806,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 14:53 · CENTER-LIVE · 团队草稿切换及清理验收完成。
 2026-12-31 14:57 · CENTER-LIVE · 按设备页截图调整团队设置：压缩身份信息、原生发现开关、账号分组目录和独立安全操作。
 2026-12-31 14:59 · CENTER-LIVE · 设备页布局和交互验收完成。
+2026-12-31 15:04 · CENTER-LIVE · 按补充要求将团队、邀请、迁移统一改为带说明和分组的紧凑设置列表，保留历史范围与双通道确认。
+2026-12-31 15:07 · CENTER-LIVE · 四个项目团队设置页的布局与交互已完成本地验收。

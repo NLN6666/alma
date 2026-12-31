@@ -267,7 +267,7 @@ func TestCollabCenterMyGo(t *testing.T) {
 	command(centerCommand{Op: "logoutAll"})
 }
 
-func TestCollabCenterDeviceLayouts(t *testing.T) {
+func TestCollabCenterSettingsLayouts(t *testing.T) {
 	old := i18n.Language()
 	i18n.SetLanguage("zh")
 	t.Cleanup(func() { i18n.SetLanguage(old) })
@@ -282,11 +282,26 @@ func TestCollabCenterDeviceLayouts(t *testing.T) {
 		}}}
 		s.ui.tab = "devices"
 		s.ui.expanded = map[string]bool{"riley": true}
+		s.view.Teams = []centerTeam{{ID: "team", Name: "产品设计", Owner: s.view.Device, Generation: "active", Last: 43, Members: []centerMember{
+			{Device: s.view.Device, User: "mine", Generation: "active"}, {Device: "98a1d752", User: "riley", Generation: "other"},
+		}}, {ID: "team2", Name: "项目周会", Members: []centerMember{{Device: s.view.Device, User: "mine"}}}}
+		s.view.Invites = []centerInvite{
+			{ID: "one", Name: "视觉评审", From: "98a1d752", Target: s.view.Device, After: 32, Until: now.Add(time.Hour)},
+			{ID: "two", Name: "项目周会", From: s.view.Device, Target: "1acc33fa", After: 5, Until: now.Add(2 * time.Hour)},
+		}
+		s.view.Migrations = []centerMigrationView{{ID: "6bf7d9a1", Title: "产品讨论", Kind: "team", Source: "7f68a271", Owner: "98a1d752", Status: "pending", Until: now.Add(time.Hour), Seats: []centerLegacySeat{
+			{ID: "88e67411", Device: "98a1d752", Confirmed: true}, {ID: "bd0abae6", Device: s.view.Device},
+		}}}
+		s.ui.migrationRequest = "6bf7d9a1"
+		s.selected = "team"
+		s.ui.selectTeam(s.view.Teams[0])
+		s.ui.manage = true
+		s.ui.inviteDevice = "00184927"
 		tt := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).Fill().Padding(12).Background(p.Background).Children(func() {
 				renderCenter(c, p, s, "Morgan · https://panel.test · mine", "Gitea: Morgan", map[string]string{"riley": "林晓"}, func(q centerCommand) { t.Fatalf("unexpected %s", q.Op) })
 			})
-		}, width, 720)
+		}, width, 1020)
 		tt.SetRendering(true)
 		tt.Frame()
 		tt.Frame()
@@ -300,6 +315,17 @@ func TestCollabCenterDeviceLayouts(t *testing.T) {
 			name += "-narrow"
 		}
 		overviewShot(t, tt, name)
+		for _, tab := range []struct{ key, label string }{{"teams", "发送设备邀请"}, {"invites", "在此设备上加入"}, {"migration", "在旧频道同意迁移"}} {
+			s.ui.tab = tab.key
+			tt.Frame()
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			if _, ok := tt.Find(tab.label); !ok {
+				t.Fatal(tab.key, tt.Texts())
+			}
+			overviewShot(t, tt, name+"-"+tab.key)
+		}
 	}
 }
 
