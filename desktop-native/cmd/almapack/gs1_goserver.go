@@ -35,6 +35,16 @@ func gs1Rel(goos string) string {
 	return "alma-server/go/alma-server"
 }
 
+// gs1DeliveryRel is the optional background delivery worker binary staged
+// strictly as a trusted sibling in the same directory as server-go's alma-server.
+// Disabled by default at runtime; launched solely by server-go when opted in.
+func gs1DeliveryRel(goos string) string {
+	if goos == "windows" {
+		return "alma-server/go/alma-delivery.exe"
+	}
+	return "alma-server/go/alma-delivery"
+}
+
 // gs1Ldflags returns the linker flags for server-go's alma-server binary:
 // stripped symbols, the stamped release version in main.buildVersion (so
 // /api/health and desktop sidecar can detect a stale binary left behind by a
@@ -72,5 +82,16 @@ func (p *packer) gs1Stage(res string) error {
 	if err := command(src, env, "go", "build", "-trimpath", "-ldflags="+ldflags, "-o", out, "./cmd/alma-server"); err != nil {
 		return err
 	}
-	return p.fa6SignServer(out) // fa6_win.go: as the bundled Node
+	if err := p.fa6SignServer(out); err != nil { // fa6_win.go: as the bundled Node
+		return err
+	}
+	// Stage sibling alma-delivery[.exe] from desktop-native/cmd/alma-delivery in
+	// the exact same directory so server-go's ResolveTrustedSibling locates it.
+	delivSrc := filepath.Join(p.repo, "desktop-native")
+	delivOut := filepath.Join(res, filepath.FromSlash(gs1DeliveryRel(p.goos)))
+	logf("Building the delivery worker for %s/%s", p.goos, p.goarch)
+	if err := command(delivSrc, env, "go", "build", "-trimpath", "-ldflags="+ldflags, "-o", delivOut, "./cmd/alma-delivery"); err != nil {
+		return err
+	}
+	return p.fa6SignServer(delivOut)
 }

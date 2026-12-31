@@ -105,6 +105,12 @@ func TestG309PRRoutes(t *testing.T) {
 		return strings.Split(strings.TrimSpace(string(b)), "\n")
 	}
 	same := func(a, b string) bool {
+		if ra, err := filepath.EvalSymlinks(a); err == nil {
+			a = ra
+		}
+		if rb, err := filepath.EvalSymlinks(b); err == nil {
+			b = rb
+		}
 		if runtime.GOOS == "windows" {
 			return strings.EqualFold(a, b)
 		}
@@ -121,7 +127,7 @@ func TestG309PRRoutes(t *testing.T) {
 		}
 		for i, w := range want {
 			f := strings.SplitN(got[i], "|", 3)
-			if len(f) != 3 || !same(f[0], realWS) || f[1] != w[0] || f[2] != w[1] {
+			if len(f) != 3 || !same(f[0], realWS) || !same(f[1], w[0]) || f[2] != w[1] {
 				t.Fatalf("%s: call %d = %q, want %q in %s", what, i, got[i], w, wsDir)
 			}
 		}

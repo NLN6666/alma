@@ -604,3 +604,59 @@ func TestPostProjectJSONStreamsBeyondSinglePageLimit(t *testing.T) {
 		t.Fatalf("expected >%d bytes across %d pages, got bytes=%d pages=%d", maxResponseBytes, pageCount, totalBytes, decodedPages)
 	}
 }
+
+func TestIssueProjectSessionTokenGrantAndBlocked404(t *testing.T) {
+	const csrfToken = "csrf-delivery-session"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/auth/csrf", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: csrfCookieName, Value: csrfToken, Path: "/", Secure: true, HttpOnly: true})
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": csrfToken})
+	})
+	mux.HandleFunc("/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "native-sealed-sess", Path: "/", Secure: true, HttpOnly: true})
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/auth/providers", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(AuthProviders{})
+	})
+	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"userId": "u-alice", "mustChangePassword": false})
+	})
+	mux.HandleFunc("/api/projects/proj-ok/delivery-session", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-CSRF-Token") != csrfToken {
+			http.Error(w, "bad csrf", http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(ProjectSessionGrant{
+			Token: "psess_renewable_proj_ok", Kind: "renewable_project", ProjectID: "proj-ok", TTLSec: 1800,
+		})
+	})
+	mux.HandleFunc("/api/projects/proj-mcp/delivery-session", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(ProjectSessionGrant{
+			Token: "cpat_forbidden_mcp", Kind: "renewable_project", ProjectID: "proj-mcp", TTLSec: 1800,
+		})
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+
+	ctx := context.Background()
+	st, err := LoginPassword(ctx, srv.URL, "", "alice", "secret-password-123", ClientOptions{Transport: srv.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Client.Close()
+
+	// 1. Supported panel grants a renewable_project token via native sealed session (no browser cookies!).
+	grant, err := st.Client.IssueProjectSessionToken(ctx, "proj-ok", "dev-1")
+	if err != nil || grant.Token != "psess_renewable_proj_ok" || grant.TTLSec != 1800 {
+		t.Fatalf("IssueProjectSessionToken(proj-ok) failed: grant=%+v err=%v", grant, err)
+	}
+	// 2. Panel lacking /delivery-session (404) MUST return ErrProjectSessionGrantUnsupported!
+	if _, err := st.Client.IssueProjectSessionToken(ctx, "proj-unsupported", "dev-1"); !errors.Is(err, ErrProjectSessionGrantUnsupported) {
+		t.Fatalf("expected ErrProjectSessionGrantUnsupported on 404, got %v", err)
+	}
+	// 3. MCP token returned by misbehaving server MUST be rejected!
+	if _, err := st.Client.IssueProjectSessionToken(ctx, "proj-mcp", "dev-1"); err == nil {
+		t.Fatal("MCP cpat_* token must be rejected as project session token")
+	}
+}

@@ -53,7 +53,7 @@ function getRtkBinaryDir(): string | null {
     if (resolvedRtkPath !== undefined) return resolvedRtkPath;
 
     const isWin = process.platform === 'win32';
-    const platformPath = isWin ? path.win32 : path;
+    const platformPath = isWin ? path.win32 : path.posix;
     const binaryName = isWin ? 'rtk.exe' : 'rtk';
 
     // 1. Packaged app: resources/rtk/rtk
@@ -169,12 +169,12 @@ function extractLeadingInvocation(command: string): { binary: string; envPrefix:
 
 function rtkBinaryPath(rtkDir: string): string {
     const isWin = process.platform === 'win32';
-    return (isWin ? path.win32 : path).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
+    return (isWin ? path.win32 : path.posix).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
 }
 
 function getRtkInvocationPrefix(rtkDir: string): string | null {
     const isWin = process.platform === 'win32';
-    const binary = (isWin ? path.win32 : path).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
+    const binary = (isWin ? path.win32 : path.posix).join(rtkDir, isWin ? 'rtk.exe' : 'rtk');
     const shell = getShellInfo().type;
     if (shell === 'powershell') return `& '${binary.split("'").join("''")}' `;
     // cmd is not selected by getShellInfo; do not invent an invocation grammar

@@ -1663,6 +1663,7 @@ Usage:
   alma plan resolve --report <f|->     Resolve open review feedback (rework report)
   alma plan block <ref> --reason <t>   Mark a block externally blocked (unblock to undo)
   alma plan reset|archive|delete       Reset state / archive plan / delete plan
+  alma graph show|node|evidence [--graph <id> | --project <id>]  Inspect or update a project task graph
 
   alma ref kinds                       List reference kinds (what can be @-mentioned)
   alma ref search <query> [--kind k]   Find objects → alma:// URIs (--json for machine output)
@@ -2185,7 +2186,7 @@ Environment:
         const isFile = p => {
             try { return _fs.statSync(p).isFile(); } catch { return false; }
         };
-        const isAppImagePath = p => typeof p === 'string' && p.startsWith('/tmp/.mount_');
+        const isAppImagePath = p => typeof p === 'string' && /^(?:[A-Za-z]:)?\/tmp\/\.mount_/.test(p.replace(/\\/g, '/'));
         const managerName = () => plat === 'darwin' ? 'launchd' : plat === 'linux' ? 'systemd' : '';
 
         const hasSystemctl = () => {
@@ -2344,6 +2345,9 @@ Environment:
         };
 
         const resolveBundleLaunch = bundleDir => {
+            if (isAppImagePath(bundleDir)) {
+                return { appImage: true };
+            }
             const absDir = _path.resolve(bundleDir);
             if (isAppImagePath(absDir)) {
                 return { appImage: true };

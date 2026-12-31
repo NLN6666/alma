@@ -22,7 +22,7 @@ const make = (name: string) => {
 };
 
 beforeEach(() => {
-    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'answers-')));
+    root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'answers-')));
     guarded = path.join(root, 'Documents');
     fs.mkdirSync(guarded);
     opens = [];
@@ -51,7 +51,7 @@ describe('folder-answers', () => {
         const f = new FolderAnswers([guarded], atOnce);
         const dir = make('skill');
         const link = path.join(root, 'link');
-        fs.symlinkSync(dir, link);
+        fs.symlinkSync(dir, link, process.platform === 'win32' ? 'junction' : undefined);
         expect(await f.answers(link, 1000)).toBe(true);
         expect(await f.answers(dir, 1000)).toBe(true);
         expect(opens).toEqual(['skill']);

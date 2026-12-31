@@ -756,7 +756,14 @@ export class SwarmService {
         const root = await git(['rev-parse', '--show-toplevel'], cwd).catch(() => {
             throw new SwarmError(400, 'not_a_repo', `${cwd} is not in a git repository, so it has no working copy to share; leave --workspace off`);
         });
-        const rel = path.relative(root, cwd);
+        const canon = (p: string) => {
+            try {
+                return fs.realpathSync.native(p);
+            } catch {
+                return path.resolve(p);
+            }
+        };
+        const rel = path.relative(canon(root), canon(cwd));
         const dest = path.join(this.dirOf(s.id), 'work', name);
         const dir = path.join(dest, rel);
         if (fs.existsSync(dest)) return { dir, branch: await git(['symbolic-ref', '--short', 'HEAD'], dest).catch(() => '') };

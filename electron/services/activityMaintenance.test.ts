@@ -39,9 +39,17 @@ CREATE TABLE activity_snapshots (
 
 const DAY = 24 * 60 * 60 * 1000;
 const dirs: string[] = [];
+const dbs: Array<{ close(): void }> = [];
 afterEach(() => {
     vi.useRealTimers();
-    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+    for (const db of dbs.splice(0)) {
+        try {
+            db.close();
+        } catch {
+            /* already closed */
+        }
+    }
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 /** A database file, made with auto_vacuum NONE (as before it was the default) or INCREMENTAL. */
@@ -50,6 +58,7 @@ function openDb(autoVacuum: 'NONE' | 'INCREMENTAL') {
     dirs.push(dir);
     const file = path.join(dir, 'chat_threads.db');
     const db = new DatabaseSync(file);
+    dbs.push(db);
     db.exec(`PRAGMA auto_vacuum = ${autoVacuum}`);
     db.exec(SCHEMA);
     const store = new (class extends ActivityStore {

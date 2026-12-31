@@ -46,7 +46,7 @@ export const AGENT_RECIPES: AgentRecipe[] = [
         name: 'Claude Code',
         sh: { url: 'https://claude.ai/install.sh', shell: 'bash' },
         ps1: 'https://claude.ai/install.ps1',
-        watch: home => [path.join(home, '.claude', 'downloads')],
+        watch: home => [(home.startsWith('/') && !home.startsWith('//') ? path.posix.join : path.join)(home, '.claude', 'downloads')],
         size: claudeSize,
     },
     {

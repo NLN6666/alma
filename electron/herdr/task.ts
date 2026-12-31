@@ -381,7 +381,7 @@ export function findWorkspace(all: WorkspaceSummary[], query: string): Workspace
             const wf = canonicalDir(w.folder);
             if (!wf) continue;
             if (wf === realDir) return w;
-            if (!broadReal(wf) && realDir.startsWith(`${wf}/`) && (!bestHolding || wf.length > bestHolding.len)) {
+            if (!broadReal(wf) && (realDir.startsWith(`${wf}/`) || realDir.startsWith(`${wf}\\`)) && (!bestHolding || wf.length > bestHolding.len)) {
                 bestHolding = { w, len: wf.length };
             }
         }

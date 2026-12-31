@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -26,7 +27,11 @@ describe('CLI ownership follows the running Alma, not a global installation', ()
         await writeFile(path.join(installed, 'alma'), old, { mode: 0o700 });
         await writeFile(path.join(current, 'alma'), runningCliWrappers(process.execPath, source, false).posix, { mode: 0o700 });
         const command = bindRunningCli("alma --full --offset 2 'one two' '$(echo SHOULD_NOT_RUN)'", current, 'bash');
-        const result = await run('/bin/bash', ['-c', command], { env: { ...process.env, PATH: installed + ':/usr/bin:/bin' } });
+        const gitBash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+        const isWin = process.platform === 'win32';
+        const bashBin = isWin && existsSync(gitBash) ? gitBash : isWin ? 'bash' : '/bin/bash';
+        const pathEnv = isWin ? `${toMsysPath(installed)}:/usr/bin:/bin` : `${installed}:/usr/bin:/bin`;
+        const result = await run(bashBin, ['-c', command], { env: { ...process.env, PATH: pathEnv } });
         expect(JSON.parse(result.stdout)).toEqual(['--full', '--offset', '2', 'one two', '$(echo SHOULD_NOT_RUN)']);
         expect(await readFile(path.join(installed, 'alma'), 'utf8')).toBe(old);
     });

@@ -123,7 +123,7 @@ describe('HerdrService: no chat is archived by itself', () => {
         expect(closes).toBe(0);
         const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'archived-tabs.json'), 'utf8'));
         expect(saved.chats).toEqual([]);
-    });
+    }, 15_000);
 
     it('opens the chats the old sweep archived again, asleep, with no agent started', async () => {
         const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-restore-'));

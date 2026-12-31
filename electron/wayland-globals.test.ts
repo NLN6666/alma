@@ -8,7 +8,10 @@ import { waylandGlobals } from './wayland-pointer';
 /** A compositor that answers get_registry + sync with these globals. */
 function fakeCompositor(globals: string[]): Promise<{ socketPath: string; close(): void }> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-'));
-    const socketPath = path.join(dir, 'wayland-9');
+    const socketPath =
+        process.platform === 'win32'
+            ? `\\\\.\\pipe\\alma-wl-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
+            : path.join(dir, 'wayland-9');
     const msg = (object: number, opcode: number, body: Buffer) => {
         const head = Buffer.alloc(8);
         head.writeUInt32LE(object);

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/yetone/alma/server-go/internal/archiver"
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/computeruse"
@@ -205,8 +206,9 @@ type Config struct {
 	DataDir      string // where chat_threads.db lives
 	Daemon       bool   // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
 	ExecPath     string // resolved executable path, for daemon upgrade detection
-	BuildVersion string // Go binary version stamped via -ldflags -X main.buildVersion
-	Child        nodechild.Config
+	BuildVersion         string // Go binary version stamped via -ldflags -X main.buildVersion
+	DeliveryControlToken string // Dedicated MyGo->server native-control token (never Node's s.Secret)
+	Child                nodechild.Config
 }
 
 // Server is the running Go server.
@@ -344,6 +346,7 @@ type Server struct {
 	memories           *memories.Service         // the turns' memory retrieval too (memories.RetrievalPath)
 
 	NativePower *nativepower.Service // G23: the power feed kept while Node was idle
+	Delivery    *DeliveryService     // P12/P13/P14: optional deliveryhost supervisor + auth/cluster/roomavatar
 
 	// go-bridge(compactpersist): threadshttp.CompactPersistPath
 	compactPersist *threadshttp.Service
@@ -1790,6 +1793,15 @@ func New(cfg Config) *Server {
 	if s.recOwned() {
 		s.NativePower.Observe = s.recorderPower // G24: lock and suspend pause the recorder
 	}
+	s.Delivery = newDeliveryService(cfg.DataDir, cfg.DeliveryControlToken)
+	prevPowerObserve := s.NativePower.Observe
+	s.NativePower.Observe = func(event string) {
+		if prevPowerObserve != nil {
+			prevPowerObserve(event)
+		}
+		s.Delivery.PowerEvent(event)
+	}
+	s.Delivery.register(r)
 	s.NativePower.Register(r)
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r) // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
@@ -2913,6 +2925,18 @@ func (s *Server) Run(ctx context.Context) error {
 	s.parkCtx.Store(&ctx)
 	s.bootPending.Store(true)
 	s.migrateSchema(ctx)
+	if s.Delivery != nil {
+		if s.cfg.PublicPort > 0 {
+			s.Delivery.SetLoopbackServerURL(fmt.Sprintf("http://127.0.0.1:%d", s.cfg.PublicPort))
+		}
+		if s.Bots != nil {
+			s.Delivery.SetBots(s.Bots.Registry)
+			s.Delivery.SetRoomAdvancer(func(ctx context.Context, req RoomCompletionRequest) error {
+				return s.Bots.CompleteProjectTask(ctx, req.RoomID, req.GoalTaskID, req.Receipt, req.Goal, req.Owner, req.Version)
+			})
+		}
+		s.Delivery.Start(ctx, s.DB())
+	}
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
 	s.bootPending.Store(false)
 	s.parkerStart(ctx)  // G245: an unused Node is parked again
@@ -3163,6 +3187,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	}
 	if s.TeamHost != nil {
 		stop("team", s.TeamHost.Close)
+	}
+	if s.Delivery != nil {
+		stop("delivery", s.Delivery.Stop)
 	}
 	if s.TelegramBrain != nil || s.Telegram != nil {
 		stop("telegram", func() {
@@ -3761,7 +3788,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, r, http.StatusForbidden, "device_revoked")
 		return
 	}
-	if rt.Group != health.Group { // health answers "starting" itself
+	if rt.Group != health.Group && rt.Group != deliveryGroup { // health and delivery answer without waiting for Node
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		err := s.goReady(ctx) // G18d: a Go route reaches Node only through the bridge, which waits
 		if err == nil {

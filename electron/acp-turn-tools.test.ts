@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { streamText, type ToolSet } from 'ai';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, it } from 'vitest';
 import { loadAcpSdk } from './acp-sdk';
 import { acpOwnTools } from './acp-turn-tools';
 
@@ -39,22 +39,51 @@ process.stdin.on('data', d => {
 `;
 
 let dir: string;
+const cleanups: Array<() => void> = [];
+const dirsToClean = new Set<string>();
 
 beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'alma-acp-turn-tools-'));
+    dirsToClean.add(dir);
     writeFileSync(join(dir, 'agent.cjs'), FAKE_AGENT);
 });
 
-afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+afterEach(async () => {
+    for (const fn of cleanups.splice(0)) fn();
+    if (process.platform === 'win32') await new Promise(r => setTimeout(r, 80));
+    for (const d of [...dirsToClean]) {
+        try {
+            rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 30 });
+            dirsToClean.delete(d);
+        } catch {
+            /* Windows may hold the child's cwd briefly; retried in afterAll */
+        }
+    }
+});
+
+afterAll(async () => {
+    if (dirsToClean.size > 0 && process.platform === 'win32') await new Promise(r => setTimeout(r, 250));
+    for (const d of [...dirsToClean]) {
+        try {
+            rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+            dirsToClean.delete(d);
+        } catch {
+            /* best effort */
+        }
+    }
 });
 
 it("shows the agent's own tool call on the first turn", async () => {
     const { createACPProvider, ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME } = await loadAcpSdk();
     const tools = (await acpOwnTools(false)) as ToolSet;
     const provider = createACPProvider({ command: process.execPath, args: [join(dir, 'agent.cjs')], session: { cwd: dir, mcpServers: [] } });
+    const model = provider.languageModel() as ReturnType<typeof provider.languageModel> & { forceCleanup?: () => void };
+    cleanups.push(() => {
+        model.forceCleanup?.();
+        provider.cleanup?.();
+    });
     const parts: Array<{ type: string; invalid?: boolean }> = [];
-    for await (const part of streamText({ model: provider.languageModel(), prompt: 'list the files', tools }).fullStream) parts.push(part);
+    for await (const part of streamText({ model, prompt: 'list the files', tools }).fullStream) parts.push(part);
 
     expect(parts.filter(p => p.type === 'tool-error' || p.type === 'error' || p.invalid)).toEqual([]);
     expect(parts.find(p => p.type === 'tool-call')).toMatchObject({ toolCallId: 'c1', toolName: ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME });

@@ -93,7 +93,7 @@ const FLOOD_MAX_WAIT_MS = 5000;
 // Most directories one Linux workspace watch holds (one inotify watch each).
 const LINUX_WATCH_DIR_CAP = 8192;
 
-type TreeWatchListener = (eventType: string, filename: string) => void;
+type TreeWatchListener = (eventType: string, filename: string | null) => void;
 
 interface TreeWatch {
     close(): void;
@@ -184,7 +184,7 @@ class LinuxTreeWatcher extends EventEmitter {
 function watchTree(root: string, listener: TreeWatchListener): TreeWatch {
     if (process.platform === 'linux') return new LinuxTreeWatcher(root, listener);
     return fsWatch(root, { recursive: true, persistent: true }, (eventType, filename) => {
-        if (filename) listener(eventType, filename.toString());
+        listener(eventType, filename ? filename.toString() : null);
     });
 }
 
@@ -231,6 +231,14 @@ class WorkspaceFileWatcher {
         try {
             // One recursive watch for the whole tree (see watchTree).
             const watcher = watchTree(workspacePath, (eventType, filename) => {
+                // On Windows, ReadDirectoryChangesW delivers null/empty filename when its
+                // kernel buffer overflows during a write burst — treat as a flood refresh.
+                if (!filename) {
+                    markFileTreeDirty(workspacePath);
+                    this.enterFlood(workspaceId);
+                    return;
+                }
+
                 // Normalize path separators
                 const relativePath = filename.replace(/\\/g, '/');
 

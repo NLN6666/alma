@@ -173,3 +173,15 @@ func (o *Orchestrator) completeProjectTask(ctx context.Context, room, id string,
 	o.DispatchReadyGoalTasks(ctx, room)
 	return nil
 }
+
+// CompleteProjectTask exposes the authoritative Room goal-task completion check
+// (receipt proof file, binding digest, paused/member/role/dependency guards) for
+// server-go's verified P12 completion advancer.
+func (o *Orchestrator) CompleteProjectTask(ctx context.Context, room, id, receipt, goal, owner, version string) error {
+	return o.completeProjectTask(ctx, room, id, projectCompletion{
+		Receipt: receipt,
+		Goal:    goal,
+		Owner:   owner,
+		Version: version,
+	})
+}

@@ -569,7 +569,7 @@ export function detectLinuxDesktop(
     const xdg = (env.XDG_CURRENT_DESKTOP ?? '').toLowerCase();
     if (env.OMARCHY_PATH || xdg.includes('omarchy')) return 'omarchy';
     const home = env.HOME || os.homedir();
-    if ((home && dirExists(path.join(home, '.local', 'share', 'omarchy'))) || dirExists('/usr/share/omarchy')) {
+    if ((home && dirExists(path.posix.join(home, '.local', 'share', 'omarchy'))) || dirExists('/usr/share/omarchy')) {
         return 'omarchy';
     }
     if (env.HYPRLAND_INSTANCE_SIGNATURE) return 'hyprland';

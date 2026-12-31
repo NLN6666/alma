@@ -78,7 +78,7 @@ function real(p: string): string {
     try {
         return fs.realpathSync(p);
     } catch {
-        return path.resolve(p);
+        return p.startsWith('/') && !p.startsWith('//') ? path.posix.resolve(p) : path.resolve(p);
     }
 }
 
@@ -89,9 +89,12 @@ function real(p: string): string {
  * home `-a-b` (home itself `-`), any other pi's `--a-b--`.
  */
 export function ompSessionDirName(cwd: string, home: string, tmp: string, paths: typeof path.posix = path): string {
+    const posixCwd = cwd.startsWith('/') && !cwd.startsWith('//');
     const under = (root: string): string | null => {
-        const rel = paths.relative(root, cwd);
-        return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel)) ? rel : null;
+        if (posixCwd && paths === path && (!root.startsWith('/') || root.startsWith('//'))) return null;
+        const api = posixCwd && paths === path ? path.posix : paths;
+        const rel = api.relative(root, cwd);
+        return rel === '' || (!rel.startsWith('..') && !api.isAbsolute(rel)) ? rel : null;
     };
     const named = (prefix: string, rel: string): string => {
         const e = rel.replace(/[/\\:]/g, '-');
@@ -521,12 +524,15 @@ export function piScreenShowsNewSession(text: string): boolean {
  * reports as another session's); the file the agent holds is the truth.
  */
 export function heldPiSession(files: readonly string[], home = os.homedir()): { id: string; file: string } | null {
-    const roots = [path.join(home, '.pi', 'agent', 'sessions'), path.join(home, '.omp', 'agent', 'sessions')];
+    const norm = (p: string) => p.replace(/\\/g, '/');
+    const h = norm(home).replace(/\/+$/, '');
+    const roots = [`${h}/.pi/agent/sessions`, `${h}/.omp/agent/sessions`];
     for (const file of files) {
         if (!file.endsWith('.jsonl')) continue;
-        const root = roots.find(r => file.startsWith(r + path.sep));
+        const nf = norm(file);
+        const root = roots.find(r => nf.startsWith(r + '/'));
         if (!root) continue;
-        const rest = file.slice(root.length + 1).split(path.sep);
+        const rest = nf.slice(root.length + 1).split('/');
         if (rest.length !== 2) continue;
         const m = /_([0-9a-f-]{8,})\.jsonl$/i.exec(rest[1]);
         if (m) return { id: m[1], file };

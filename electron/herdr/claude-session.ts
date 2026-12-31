@@ -54,6 +54,9 @@ function pidAlive(pid: number): boolean {
  */
 export function samePath(p: string): string {
     if (!p) return '';
+    if (process.platform === 'win32' && p.startsWith('/') && !p.startsWith('//')) {
+        return path.posix.resolve(p).replace(/(?<=.)\/+$/, '');
+    }
     let resolved = path.resolve(p);
     try {
         resolved = fs.realpathSync.native(resolved);
@@ -101,7 +104,8 @@ export function parseClaudeSessionFile(text: string): Record<string, unknown> | 
 
 /** The folders Claude Code may keep its state in: CLAUDE_CONFIG_DIR, ~/.claude, and `extra` (those of running Claudes). */
 export function claudeConfigDirs(home = os.homedir(), extra: string[] = [], envDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): string[] {
-    return [...new Set([envDir, path.join(home, '.claude'), ...extra].filter((d): d is string => !!d))];
+    const join = home.startsWith('/') && !home.startsWith('//') ? path.posix.join : path.join;
+    return [...new Set([envDir, join(home, '.claude'), ...extra].filter((d): d is string => !!d))];
 }
 
 /** The Claude Code sessions running now, from the files each one keeps in `<config>/sessions`. */

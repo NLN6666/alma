@@ -4277,10 +4277,11 @@ export async function claudeProcessConfigDirsAsync(): Promise<string[]> {
 
 /** The folder Claude keeps its projects in, from a space-joined environment. */
 export function claudeConfigDirOf(env: string): string | null {
-    const config = /(?:^|\s)CLAUDE_CONFIG_DIR=(\/\S*)/.exec(env)?.[1];
+    const config = /(?:^|\s)CLAUDE_CONFIG_DIR=(\/\S*|[A-Za-z]:[\\/]\S*)/.exec(env)?.[1];
     if (config) return config;
-    const home = /(?:^|\s)HOME=(\/\S*)/.exec(env)?.[1];
-    return home ? path.join(home, '.claude') : null;
+    const home = /(?:^|\s)HOME=(\/\S*|[A-Za-z]:[\\/]\S*)/.exec(env)?.[1];
+    if (!home) return null;
+    return home.startsWith('/') ? path.posix.join(home, '.claude') : path.join(home, '.claude');
 }
 
 /** A subagent Claude Code ran for one Agent/Task tool call, from the meta file it writes beside the transcript. */

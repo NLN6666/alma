@@ -43,7 +43,8 @@ func checkGolden(t *testing.T, name, got string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != string(want) {
+	wantNorm := strings.ReplaceAll(string(want), "\r\n", "\n")
+	if got != wantNorm {
 		t.Fatalf("differs from testdata/%s; got:\n%s", name, got)
 	}
 }

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
     WHISPER_MODULE_LOAD_FAILED,
@@ -321,8 +322,8 @@ describe('WhisperService worker recovery and option passing', () => {
 
         await svc.initialize('small', 'auto');
         expect(initRequests).toEqual([
-            { useGpu: true, filePath: '/models/ggml-small.bin' },
-            { useGpu: false, filePath: '/models/ggml-small.bin' },
+            { useGpu: true, filePath: path.join('/models', 'ggml-small.bin') },
+            { useGpu: false, filePath: path.join('/models', 'ggml-small.bin') },
         ]);
 
         const text = await svc.transcribe(new Float32Array(1600), 16000);
@@ -383,7 +384,7 @@ describe('WhisperService worker recovery and option passing', () => {
 
         await svc.initialize('base.en', 'auto');
         const text = await svc.transcribe(new Float32Array(1600), 16000);
-        expect(initLocal).toHaveBeenCalledWith({ filePath: '/models/ggml-base.en.bin', useGpu: true });
+        expect(initLocal).toHaveBeenCalledWith({ filePath: path.join('/models', 'ggml-base.en.bin'), useGpu: true });
         expect(text).toBe('ok:main-thread');
         expect((calls[0]?.opts as { language?: string })?.language).toBe('en');
         await svc.dispose();

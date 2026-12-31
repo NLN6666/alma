@@ -21,7 +21,7 @@ describe('resolveInsideWorkspace', () => {
         const external = '/Users/user/alma-shadow-origin-probe-20260825-a/write-probe.txt';
         expect(resolveInsideWorkspace(WS, external)).toBeNull();
         // The exact shape the bug produced must not be reachable.
-        expect(path.join(WS, external)).toBe(`${WS}${external}`);
+        expect(path.posix.join(WS, external)).toBe(`${WS}${external}`);
     });
 
     it('resolves relative paths against the workspace', () => {

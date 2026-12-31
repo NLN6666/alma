@@ -601,7 +601,7 @@ describe('Plan B: strict no-implicit-create & worktree/temp folding', () => {
             const realSub = path.join(realRepo, 'pkg');
             fs.mkdirSync(realSub, { recursive: true });
             const linkRepo = path.join(base, 'link-alma');
-            fs.symlinkSync(realRepo, linkRepo);
+            fs.symlinkSync(realRepo, linkRepo, process.platform === 'win32' ? 'junction' : undefined);
 
             const { deps, calls } = fakeDeps();
             const snap = deps.snapshot() as Record<string, unknown[]>;

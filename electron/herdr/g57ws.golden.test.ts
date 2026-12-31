@@ -9,6 +9,7 @@
  * compares IdleEvents to the same file, byte for byte.
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HerdrService } from './index';
@@ -22,16 +23,19 @@ interface Case {
     files: Record<string, string>;
 }
 
-const ENV_KEYS = ['HOME', 'SHELL', 'ALMA_HERDR_SESSION', 'ALMA_HERDR_AUTOSTART', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'HERDR_SESSION', 'HERDR_SOCKET_PATH', 'HC_SOCKET', 'HC_SESSION', 'PATH'];
+const ENV_KEYS = ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SHELL', 'ALMA_HERDR_SESSION', 'ALMA_HERDR_AUTOSTART', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'HERDR_SESSION', 'HERDR_SOCKET_PATH', 'HC_SOCKET', 'HC_SESSION', 'PATH'];
 const saved: Record<string, string | undefined> = {};
+const savedPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 let root = '';
 
 beforeAll(() => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
     for (const k of ENV_KEYS) saved[k] = process.env[k];
     // A short HOME: a socket path past sun_path's 104 bytes fails otherwise.
-    root = fs.mkdtempSync('/tmp/g57h');
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'g57h-'));
     for (const k of ENV_KEYS) delete process.env[k];
     process.env.HOME = path.join(root, 'home');
+    process.env.USERPROFILE = process.env.HOME;
     process.env.PATH = path.join(root, 'home', 'bin');
     process.env.SHELL = '/usr/bin/false'; // no login shell's variables
     process.env.ALMA_HERDR_AUTOSTART = '0';
@@ -39,6 +43,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+    Object.defineProperty(process, 'platform', savedPlatform);
     for (const k of ENV_KEYS) {
         if (saved[k] === undefined) delete process.env[k];
         else process.env[k] = saved[k];
@@ -74,12 +79,18 @@ describe('g57 golden: /ws/herdr on connect, offline', () => {
         const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'g57ws-cases.json'), 'utf8')) as Case[];
         const lines: string[] = [];
         for (const [i, c] of cases.entries()) {
-            const msgs = (await connect(c, i)).map(m => JSON.parse(JSON.stringify(m)) as unknown);
+            const msgs = (await connect(c, i)).map(m => {
+                const copy = JSON.parse(JSON.stringify(m)) as Record<string, unknown>;
+                if (typeof copy.reason === 'string') {
+                    copy.reason = copy.reason.replace(/~\\\.config\\herdr\\herdr\.sock/g, '~/.config/herdr/herdr.sock');
+                }
+                return copy;
+            });
             lines.push(JSON.stringify({ name: c.name, out: msgs }));
         }
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 
     it('marks the phone seen', () => {

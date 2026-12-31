@@ -95,7 +95,11 @@ describe('bounded event-driven background shell observation', () => {
         expect(killShell(id).killed).toBe(true);
         const final = await waiting;
         expect(final?.running).toBe(false);
-        expect(final?.signal).toBeTruthy();
+        if (process.platform === 'win32') {
+            expect(final?.exitCode).not.toBe(0);
+        } else {
+            expect(final?.signal).toBeTruthy();
+        }
         expect(final?.finishedAt).toBeTruthy();
     }, 15_000);
 

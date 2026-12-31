@@ -763,7 +763,7 @@ export class MemoryService {
         if (!options?.lineage?.length) return this.insertMemory(content, embedding, options);
         if (!this.sqlite) throw new Error('MemoryService not initialized');
         ensureMemoryLineageTables(this.sqlite);
-        return this.sqlite.transaction(() => this.insertMemory(content, embedding, options))();
+        return this.sqlite.transaction(() => this.insertMemory(content, embedding, options)).immediate();
     }
 
     // The model doesn't attribute individual outputs, so each depends on every input.
@@ -791,7 +791,7 @@ export class MemoryService {
                     lineage,
                 }).id
             );
-        })();
+        }).immediate();
     }
 
     private insertMemory(content: string, embedding: number[], options?: AddMemoryOptions): Memory {

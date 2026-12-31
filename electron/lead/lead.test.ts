@@ -107,7 +107,7 @@ describe('lead core', () => {
     });
 
     it('keeps the two skill copies the same', () => {
-        const bundled = fs.readFileSync(path.join(__dirname, '../skills/bundled/lead/SKILL.md'), 'utf8');
+        const bundled = fs.readFileSync(path.join(__dirname, '../skills/bundled/lead/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
         expect(bundled.slice(bundled.indexOf('# Lead'))).toBe(LEAD_SKILL_BODY);
     });
 });
@@ -727,10 +727,12 @@ describe('LeadService', () => {
         expect(claude.model).toBe('x');
         expect(claude.hooks.Stop).toEqual([other]);
         expect(claude.hooks.PreToolUse).toHaveLength(2);
-        expect(claude.hooks.PreToolUse[1].hooks[0].command).toContain('lead-gate.sh');
+        expect(claude.hooks.PreToolUse[1].hooks[0].command).toContain(process.platform === 'win32' ? WINDOWS_GATE_SCRIPT_NAME : 'lead-gate.sh');
         expect(claude.hooks.PreToolUse[1].hooks[0].command).toMatch(/ claude$/);
         const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
-        expect(codex.hooks.PreToolUse[0].hooks[0].command).toMatch(/lead-gate\.sh' codex$/);
+        expect(codex.hooks.PreToolUse[0].hooks[0].command).toMatch(
+            process.platform === 'win32' ? /lead-gate\.ps1" codex$/ : /lead-gate\.sh' codex$/
+        );
         await svc.sweep();
         expect(f.herdrStarts.filter(b => b.pane === 'w1:p5').map(b => String(b.text))).toEqual([expect.stringContaining('Lead mode is on')]);
 
@@ -891,14 +893,17 @@ describe('lead mode hook', () => {
             await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
             const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
             const script = installLeadHooks(dir, path.join(dir, 'nohome')).script;
-            expect(fs.readFileSync(script, 'utf8')).toBe(gateScript(dir));
+            const isWin = process.platform === 'win32';
+            expect(fs.readFileSync(script, 'utf8')).toBe(isWin ? gateScriptWindows() : gateScript(dir));
+            const runCmd = isWin ? 'powershell.exe' : 'sh';
+            const runArgs = isWin ? ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, 'codex'] : [script, 'codex'];
             const run = (env: Record<string, string>, payload: unknown) =>
                 new Promise<{ status: number | null; stderr: string }>(resolve => {
                     // spawnSync would block the server answering in this process.
-                    const cp = spawn('sh', [script, 'codex'], { env: { PATH: process.env.PATH!, ...env } as unknown as NodeJS.ProcessEnv });
+                    const cp = spawn(runCmd, runArgs, { env: { ...process.env, ...env } as unknown as NodeJS.ProcessEnv });
                     let stderr = '';
                     cp.stderr.on('data', (d: Buffer) => (stderr += d));
-                    cp.on('close', status => resolve({ status, stderr }));
+                    cp.on('close', status => resolve({ status, stderr: stderr.replace(/\r\n/g, '\n') }));
                     cp.stdin.end(JSON.stringify(payload));
                 });
             expect(await run({ HERDR_PANE_ID: 'w1:p5' }, { tool_name: 'Edit' })).toEqual({ status: 0, stderr: '' });
@@ -910,15 +915,15 @@ describe('lead mode hook', () => {
             server.close();
             // Alma gone: the chat is not stuck.
             expect(
-                spawnSync('sh', [script], {
-                    env: { PATH: process.env.PATH!, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv,
+                spawnSync(runCmd, runArgs, {
+                    env: { ...process.env, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv,
                     input: '{"tool_name":"Edit"}',
                 }).status
             ).toBe(0);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
-    });
+    }, 30_000);
 
     it('installs pure-ASCII PowerShell hook on Windows when powershell.exe is on Path', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-'));

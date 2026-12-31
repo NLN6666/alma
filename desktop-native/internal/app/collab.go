@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -23,6 +24,9 @@ type collabState struct {
 	devDrafts                 map[devScope]map[string]*devFile
 	designDrafts              map[string]*designDraft
 	delivery                  *avatarSchedule
+	bg                        *deliveryController
+	p13                       *p13State
+	p14                       *p14State
 	native                    nativeCollabState
 	host                      *App
 }
@@ -60,6 +64,9 @@ func (s *collabState) reset(status string) {
 	s.grant = nil
 	s.workspaceApproval = nil
 	s.stopAvatar()
+	if s.host != nil {
+		s.host.deliveryClearSessionCache()
+	}
 	s.dropFlow()
 	s.designDrafts = nil
 	s.links = linkSession{}
@@ -68,6 +75,10 @@ func (s *collabState) reset(status string) {
 
 func (s *collabState) hide() {
 	s.stopAvatar()
+	if s.host != nil {
+		// Emit a named leave event instead of killing background delivery (BG01 / ARC 1.1).
+		s.host.deliveryNoteForeground(false, delivery.LeaveReasonSwitchChat)
+	}
 	s.native.stopRenew()
 	s.native.wasShown = false
 	s.shown = false

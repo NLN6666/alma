@@ -206,10 +206,14 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 		}
 		hint := func(t string) { ui.Text(c, t).FontSize(13).Wrap().FillWidth().TextColor(cp.muted) }
 		avatarHeading(c, cp, "Bot 集群")
+		a.collabP13IdentityCard(c, p, cp)
 		if g.notice != "" {
 			hint(g.notice)
 		}
 		if g.online() {
+			if len(g.view.Rooms) > 0 {
+				a.collabP14ClusterRoomsCard(c, p, cp, project, g.view.Rooms)
+			}
 			hint(g.peers.status())
 			if g.policy != nil && g.policy.policy.ProviderID != "" {
 				policy := g.policy.policy
