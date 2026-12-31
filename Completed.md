@@ -58,3 +58,4 @@
 2026-12-31 09:48 · COLLAB-ALL · 补齐桌面、Node 到 Go 桥接、Go 入口和两端工具选择的全选路径，不恢复通用 ToolSearch。原生模式下常见协作 CLI 调用在 Bash 启动前拒绝。桌面、Go server/turns 定向测试及 Node 22 项通过，未调用真实模型。
 2026-12-31 09:57 · COLLAB-ALL · Go 按 Lead 身份在发现前排除指挥对话，保留全选普通对话的节点读取。TestProductionCollabTurnPolicy、TestG222LeadBash 通过；不使用 b60c65c5cf 旧包。
 2026-12-31 11:45 · COLLAB-CURSOR · 桌面原生任务与工作区读取将零游标按首页处理，溢出参数单独拒绝。离线刷新从无依赖读到新增前置节点，跨任务读取仍拒绝。TestCollabSavedEdgeTurn、TestCollabProductionForeground、TestPanelSchedule、TestPanelFlight 通过，未读取真实项目。
+2026-12-31 12:20 · COLLAB-AUTH · 工具选择器显示原生协作、登录提示和 Codex 请求状态。关联任务通过已登录账号分项授权，支持恢复只读。MyGo 明暗两种布局、Go 请求回环、Node 转发、四种任务操作、撤销和未知回执防重通过。

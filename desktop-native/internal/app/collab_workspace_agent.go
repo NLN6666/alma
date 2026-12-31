@@ -119,7 +119,7 @@ func (a *App) workspaceAgentBound(ctx context.Context, g *panelGrant, op workspa
 	if !current() {
 		return fail(403, "账号或工作区绑定已变化。")
 	}
-	if op.turn != nil && (op.Op == "upload" || op.OperationType == "task.submit" && op.Op == "command") {
+	if g.edge.Task == "" && op.turn != nil && (op.Op == "upload" || op.OperationType == "task.submit" && op.Op == "command") {
 		if !a.workspaceFileScope(ctx, g, op) || !current() {
 			return fail(409, "STALE_CONTEXT")
 		}
@@ -188,7 +188,7 @@ func (a *App) workspaceAgentBound(ctx context.Context, g *panelGrant, op workspa
 		if op.index {
 			request.Cursor = ""
 		}
-		result, err = g.service.WorkspaceAgent(ctx, request)
+		result, err = g.service.WorkspaceAgent(ctx, request, current)
 	}
 	if !current() {
 		return fail(502, "账号或绑定已变化。请核实操作结果，不要重复执行。")
@@ -198,7 +198,7 @@ func (a *App) workspaceAgentBound(ctx context.Context, g *panelGrant, op workspa
 		if !errors.As(err, &apiErr) {
 			return fail(502, "未能确认结果，请刷新核实，不要重复执行。")
 		}
-		if apiErr.Code == "PASSWORD_CONFIRMATION_REQUIRED" && op.Op == "command" && password == "" {
+		if g.edge.Task == "" && apiErr.Code == "PASSWORD_CONFIRMATION_REQUIRED" && op.Op == "command" && password == "" {
 			shown := false
 			if a.brIabUI(func() {
 				if a.panelGrantFor(g.thread) != g {

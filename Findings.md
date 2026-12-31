@@ -50,3 +50,4 @@
 2026-12-30 14:25 · COLLAB-WS · 仅关联工作区时原先只提示列公开项目，未标明绑定项目，还误指向单任务工具 CollabRead。索引须从 workspace-agent 的 project 操作取得，不能使用交互式快照绕过公开级别与本机推理限制。管理工作树和交给 AI 的 Git 探测缺少无控制台启动标志。
 2026-12-31 09:48 · COLLAB-ALL · 已安装桌面和双后端与 0ed11497d2 一致，原生开关开启。默认「全部」以完整内置列表发送，选取门禁会移除 ToolSearch；原生授权却只接受自动模式。命令行查询被拒绝，帮助输出不代表成功读取。验证应覆盖空线程设置继承全部、已保存全选及不带 ToolSearch 的真实目录形态。
 2026-12-31 11:45 · COLLAB-CURSOR · CollabRead 的 before="0" 通过工具校验，但面板 ProjectEndpoints 要求省略首页游标或提供正数版本；原先的 400 被读取链映射为 SCOPE_DENIED。依赖来自有效边，不应返回提交历史游标。
+2026-12-31 12:20 · COLLAB-AUTH · Codex 登录不能代替协作面板登录。任务用 CollabRead，工作区用 CollabSearch、CollabReadWorkspace。会话写入走 /api/workspace-agent，受公开策略和账号权限约束，不回退人工命令接口；请求工具名不等于执行成功。

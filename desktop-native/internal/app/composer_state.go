@@ -125,6 +125,7 @@ type cmpState struct {
 	capsIn    bool
 	aspectIn  bool
 	capsP     cmpHover
+	capsLinks cmpCapsLinkCache
 	aspectP   cmpHover
 
 	// The group whose models are open beside the picker (cmpCascade):

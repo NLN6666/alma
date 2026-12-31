@@ -86,12 +86,12 @@ func TestCollabCourseRosterIsolation(t *testing.T) {
 }
 
 func TestCollabPanelWriteScope(t *testing.T) {
-	g := &panelGrant{panelAccess: panelAccess{token: "cpat_test", comment: true, start: true, check: true, submit: true}}
+	g := &panelGrant{panelAccess: panelAccess{comment: true, start: true, check: true, submit: true}}
 	d := collab.ProjectTaskDetail{ProjectID: "p", Task: collab.ProjectTaskView{ID: "n", Version: 9007199254740993, Checklist: []collab.TaskChecklistItem{{ID: "item"}}}, Capabilities: collab.TaskCapabilities{CanComment: true, CanCheckList: true, CanStart: true, CanSubmit: true}}
 	yes := true
 	q := panelCommand{Version: "9007199254740993", Action: "check", Item: "item", Checked: &yes}
 	name, args := g.writeCommand(q, d)
-	if name != "set_checklist_item" || args["taskId"] != "n" || args["checked"] != true {
+	if name != "task.checklist.check" || args["nodeId"] != "n" || args["checked"] != true {
 		t.Fatal(name, args)
 	}
 	q.Item = "other"
@@ -197,6 +197,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	task := "33333333-3333-4333-8333-333333333333"
 	version := "2"
 	var restricted atomic.Bool
+	var privatePolicy atomic.Bool
 	var localModels atomic.Bool
 	localModels.Store(true)
 	node := collab.ProjectTaskView{ID: task, Title: "节点实测", Description: "校对本周样本", Version: 2, State: "InProgress", EffectiveJoin: "ALL", Deliverable: "Text"}
@@ -332,10 +333,10 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			_ = out.Encode(collab.AttachmentView{FileID: "report", Name: "report.txt", Size: 3})
 		case "/api/workspace-agent":
 			var input struct {
-				User, Project, Op, ExecutionID, OperationType string
-				Before                                       *string
-				LocalOnly                                     bool
-				Command                                       *struct {
+				User, Project, Task, Op, ExecutionID, OperationType string
+				Before                                              *string
+				LocalOnly                                           bool
+				Command                                             *struct {
 					Type, IdempotencyKey string
 					CurrentPassword      string
 					Payload              map[string]any
@@ -343,6 +344,48 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			}
 			if json.NewDecoder(r.Body).Decode(&input) != nil || input.User != uid || input.LocalOnly != localModels.Load() {
 				http.Error(w, "invalid workspace actor", 403)
+				return
+			}
+			if input.Op == "command" && input.Project == project && input.Command != nil {
+				cmd := input.Command
+				p := cmd.Payload
+				cookie, err := r.Cookie("__Host-CollabPanel.Session")
+				if err != nil || cookie.Value != "session" || r.Header.Get("Authorization") != "" || input.Task != task ||
+					p["nodeId"] != task || p["projectId"] != project || !validLinkID.MatchString(cmd.IdempotencyKey) || cmd.Type != input.OperationType {
+					t.Error("unbound session write")
+					w.WriteHeader(403)
+					return
+				}
+				switch cmd.Type {
+				case "task.start", "task.submit":
+					if p["expectedVersion"] != version {
+						t.Error("missing task version")
+					}
+				case "task.comment.add":
+					if p["body"] == "denied" {
+						w.WriteHeader(403)
+						return
+					}
+				case "task.checklist.check":
+					if _, ok := p["checked"].(bool); !ok || p["itemId"] != "item" {
+						t.Error("invalid checklist action")
+					}
+				default:
+					t.Error("unexpected task operation")
+				}
+				writes.Add(1)
+				if scenario != "" && !(scenario == "submit" && cmd.Type == "task.submit" && p["note"] == "ready" || scenario == "lost" && cmd.Type == "task.comment.add" && p["body"] == "lost") {
+					wrong.Add(1)
+				}
+				if p["body"] == "lost" {
+					w.WriteHeader(502)
+					return
+				}
+				if override, ok := receipt.Load().(string); ok && override != "" {
+					_, _ = w.Write([]byte(override))
+					return
+				}
+				_ = out.Encode(map[string]any{"ok": true, "result": map[string]string{"nodeId": task}})
 				return
 			}
 			if input.Op == "projects" {
@@ -508,9 +551,9 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			}
 			_ = out.Encode(d)
 		case "/api/projects/" + project + "/learning":
-			level := "restricted"
-			if production {
-				level = "public"
+			level := "public"
+			if privatePolicy.Load() || reviewMode != "" && !production {
+				level = "restricted"
 			}
 			_ = out.Encode([]learningSnapshot{{User: uid, Project: project, Task: task, Version: version, Policy: learningPolicy{Revision: 1, Level: level, LocalOnly: restricted.Load()}}})
 		case "/api/snapshot":
@@ -741,7 +784,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		if g == nil {
 			t.Fatal("missing write grant")
 		}
-		g.panelAccess = panelAccess{start: true, comment: true, submit: true, check: true, token: "cpat_test"}
+		g.panelAccess = panelAccess{start: true, comment: true, submit: true, check: true}
 	}
 	summaryStart := time.Now()
 	question := os.Getenv("G2_QUESTION")
@@ -935,7 +978,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	call("bound", "comment", 403)
 	call("bound", "review", 403)
 	g := a.panelGrantFor("bound")
-	g.panelAccess = panelAccess{comment: true, check: true, start: true, submit: true, token: "cpat_test"}
+	g.panelAccess = panelAccess{comment: true, check: true, start: true, submit: true}
 	g.beginPanelTurn(g.turn.Load().summary)
 	ref := g.turn.Load().ref
 	var response any
@@ -1109,6 +1152,10 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		return
 	}
 	native("CollabStartTask", `{"version":"2"}`, 403)
+	privatePolicy.Store(true)
+	native("CollabComment", `{"version":"2","text":"private"}`, 403)
+	privatePolicy.Store(false)
+	native("CollabComment", `{"version":"2","text":"denied"}`, 403)
 	native("CollabSubmit", `{"version":"1","submission":{"note":"ok"}}`, 409)
 	native("CollabSubmit", `{"version":"2","submission":{"note":"ok","Password":"fake"}}`, 403)
 	if writes.Load() != 0 {
@@ -1123,6 +1170,9 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		t.Fatalf("writes=%d", writes.Load())
 	}
 	t.Logf("actual writes=%d unauthorized=0 lost replay=0", writes.Load())
+	node.State = "Ready"
+	native("CollabStartTask", `{"version":"2"}`, 200)
+	node.State = "InProgress"
 	for _, test := range []struct {
 		name, args, reply string
 		code              int

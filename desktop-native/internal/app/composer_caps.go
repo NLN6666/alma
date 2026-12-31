@@ -122,7 +122,10 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 	if !h.open {
 		a.cmp.capsQ = ""
 		a.cmp.capsMCPOpen = false
+		a.cmp.capsLinks = cmpCapsLinkCache{}
+		a.collab.accessDraft = nil
 	} else {
+		a.cmpRefreshCapsLinks(key)
 		a.cmpLoadLists()
 	}
 
@@ -388,6 +391,9 @@ func (a *App) cmpToolsPanel(c *ui.Context, p *theme.Palette, key string, sel cmp
 			sc.Padding(6.5, 6.5, 6.5, 0)
 		}
 		sc.Children(func() {
+			if !webBuild && a.cmp.capsP.open && a.cmp.capsP.owner == key {
+				a.cmpCollabToolGroup(c.Key("native-collaboration"), p, key, sel, q, compact)
+			}
 			for gi, g := range groups {
 				a.cmpToolGroup(c.Key("tg-"+g.id), p, key, sel, on, g.label, g.icon, g.mcp, g.tools, compact, disabled, gi == len(groups)-1)
 			}

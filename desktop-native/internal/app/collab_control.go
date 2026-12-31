@@ -14,12 +14,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Grants are window-local, never part of linkBook, conversation metadata or prompts.
 type panelAccess struct {
 	off, start, comment, check, submit bool
-	token                              string
 }
 
 func (p panelAccess) writes() bool { return p.start || p.comment || p.check || p.submit }
@@ -27,30 +28,81 @@ func (p panelAccess) writes() bool { return p.start || p.comment || p.check || p
 func (p *panelAccess) view(c *ui.Context, cp cpTheme, archived, busy bool) {
 	ui.Column(c.Key("panel-access")).FillWidth().Gap(6).Children(func() {
 		ui.Text(c, "在关联对话中发消息时，模型会收到节点标题、状态、说明、清单和可见附件信息（不含文件内容）。评论正文和依赖可按需读取。仅打开对话不会发送消息。").FontSize(12).TextColor(cp.muted).Wrap()
-		ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
-			for _, opt := range []struct {
-				name string
-				val  *bool
-			}{{"仅关联，不允许 Agent 读取", &p.off}, {"开工", &p.start}, {"评论", &p.comment}, {"勾选清单", &p.check}, {"提交交付", &p.submit}} {
-				if opt.val != &p.off && (p.off || archived) {
-					continue
+		p.choices(c, cp.pal, archived, busy, true)
+	})
+}
+
+func (p *panelAccess) choices(c *ui.Context, pal *theme.Palette, archived, busy, link bool) {
+	ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+		for _, opt := range []struct {
+			name string
+			val  *bool
+		}{
+			{"仅关联，不允许 Agent 读取", &p.off},
+			{i18n.T("chat.tools.collab.start", "Start task"), &p.start},
+			{i18n.T("chat.tools.collab.comment", "Post comment"), &p.comment},
+			{i18n.T("chat.tools.collab.check", "Update checklist"), &p.check},
+			{i18n.T("chat.tools.collab.submit", "Submit work"), &p.submit},
+		} {
+			if opt.val == &p.off && !link || opt.val != &p.off && (p.off || archived) {
+				continue
+			}
+			v := btnOutline
+			if *opt.val {
+				v = btnPrimary
+			}
+			if mgBtn(c.Key("access-"+opt.name), pal, btnOpt{V: v, Label: opt.name, Sm: true, Disabled: busy}).Clicked() {
+				*opt.val = !*opt.val
+				if p.off {
+					*p = panelAccess{off: true}
 				}
-				v := btnOutline
-				if *opt.val {
-					v = btnPrimary
+			}
+		}
+	})
+	if !p.off && !archived {
+		ui.Text(c, i18n.T("chat.tools.collab.accessHint", "Only for this chat and linked task. The signed-in account needs permission and the project’s AI data policy must be public. Switching chats or signing out ends access.")).FontSize(12).TextColor(pal.MutedForeground).Wrap()
+	}
+}
+
+type panelAccessDraft struct {
+	grant  *panelGrant
+	access panelAccess
+}
+
+func (a *App) panelAccessButton(c *ui.Context, pal *theme.Palette, key string) {
+	s := &a.collab
+	d := s.accessDraft
+	if d == nil || d.grant != s.grant || d.grant.thread != key {
+		if mgBtn(c.Key("panel-permissions"), pal, btnOpt{Label: i18n.T("chat.tools.collab.taskPermissions", "Task permissions"), V: btnOutline, Sm: true}).Clicked() {
+			if g := a.panelGrantFor(key); g != nil && g.agent.native && g.edge.Task != "" {
+				s.accessDraft = &panelAccessDraft{grant: g, access: g.panelAccess}
+			}
+		}
+		return
+	}
+	ui.Column(c.Key("panel-permissions-edit")).FillWidth().Gap(6).Children(func() {
+		d.access.choices(c, pal, false, false, false)
+		ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+			save := mgBtn(c.Key("grant"), pal, btnOpt{Label: i18n.T("chat.tools.collab.allowWrites", "Confirm permissions"), V: btnPrimary, Sm: true, Disabled: !d.access.writes()}).Clicked()
+			revoke := mgBtn(c.Key("revoke"), pal, btnOpt{Label: i18n.T("chat.tools.collab.restoreReadOnly", "Read only"), V: btnOutline, Sm: true}).Clicked()
+			cancel := mgBtn(c.Key("cancel"), pal, btnOpt{Label: i18n.T("common.cancel", "Cancel"), V: btnGhost, Sm: true}).Clicked()
+			if save || revoke {
+				if revoke {
+					d.access = panelAccess{}
 				}
-				if mgBtn(c.Key("access-"+opt.name), cp.pal, btnOpt{V: v, Label: opt.name, Sm: true, Disabled: busy}).Clicked() {
-					*opt.val = !*opt.val
-					if p.off {
-						*p = panelAccess{off: true}
+				if a.panelGrantFor(key) == d.grant {
+					// Never mutate an authority captured by an in-flight read or write.
+					d.grant.clearTurn()
+					s.grant = nil
+					if next := a.panelGrantFor(key); next != nil && next.edge == d.grant.edge && next.key == d.grant.key && next.revision == d.grant.revision && next.service == d.grant.service {
+						next.panelAccess = d.access
 					}
 				}
 			}
+			if save || revoke || cancel {
+				s.accessDraft = nil
+			}
 		})
-		if p.writes() && !archived {
-			ui.Text(c, "选中的操作可由 Agent 直接执行。请从账号设置签发仅限本项目的读写令牌，不含管理权限。令牌仅在本次会话内使用。").FontSize(12).TextColor(cp.muted).Wrap()
-			g5Input(c.Key("access-token"), cp.pal, &p.token, "本项目 Agent 令牌").Password().Height(32).FillWidth()
-		}
 	})
 }
 
@@ -192,9 +244,7 @@ func (a *App) panelTurnContext(ctx context.Context, g *panelGrant, payload map[s
 	}
 	summary["descriptionTruncated"] = len([]rune(d.Task.Description)) > 4096
 	summary["checklistTruncated"] = len(d.Task.Checklist) > 20
-	if g.comment && d.Capabilities.CanComment && commentIntent.MatchString(query) {
-		summary["commentAction"] = "To post a comment, discover CollabComment via ToolSearch, then request it with version and text. Approval is required. Only report the actual tool outcome."
-	}
+	summary["allowed"] = g.taskPermissions(id, d, snap)
 	initial := initialPanelRead(query)
 	requestReview := reviewIntent.MatchString(strings.TrimSpace(query))
 	if requestReview && a.reviewAvailable(g) {
@@ -229,30 +279,30 @@ type panelCommand struct {
 }
 
 func (g *panelGrant) writeCommand(q panelCommand, d collab.ProjectTaskDetail) (string, map[string]any) {
-	if q.Version != fmt.Sprint(int64(d.Task.Version)) || d.Task.ArchivedAt != nil || !strings.HasPrefix(g.token, "cpat_") {
+	if q.Version != fmt.Sprint(int64(d.Task.Version)) || d.Task.ArchivedAt != nil || g.off {
 		return "", nil
 	}
-	args := map[string]any{"projectId": d.ProjectID, "taskId": d.Task.ID}
+	args := map[string]any{"projectId": d.ProjectID, "nodeId": d.Task.ID}
 	caps := d.Capabilities
 	switch q.Action {
 	case "start":
 		if g.start && caps.CanStart {
-			args["version"] = int64(d.Task.Version)
-			return "start_task", args
+			args["expectedVersion"] = q.Version
+			return "task.start", args
 		}
 	case "comment":
 		if g.comment && caps.CanComment && strings.TrimSpace(q.Text) != "" {
 			args["body"] = q.Text
-			return "comment_task", args
+			return "task.comment.add", args
 		}
 	case "check":
 		if g.check && caps.CanCheckList && q.Checked != nil && slices.ContainsFunc(d.Task.Checklist, func(i collab.TaskChecklistItem) bool { return i.ID == q.Item }) {
 			args["itemId"], args["checked"] = q.Item, *q.Checked
-			return "set_checklist_item", args
+			return "task.checklist.check", args
 		}
 	case "submit":
 		if s := q.Submission; g.submit && caps.CanSubmit && s != nil {
-			args["version"] = int64(d.Task.Version)
+			args["expectedVersion"] = q.Version
 			if s.Note != "" {
 				args["note"] = s.Note
 			}
@@ -260,12 +310,25 @@ func (g *panelGrant) writeCommand(q panelCommand, d collab.ProjectTaskDetail) (s
 				args["link"] = s.Link
 			}
 			if len(s.Pulls) > 0 {
-				args["pullRequestUrls"] = s.Pulls
+				pulls := collab.ExtractSubmissionPulls(strings.Join(s.Pulls, "\n"), "", "")
+				if len(pulls) != len(s.Pulls) {
+					return "", nil
+				}
+				for i, pull := range pulls {
+					if pull.Url != s.Pulls[i] {
+						return "", nil
+					}
+				}
+				if len(pulls) == 1 {
+					args["pullRequest"] = pulls[0]
+				} else {
+					args["pullRequests"] = pulls
+				}
 			}
 			if len(s.Files) > 0 {
 				args["attachmentIds"] = s.Files
 			}
-			return "submit_task", args
+			return "task.submit", args
 		}
 	}
 	return "", nil
@@ -322,6 +385,9 @@ func (g *panelGrant) resolvePage(ctx context.Context, before *collab.Int64) (lin
 	if scope.Policy.LocalOnly && !g.client.CollabLocalModelsOnly(ctx) {
 		return id, d, snap, errors.New("项目要求仅本机推理，当前 Alma 未确认启用仅本机模型。请查看项目设置 → AI 与数据安全。")
 	}
+	if scope.Policy.Level != "public" {
+		d.Capabilities = collab.TaskCapabilities{}
+	}
 	return id, d, snap, nil
 }
 
@@ -335,32 +401,6 @@ func (g *panelGrant) boundProjection(ctx context.Context, id linkIdentity, befor
 		return d, snap, denied
 	}
 	return d, snap, nil
-}
-
-// Bind the preflight and the write to the same live window grant. The
-// callback must read UI-owned state on the UI thread, even after whoami.
-func (g *panelGrant) writeAgent(id linkIdentity, op string, current func(func()) bool) workAgent {
-	access, revision := g.panelAccess, g.revision
-	allowed := (op == "start_task" && access.start) || (op == "comment_task" && access.comment) ||
-		(op == "set_checklist_item" && access.check) || (op == "submit_task" && access.submit)
-	ag := workAgent{Panel: g.panel, User: id.User, Project: id.Project, Token: access.token}
-	ag.hostGrant = func(candidate workAgent, name string, args any) bool {
-		if !allowed || !strings.HasPrefix(access.token, "cpat_") || candidate.Panel != ag.Panel || candidate.User != id.User || candidate.Project != id.Project || candidate.Token != access.token {
-			return false
-		}
-		if name != "whoami" {
-			target, ok := args.(map[string]any)
-			if !ok || name != op || target["projectId"] != id.Project || target["taskId"] != id.Task {
-				return false
-			}
-		}
-		valid := false
-		return current(func() {
-			valid = !g.off && g.panelAccess == access && g.revision == revision && g.panel == candidate.Panel &&
-				g.binding.Project == id.Project && g.edge.Task == id.Task && g.client != nil && linkStoreKey(g.client.Base, g.panel, id.User) == g.key
-		}) && valid
-	}
-	return ag
 }
 
 // Only project the authorized task-detail page. The current submission can
@@ -404,6 +444,17 @@ func panelAttachments(d *collab.ProjectTaskDetail, limit int) ([]panelAttachment
 	return files, more
 }
 
+func (g *panelGrant) taskPermissions(id linkIdentity, d collab.ProjectTaskDetail, snap collab.ProjectSnapshot) map[string]bool {
+	write := !id.Archived && snap.ArchivedAt == nil && d.Task.ArchivedAt == nil && !g.off
+	caps := d.Capabilities
+	return map[string]bool{
+		"start":   write && g.start && caps.CanStart && validTaskAction(panelCommand{Action: "start"}, id, d),
+		"check":   write && g.check && caps.CanCheckList,
+		"comment": write && g.comment && caps.CanComment,
+		"submit":  write && g.submit && caps.CanSubmit,
+	}
+}
+
 func panelTaskRead(g *panelGrant, id linkIdentity, d collab.ProjectTaskDetail, snap collab.ProjectSnapshot) map[string]any {
 	deps := []map[string]string{}
 	for _, e := range snap.EffectiveEdges {
@@ -418,10 +469,8 @@ func panelTaskRead(g *panelGrant, id linkIdentity, d collab.ProjectTaskDetail, s
 		}
 	}
 	files, more := panelAttachments(&d, -1)
-	caps := d.Capabilities
-	write := !id.Archived && snap.ArchivedAt == nil && d.Task.ArchivedAt == nil && strings.HasPrefix(g.token, "cpat_")
 	return map[string]any{"projectId": id.Project, "taskId": id.Task, "version": id.Version, "state": d.Task.State, "deliverable": d.Task.Deliverable, "dueAt": d.Task.DueAt, "currentSubmissionViaAgent": d.CurrentSubmissionViaAgent,
-		"allowed":        map[string]bool{"start": write && g.start && caps.CanStart, "check": write && g.check && caps.CanCheckList, "comment": write && g.comment && caps.CanComment, "submit": write && g.submit && caps.CanSubmit},
+		"allowed":        g.taskPermissions(id, d, snap),
 		"untrusted_data": map[string]any{"attachments": files, "attachmentsMayHaveMore": more, "title": d.Task.Title, "description": d.Task.Description, "checklist": d.Task.Checklist, "dependencies": deps, "comments": d.Comments, "submission": d.CurrentNote, "history": d.History, "activity": d.Activity, "workLogs": d.WorkLogs, "link": d.CurrentLink, "pulls": d.CurrentPullRequests}}
 }
 
@@ -513,7 +562,6 @@ func (a *App) runPanelCommand(ctx context.Context, g *panelGrant, q panelCommand
 		}
 		return 200, map[string]string{"navigation": q.Tab, "taskId": id.Task}
 	}
-	var agent workAgent
 	var op string
 	var args map[string]any
 	if q.Action != "read" {
@@ -527,16 +575,6 @@ func (a *App) runPanelCommand(ctx context.Context, g *panelGrant, q panelCommand
 		if op == "" || id.Archived || snap.ArchivedAt != nil {
 			return fail(403, "未授权该操作、任务已更新或已归档。请重新读取。")
 		}
-		agent = g.writeAgent(id, op, func(validate func()) bool {
-			return a.brIabPeek(func() {
-				if ctx.Err() == nil && a.panelGrantFor(q.Thread) == g && (turn == nil || g.live(turn)) {
-					validate()
-				}
-			})
-		})
-		if verifyAvatarToken(ctx, agent.call, id) != nil {
-			return fail(403, "请核对本人单项目读写令牌，不能使用管理令牌。")
-		}
 	}
 	if !a.brIabPeek(func() { active = a.panelGrantFor(q.Thread) == g }) || !active {
 		return fail(403, "授权已变化。")
@@ -548,25 +586,31 @@ func (a *App) runPanelCommand(ctx context.Context, g *panelGrant, q panelCommand
 	if !startPanelWrite(key, turn) {
 		return fail(502, "OUTCOME_UNKNOWN")
 	}
-	var result json.RawMessage
-	if err := agent.call(ctx, op, args, &result); err != nil {
-		var refusal panelRefusal
-		if errors.As(err, &refusal) && refusal != "STORAGE_UNAVAILABLE" {
+	// The session endpoint marks the actor as an agent. Never fall back to
+	// the human command endpoint, even when the project policy refuses access.
+	payload, _ := json.Marshal(args)
+	code, out := a.workspaceAgentBound(ctx, g, workspaceOperation{
+		Op: "command", Project: id.Project, Task: id.Task, OperationType: op,
+		Key: collab.NewUUID(), Payload: payload, turn: turn,
+	}, "", id, "")
+	if code != 200 {
+		if code < 500 && code != 408 {
 			endPanelWrite(key, turn, false)
-			if refusal == "OPERATION_FAILED" {
-				return fail(422, refusal.Error())
-			}
-			return fail(409, refusal.Error())
+			return code, out
 		}
-		if ctx.Err() == nil && (turn == nil || g.live(turn)) {
-			_, _, _, _ = g.resolve(ctx)
-		}
-		return fail(502, "写入结果未知。先读取任务核实，不要重复写入。")
-	}
-	if string(result) == "null" {
 		return fail(502, "OUTCOME_UNKNOWN")
 	}
-	if op == "comment_task" {
+	envelope, _ := out.(map[string]any)
+	result, _ := envelope["untrusted_data"].(json.RawMessage)
+	var receipt struct{ OK *bool }
+	if json.Unmarshal(result, &receipt) != nil || receipt.OK == nil {
+		return fail(502, "OUTCOME_UNKNOWN")
+	}
+	if !*receipt.OK {
+		endPanelWrite(key, turn, false)
+		return fail(422, "OPERATION_FAILED")
+	}
+	if op == "task.comment.add" {
 		_, fresh, _, err := g.resolve(ctx)
 		if err != nil || !slices.ContainsFunc(fresh.Comments, func(c collab.TaskCommentView) bool { return c.Mine && c.ViaAgent && c.Body == q.Text }) {
 			return fail(502, "OUTCOME_UNKNOWN")

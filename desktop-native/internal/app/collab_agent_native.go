@@ -31,6 +31,22 @@ type panelTurn struct {
 	summary       map[string]any
 	initial       string
 	tools         []string
+	wire          atomic.Pointer[[]string]
+}
+
+func (a *App) panelWireStatus(key string) ([]string, bool) {
+	g := a.collab.grant
+	if g == nil || g.thread != key || a.current != key || !g.agent.native || !a.collab.hasActiveSession() || a.collab.native.session.Client != g.service {
+		return nil, false
+	}
+	t := g.turn.Load()
+	if !g.live(t) {
+		return nil, false
+	}
+	if names := t.wire.Load(); names != nil {
+		return *names, true
+	}
+	return nil, false
 }
 
 func autoPanelTools(value any) bool {
@@ -153,6 +169,7 @@ func (g *panelGrant) live(t *panelTurn) bool {
 }
 
 type nativeRequest struct {
+	WireTools                     []string
 	ResultFor                     string
 	Model, WorkspaceID, Ref, Tool string
 	Args                          map[string]json.RawMessage
@@ -212,6 +229,18 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 				ok = !thread.IsIncognito && thread.WorkspaceID != nil && *thread.WorkspaceID == g.edge.Workspace && (sel.auto || allPanelTools(sel.ids))
 			}
 		}) && ok && ctx.Err() == nil
+	}
+	if r.Tool == "request-tools" {
+		if !g.agent.native || r.Ref != t.ref || r.WireTools == nil || len(r.WireTools) > len(t.tools) || !current() {
+			return 403, denied
+		}
+		for _, name := range r.WireTools {
+			if !slices.Contains(t.tools, name) {
+				return 403, denied
+			}
+		}
+		t.wire.Store(&r.WireTools)
+		return 200, nil
 	}
 	if r.Tool == "catalog" && r.Ref == "" && current() {
 		if t.initial == "CollabReview" && !a.reviewAvailable(g) {

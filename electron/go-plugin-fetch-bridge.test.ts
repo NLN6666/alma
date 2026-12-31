@@ -56,9 +56,11 @@ describe('plugin fetch for Go turns (B103)', () => {
             });
             return new Response(stream, { status: 201, statusText: 'Created', headers: { 'content-type': 'text/event-stream', 'x-plugin': 'é' } });
         }) as typeof fetch);
+        const url = 'https://codex.example.invalid/backend-api/codex/responses';
+        const request = '{"model":"gpt-6.2-sol-high","tools":[{"type":"function","name":"CollabRead"},{"type":"function","name":"Read"}]}';
         const res = await post(
-            { threadId: 't1', url: 'https://api.example/v1/responses', method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: true },
-            '{"model":"m"}',
+            { threadId: 't1', url, method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: true },
+            request,
         );
         expect(res.status).toBe(200);
         expect(res.headers.get('x-alma-status')).toBe('201');
@@ -68,7 +70,7 @@ describe('plugin fetch for Go turns (B103)', () => {
         // A JSON body reaches the plugin as a string, as the AI SDK passes it
         // under Node: plugins rewrite it only when typeof body === 'string'.
         expect(seen).toEqual([
-            { url: 'https://api.example/v1/responses', method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: '{"model":"m"}' },
+            { url, method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: request },
         ]);
     });
 

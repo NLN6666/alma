@@ -790,3 +790,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 09:48 · COLLAB-ALL · 本地修复和定向验证完成，准备独立测试安装包，不操作日常实例。
 2026-12-31 11:43 · COLLAB-CURSOR · 核查 CollabRead 刷新依赖时的拒绝，修正首页游标并验证授权隔离。
 2026-12-31 11:45 · COLLAB-CURSOR · 本地修复与定向回归完成，真实节点数据未核查。
+2026-12-31 12:12 · COLLAB-AUTH · 在工具选择器显示登录与作用域，核对 Codex 请求工具；以已登录账号按任务授权开工、评论、清单和交付，移除手填令牌。
+2026-12-31 12:20 · COLLAB-AUTH · 本地实现和定向验证完成；未打包、未调用真实账号或模型。

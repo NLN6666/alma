@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 )
 
 func panelTestServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
@@ -410,55 +410,39 @@ func TestPanelMCPC29(t *testing.T) {
 	t.Logf("server requests including recovery=%d", requests.Load())
 }
 
-func TestPanelMCPHostGrant(t *testing.T) {
+func TestPanelSessionGrantRevokedDuringCSRF(t *testing.T) {
 	var requests atomic.Int32
+	var authorized atomic.Bool
 	srv := panelTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		id, name := panelTestRequest(t, r)
-		requests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		if name == "whoami" {
-			io.WriteString(w, panelJSON(id, `{"userId":"A","token":{"scopes":["panel:read","panel:write"],"projectIds":["p"]}}`))
-			return
+		switch r.URL.Path {
+		case "/auth/providers":
+			io.WriteString(w, `{}`)
+		case "/auth/csrf":
+			authorized.Store(false)
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Csrf", Value: "csrf", Secure: true, HttpOnly: true, Path: "/"})
+			io.WriteString(w, `{"token":"csrf"}`)
+		case "/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Session", Value: "session", Secure: true, HttpOnly: true, Path: "/"})
+			w.WriteHeader(204)
+		case "/api/session":
+			io.WriteString(w, `{"userId":"11111111-1111-4111-8111-111111111111"}`)
+		case "/api/workspace-agent":
+			requests.Add(1)
+			io.WriteString(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
 		}
-		io.WriteString(w, panelJSON(id, "true"))
 	})
-	g := &panelGrant{panel: srv.URL + "/", client: &api.Client{}, panelAccess: panelAccess{submit: true, token: "cpat_test"}}
-	g.key = linkStoreKey(g.client.Base, g.panel, "A")
-	g.binding.Project = "p"
-	g.edge.Task = "t"
-	live := true
-	ag := g.writeAgent(linkIdentity{Project: "p", Task: "t", User: "A"}, "submit_task", func(validate func()) bool {
-		if live {
-			validate()
-		}
-		return live
-	})
-	ctx := t.Context()
-	args := map[string]any{"projectId": "p", "taskId": "t"}
-	if verifyAvatarToken(ctx, ag.call, linkIdentity{User: "A", Project: "p"}) != nil || ag.call(ctx, "submit_task", args, new(bool)) != nil {
-		t.Fatal("positive grant denied")
+	defer srv.Close()
+	st, err := collab.LoginPassword(t.Context(), srv.URL, "", "alice", "pw", collab.ClientOptions{Transport: srv.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
 	}
-	deny := func(a workAgent) {
-		if a.call(ctx, "submit_task", args, new(bool)) == nil || requests.Load() != 2 {
-			t.Fatal("stale grant dispatched")
-		}
+	defer st.Client.Close()
+	authorized.Store(true)
+	_, err = st.Client.WorkspaceAgent(t.Context(), map[string]string{"op": "command"}, authorized.Load)
+	if err == nil || authorized.Load() || requests.Load() != 0 {
+		t.Fatal("revoked grant dispatched")
 	}
-	unbound := ag
-	unbound.hostGrant = nil
-	deny(unbound)
-	g.submit = false
-	deny(g.writeAgent(linkIdentity{Project: "p", Task: "t", User: "A"}, "submit_task", func(validate func()) bool { validate(); return true }))
-	g.submit = true
-	args["taskId"] = "foreign"
-	deny(ag)
-	args["taskId"] = "t"
-	g.token = "cpat_rotated"
-	deny(ag)
-	g.token = ag.Token
-	live = false
-	deny(ag)
-	live = true
-	g.revision++
-	deny(ag)
-	t.Logf("host requests=%d denied=6", requests.Load())
 }

@@ -19,6 +19,7 @@ type collabState struct {
 	panel, gitea, status      string
 	links                     linkSession
 	grant                     *panelGrant
+	accessDraft               *panelAccessDraft
 	workspaceApproval         *workspacePassword
 	devDrafts                 map[devScope]map[string]*devFile
 	designDrafts              map[string]*designDraft

@@ -471,14 +471,17 @@ func (c *Client) PostProjectJSON(ctx context.Context, projectID, route string, r
 	return decode(resp.Body)
 }
 
-// ExecuteCommand submits an idempotent CollabPanel command envelope to POST /api/cmd
-// using this client's sealed native session and a fresh CSRF token.
-func (c *Client) WorkspaceAgent(ctx context.Context, request any) (json.RawMessage, error) {
+// WorkspaceAgent rechecks the window grant after the CSRF round trip, before
+// sending anything on behalf of the signed-in account.
+func (c *Client) WorkspaceAgent(ctx context.Context, request any, current func() bool) (json.RawMessage, error) {
 	if c == nil || !c.HasSession() {
 		return nil, &APIError{Status: http.StatusUnauthorized, Code: "AUTH_REQUIRED"}
 	}
 	csrf, err := c.fetchCSRF(ctx)
 	var result json.RawMessage
+	if err == nil && !current() {
+		return nil, &APIError{Status: http.StatusForbidden, Code: "SCOPE_DENIED"}
+	}
 	if err == nil {
 		err = c.doJSON(ctx, http.MethodPost, "api/workspace-agent", request, csrf, &result, false)
 	}

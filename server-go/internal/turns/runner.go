@@ -1562,6 +1562,14 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	if model == nil {
 		return nil, &nodebridge.TurnError{Message: "turn model is nil", Name: "Error"}
 	}
+	if p.PanelNativeOnly && p.ProviderID == "plugin:openai-codex-auth:openai-codex" && t.r.IAB != nil {
+		for _, def := range p.Tools {
+			if def.Panel != nil && def.Panel.IsProduction() {
+				model = &panelRequestModel{LanguageModel: model, binding: def.Panel, host: t.r.IAB()}
+				break
+			}
+		}
+	}
 	if p.AIModelInGo && acpHost == nil {
 		// go-bridge(turnaimodel): what prepare derived from the model it left to Go.
 		adoptAIModel(p, model.Provider())
