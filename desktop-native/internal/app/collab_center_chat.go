@@ -71,6 +71,7 @@ func (a *App) centerChatPage(c *ui.Context, p *theme.Palette) {
 }
 
 func (a *App) centerConversation(c *ui.Context, p *theme.Palette, s *centerState, t centerTeam, dispatch func(centerCommand)) {
+	s.resources.bots.discardRevoked()
 	if s.selected == t.ID && s.resources.ctx == nil && s.ctx != nil {
 		s.resources.ctx, s.resources.cancel = context.WithCancel(s.ctx)
 	}

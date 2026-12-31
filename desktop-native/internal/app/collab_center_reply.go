@@ -89,8 +89,15 @@ func (a *App) centerBotUpdated(s *centerState, q centerCommand) {
 	a.centerNextReply(s, t)
 }
 
+func (b *centerBots) discardRevoked() {
+	if j := b.job; j != nil && (j.policy.ctx.Err() != nil || j.grants.ctx.Err() != nil) {
+		b.close()
+	}
+}
+
 func (a *App) centerNextReply(s *centerState, t centerTeam) {
 	u := &s.resources
+	u.bots.discardRevoked()
 	if !a.centerCurrent(s, t) || s.pending != nil || s.foregroundBusy() {
 		return
 	}

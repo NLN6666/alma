@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync"
@@ -83,6 +84,17 @@ func TestCollabCenterMentionReply(t *testing.T) {
 				ui.Column(c).Fill().Background(p.Background).Children(func() { a.centerChatPage(c, p) })
 			}, 880, 630)
 			tt.SetRendering(true)
+			if modern {
+				// A failed call left its panel open. Switching the host model
+				// cancels that policy even when no callback is still running.
+				old := f.job
+				stale := *old.policy
+				ctx, cancel := context.WithCancel(t.Context())
+				stale.ctx, stale.policy.Model = ctx, "previous-model"
+				old.policy = &stale
+				s.resources.bots = centerBots{job: &old, err: "previous call failed"}
+				cancel()
+			}
 			centerPickerClick(t, tt, "Send to team")
 			if len(f.requests) > 0 {
 				t.Fatal("inference before receipt")
