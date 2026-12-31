@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/collab"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -21,13 +22,21 @@ func TestCollabCenterMyGo(t *testing.T) {
 	var commands []centerCommand
 	p := theme.Light()
 	names := map[string]string{"my-user": "Morgan", "other-user": "Riley"}
+	a := &App{}
+	chat := false
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Background(p.Background).Padding(12).Children(func() {
+			if chat {
+				a.centerConversation(c, p, s, s.view.Teams[0], func(q centerCommand) { commands = append(commands, q) })
+				return
+			}
 			renderCenter(c, p, s, "Morgan · https://panel.test · my-user", "No verified Gitea account.", names, func(q centerCommand) {
 				commands = append(commands, q)
 				switch q.Op {
 				case "select":
 					s.selected = q.Team
+				case "chat":
+					chat = true
 				case "close":
 					s.selected = ""
 				}
@@ -126,6 +135,8 @@ func TestCollabCenterMyGo(t *testing.T) {
 	click("Teams")
 	click("Release room")
 	command(centerCommand{Op: "select", Team: "team"})
+	click("Open chat")
+	command(centerCommand{Op: "chat", Team: "team"})
 	s.messages = []centerMessage{
 		{Seq: 1, Device: "desk", Text: "I uploaded the release checklist.", Attachment: file, At: now, CanRetract: true},
 		{Seq: 2, Device: "laptop", Text: "Withdrawn text must not appear", Attachment: file, At: now, Retracted: true},
@@ -162,6 +173,11 @@ func TestCollabCenterMyGo(t *testing.T) {
 	if s.ui.text != "" {
 		t.Fatal("confirmed draft was not cleared")
 	}
+	click("Message")
+	tt.Type("Keyboard send")
+	tt.Key(0, ui.KeyEnter)
+	frame()
+	command(centerCommand{Op: "send", Team: "team", Text: "Keyboard send"})
 
 	for seq := int64(3); seq <= 50; seq++ {
 		s.messages = append(s.messages, centerMessage{Seq: seq, Device: "laptop", Text: "Earlier messages", At: now})
@@ -189,6 +205,7 @@ func TestCollabCenterMyGo(t *testing.T) {
 	click("Next page")
 	present("First newly loaded message", false)
 
+	chat = false
 	click("Manage membership")
 	click("Remove device")
 	s.view.Teams[0].Members[1].Generation = "new-laptop-seat"
@@ -217,4 +234,60 @@ func TestCollabCenterMyGo(t *testing.T) {
 	}
 	click("Confirm")
 	command(centerCommand{Op: "logoutAll"})
+}
+
+func TestCollabCenterChatRoute(t *testing.T) {
+	a := &App{}
+	a.collab.native.connected = true
+	st := &collab.SessionState{Base: "https://panel.test/", Session: collab.SessionView{UserID: "member"}}
+	a.collab.native.session = st
+	team := centerTeam{ID: "group", Name: "Project chat", Generation: "first", Last: 2}
+	at := time.Date(2026, 12, 31, 14, 36, 0, 0, time.Local)
+	s := &centerState{project: "project", connected: true, selected: team.ID,
+		view: centerView{Device: "desk", User: "member", Teams: []centerTeam{team}, Devices: []centerDevice{{Device: "other", Name: "Laptop"}}},
+		messages: []centerMessage{{Seq: 1, Device: "other", Text: "Only this team", At: at}, {Seq: 2, Device: "desk", Text: "Thanks!", At: at.Add(time.Minute)}}}
+	s.binding = centerBinding{Scope: centerKey(st, s.project), Device: "desk"}
+	a.collab.centers = map[string]*centerState{s.project: s}
+	a.collab.native.projects = []collab.ProjectSummary{{ProjectID: s.project, Name: "Demo"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(theme.Dark().Background).Children(func() {
+			if a.cv.page == "" {
+				a.centerChatRows(c, theme.Dark())
+				return
+			}
+			if !a.cvPage(c, theme.Dark()) {
+				t.Fatal("team route fell through to model chat")
+			}
+		})
+	}, 720, 540)
+	frame := func() { tt.Frame(); tt.Frame(); tt.Frame() }
+	frame()
+	if err := tt.Click(team.Name); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	frame()
+	if a.current != "" || a.cvRoute() != s.chatRoute(team) {
+		t.Fatal("not a scoped team page")
+	}
+	if _, ok := tt.Find("Only this team"); !ok {
+		t.Fatal(tt.Texts())
+	}
+	overviewShot(t, tt, "center-chat-dark")
+	a.settingsOpen, s.selected = true, "another-team"
+	frame()
+	if _, ok := tt.Find("Only this team"); ok || s.selected != "another-team" {
+		t.Fatal("background page reclaimed team selection")
+	}
+	a.settingsOpen, s.selected = false, team.ID
+	st.Session.UserID = "different"
+	frame()
+	if _, ok := tt.Find("Only this team"); ok {
+		t.Fatal("content crossed accounts")
+	}
+	st.Session.UserID = "member"
+	s.view.Teams[0].Generation = "rejoined"
+	frame()
+	if _, ok := tt.Find("Only this team"); ok {
+		t.Fatal("old page followed a new membership")
+	}
 }

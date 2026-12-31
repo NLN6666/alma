@@ -381,6 +381,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false) {
 			return
 		}
+		a.centerChatRows(c, p)
 		a.sharedRoomRows(c, p, false)
 		for _, r := range a.bots.rooms {
 			room := r

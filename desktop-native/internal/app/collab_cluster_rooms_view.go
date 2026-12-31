@@ -30,6 +30,11 @@ func (a *App) hasBotRooms() bool {
 	if len(a.bots.rooms) != 0 {
 		return true
 	}
+	for _, s := range a.collab.centers {
+		if len(s.view.Teams) != 0 && a.centerChatAllowed(s) {
+			return true
+		}
+	}
 	for _, g := range a.collab.clusters {
 		if len(g.view.Rooms) > 0 && a.sharedRoomOnline(g) {
 			return true

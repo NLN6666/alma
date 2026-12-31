@@ -120,7 +120,7 @@
         "chooseTeam": "Choose a team to open its history.",
         "closeTeam": "Close team",
         "manageMembers": "Manage membership",
-        "openHistory": "Show messages",
+        "openChat": "Open chat",
         "members": "Member devices",
         "owner": "Owner",
         "ownerOnly": "Only the owner device can invite or remove devices.",

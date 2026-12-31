@@ -25,6 +25,9 @@ type centerUI struct {
 	page                                    int
 	pageAfter                               int64
 	newTeam, inviteHistory, listed          bool
+	list                                    *ui.ListState
+	listPage                                int
+	showFile                                bool
 	manage                                  bool
 	initialized                             bool
 	expanded                                map[string]bool
@@ -72,7 +75,13 @@ func (a *App) centerViewUI(c *ui.Context, p *theme.Palette, project string) {
 			}
 		}
 	}
-	renderCenter(c, p, s, identity, gitea, names, func(q centerCommand) { a.centerDo(s, q) })
+	renderCenter(c, p, s, identity, gitea, names, func(q centerCommand) {
+		if q.Op == "chat" {
+			a.openCenterChat(s, q.Team)
+			return
+		}
+		a.centerDo(s, q)
+	})
 }
 
 type centerSettingsUI struct{ project string }
@@ -468,31 +477,32 @@ func (v centerControls) teams() {
 	}
 }
 
-func (v centerControls) team(t centerTeam) {
-	c, p, s := v.c, v.p, v.s
-	u := &s.ui
+func (u *centerUI) selectTeam(t centerTeam) {
 	if u.team != t.ID || u.generation != t.Generation {
 		u.team, u.generation = t.ID, t.Generation
 		u.text, u.attachment, u.inviteDevice, u.confirm, u.page, u.pageAfter = "", "", "", "", 0, 0
-		u.inviteHistory, u.manage = false, false
+		u.inviteHistory, u.showFile, u.manage, u.list = false, false, false, nil
 	}
+}
+
+func (v centerControls) team(t centerTeam) {
+	c, p, s := v.c, v.p, v.s
+	s.ui.selectTeam(t)
 	centerHeading(c, p, t.Name)
 	ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		tab := centerL("manageMembers", "Manage membership")
-		if u.manage {
-			tab = centerL("openHistory", "Show messages")
+		if centerButton(c, p, "chat", centerL("openChat", "Open chat"), btnPrimary, false) {
+			v.do(centerCommand{Op: "chat", Team: t.ID})
 		}
-		if centerButton(c, p, "manage", tab, btnOutline, false) {
-			u.manage = !u.manage
-			u.confirm = ""
+		if centerButton(c, p, "manage", centerL("manageMembers", "Manage membership"), btnOutline, false) {
+			s.ui.manage = !s.ui.manage
+			s.ui.confirm = ""
 		}
 		if centerButton(c, p, "close-team", centerL("closeTeam", "Close team"), btnGhost, s.busy || s.pending != nil) {
 			v.do(centerCommand{Op: "close"})
 		}
 	})
 	centerHint(c, p, centerL("historyStart", "Visible messages begin after #{{seq}}.", "seq", strconv.FormatInt(t.Start, 10)))
-	if !u.manage {
-		v.history(t)
+	if !s.ui.manage {
 		return
 	}
 	centerHeading(c, p, centerL("members", "Member devices"))
@@ -599,26 +609,39 @@ func (u *centerUI) historyPage(msgs []centerMessage, start int64) (from, to, pag
 	return u.page * centerHistoryPage, min((u.page+1)*centerHistoryPage, len(msgs)), pageCount, tail
 }
 
-func (v centerControls) history(t centerTeam) {
+func (v centerControls) history(a *App, t centerTeam) {
 	c, p, s := v.c, v.p, v.s
 	u := &s.ui
 	msgs := s.messages
+	after := u.pageAfter
 	from, to, pageCount, tail := u.historyPage(msgs, t.Start)
 	if len(msgs) == 0 {
-		if t.Last > t.Start {
-			centerHint(c, p, centerL("historyNotLoaded", "Team history has not loaded yet."))
-		} else {
-			centerHint(c, p, centerL("noMessages", "No messages in the visible history."))
-		}
+		ui.Column(c).FillWidth().Grow(1).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if t.Last > t.Start {
+				centerHint(c, p, centerL("historyNotLoaded", "Team history has not loaded yet."))
+			} else {
+				centerHint(c, p, centerL("noMessages", "No messages in the visible history."))
+			}
+		})
 	}
 	if to > from {
-		ui.Scroll(c.Key("history-" + t.ID + "-" + strconv.Itoa(u.page))).FillWidth().MaxHeight(360).Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-				for _, m := range msgs[from:to] {
-					v.message(t, m)
-				}
-			})
-		})
+		if u.list == nil || u.listPage != u.page {
+			u.list, u.listPage = newBotIMList(), u.page
+			if u.page > 0 || pageCount > 1 {
+				u.list.ScrollTo(0, ui.Start)
+			}
+		}
+		if after > 0 && tail > after {
+			u.list.ScrollTo(sort.Search(to-from, func(j int) bool { return msgs[from+j].Seq > after }), ui.Start)
+		}
+		rows := make([]botIMRow, to-from)
+		for j, m := range msgs[from:to] {
+			rows[j] = botIMRow{t: m.At.Local(), s: botIMSender{key: m.Device, name: v.device(m.Device), self: m.Device == s.view.Device}}
+		}
+		groupBotRows(rows)
+		ui.List(c.Key("history-"+strconv.Itoa(u.page)), u.list, len(rows), func(j int) {
+			v.message(a, t, msgs[from+j], &rows[j])
+		}).FillWidth().Grow(1).MinHeight(0).Padding(10, botIMPadX)
 	}
 	ui.Row(c.Key("history-actions")).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
 		if u.page > 0 && centerButton(c, p, "history-previous", centerL("previousPage", "Earlier page"), btnOutline, false) {
@@ -649,11 +672,10 @@ func (v centerControls) history(t centerTeam) {
 	if s.pending != nil && s.pending.Op == "send" && s.pending.Team == t.ID {
 		centerHint(c, p, centerL("sendPending", "Message pending. The center has not confirmed receipt."))
 	}
-	text := centerL("message", "Message")
-	ui.TextAreaBase(c.Key("message"), &u.text).Placeholder(text).Label(text).
-		FillWidth().Lines(2, 5).Padding(8).Radius(8).Border(1, p.Input).TextColor(p.Foreground).PlaceholderColor(p.MutedForeground)
 	ref := centerL("attachment", "Project file ID (optional)")
-	g5Input(c.Key("attachment"), p, &u.attachment, ref).Label(ref).FillWidth()
+	if u.showFile || u.attachment != "" {
+		g5Input(c.Key("attachment"), p, &u.attachment, ref).Label(ref).FillWidth()
+	}
 	body, attachment := strings.TrimSpace(u.text), strings.TrimSpace(u.attachment)
 	valid := attachment == "" || centerFileID.MatchString(attachment)
 	if attachment != "" {
@@ -667,16 +689,47 @@ func (v centerControls) history(t centerTeam) {
 	if tooLong {
 		centerHint(c, p, centerL("messageLimit", "Use no more than 16,000 characters."))
 	}
-	if v.button("send", centerL("send", "Send to team"), btnPrimary, !valid || tooLong || (body == "" && attachment == "")) {
-		v.do(centerCommand{Op: "send", Team: t.ID, Text: body, Attachment: attachment})
+	blocked := !s.connected || s.busy || s.pending != nil || !valid
+	send := func(text string) {
+		text = strings.TrimSpace(text)
+		if !blocked && (text != "" || attachment != "") && centerTextLength(text) <= 16000 {
+			v.do(centerCommand{Op: "send", Team: t.ID, Text: text, Attachment: attachment})
+		}
 	}
+	form, _ := a.composerFrame(c, p, false)
+	form.Background(p.Background).FillWidth().Shrink(0)
+	w3Composer(form)
+	form.Children(func() {
+		text := centerL("message", "Message")
+		field := ui.TextAreaBase(c.Key("message"), &u.text)
+		key := a.composerSendKey()
+		composerTextField(field, p, text, false, 9.8).Label(text).FillWidth().OnTextKey(func(k ui.TextKey) bool {
+			if k.Composing() || kbSFormat(k.Mods, k.Key) != key {
+				return false
+			}
+			send(k.Text())
+			return true
+		})
+		w3Field(field)
+		a.composerToolbar(c).Children(func() {
+			if ui.ButtonBase(c.Key("file")).Label(ref).Padding(5).Children(func() {
+				ui.Icon(c, artXIPaperclip).Size(16, 16).TextColor(p.MutedForeground)
+			}).Clicked() {
+				u.showFile = !u.showFile
+			}
+			d6Xs(c, p, t.Name).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+			a.cmpSubmitButton(c, p, "ready", blocked || tooLong || (body == "" && attachment == ""), centerL("send", "Send to team"), func() { send(u.text) })
+		})
+	})
 }
 
-func (v centerControls) message(t centerTeam, m centerMessage) {
+func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botIMRow) {
 	c, p, s := v.c, v.p, v.s
 	seq := strconv.FormatInt(m.Seq, 10)
-	ui.Column(c.Key("center-message-"+seq)).FillWidth().MinWidth(0).Gap(5).Padding(10, 12).Radius(8).Border(1, p.Border).Children(func() {
-		centerHint(c, p, "#"+seq+" · "+v.device(m.Device)+" · "+centerTime(m.At))
+	a.botIMRowFrame(c, p, row, seq, botIMMaxPct, false, nil, func() {
+		if row.head {
+			ui.Text(c, centerTime(m.At)).FontSize(textXs).TextColor(p.MutedForeground).AlignSelf(botIMBubbleAlign(row.s.self))
+		}
 		if m.Retracted {
 			centerHint(c, p, centerL("retracted", "Message withdrawn."))
 			return
@@ -685,7 +738,8 @@ func (v centerControls) message(t centerTeam, m centerMessage) {
 			centerHint(c, p, centerL("migrationMessageSource", "Imported from {{source}}", "source", m.Source))
 		}
 		if m.Text != "" {
-			ui.Text(c, m.Text).FontSize(14).Wrap().FillWidth().TextColor(p.Foreground)
+			bubble, fg := botIMBubbleFrame(c, p, row)
+			bubble.Children(func() { a.botIMText(c, p, m.Text, fg, row.s.self) })
 		}
 		if m.Attachment != "" {
 			centerHint(c, p, centerL("fileReference", "Project file: {{id}}", "id", m.Attachment))
