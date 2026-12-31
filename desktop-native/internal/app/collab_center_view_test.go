@@ -111,12 +111,22 @@ func TestCollabCenterMyGo(t *testing.T) {
 		Invites: []centerInvite{{ID: "invitation", Team: "other-team", Name: "Design review", From: "laptop", Target: "desk", After: 5, Until: now.Add(time.Hour)}},
 	}
 	click("Devices")
-	click("+ Riley · " + cpShortID("other-user") + " · Online")
-	present("Laptop · "+cpShortID("laptop")+" · Online", true)
-	present("Tablet · "+cpShortID("tablet")+" · Offline", true)
+	present("Revoke device", false)
+	present("Bound Alma identity: alma-id", false)
+	click("Account details")
+	present("Bound Alma identity: alma-id", true)
+	click("Account details")
+	click("Riley · " + cpShortID("other-user"))
+	present("Laptop · "+cpShortID("laptop"), true)
+	present("Tablet · "+cpShortID("tablet"), true)
+	present("Offline", true)
+	present("Online", true)
+	click("Discovery on")
+	command(centerCommand{Op: "visibility", Discoverable: false})
 	s.connected = false
 	s.status = "Center unavailable. Status unknown."
-	present("Tablet · "+cpShortID("tablet")+" · Status unknown", true)
+	present("Status unknown", true)
+	present("Online", false)
 	click("Discovery on")
 	if len(commands) != 0 {
 		t.Fatalf("offline view dispatched a mutation: %v", commands)
@@ -242,12 +252,55 @@ func TestCollabCenterMyGo(t *testing.T) {
 	click("Confirm")
 	command(centerCommand{Op: "leave", Team: "team"})
 	click("Devices")
+	present("Sign out all CollabPanel sessions", false)
+	click("Device and account security")
+	click("Revoke device")
+	click("Cancel")
+	if len(commands) != 0 {
+		t.Fatal("cancelled revocation was sent")
+	}
 	click("Sign out all CollabPanel sessions")
 	if len(commands) != 0 {
 		t.Fatal("all account sessions were signed out without confirmation")
 	}
 	click("Confirm")
 	command(centerCommand{Op: "logoutAll"})
+}
+
+func TestCollabCenterDeviceLayouts(t *testing.T) {
+	old := i18n.Language()
+	i18n.SetLanguage("zh")
+	t.Cleanup(func() { i18n.SetLanguage(old) })
+	now := time.Date(2026, 12, 31, 14, 56, 0, 0, time.Local)
+	for _, width := range []int{380, 860} {
+		p := theme.Dark()
+		s := &centerState{project: "project", connected: true, discoverable: true, view: centerView{User: "mine", Device: "a8146f21", AlmaID: "internal-identity", Now: now, Devices: []centerDevice{
+			{Device: "a8146f21", User: "mine", Name: "工作站", Online: true, Until: now.Add(time.Minute)},
+			{Device: "98a1d752", User: "riley", Name: "设计工作站", Online: true, Until: now.Add(time.Minute)},
+			{Device: "00184927", User: "riley", Name: "笔记本"},
+			{Device: "1acc33fa", User: "5796061b", Name: "平板"},
+		}}}
+		s.ui.tab = "devices"
+		s.ui.expanded = map[string]bool{"riley": true}
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Padding(12).Background(p.Background).Children(func() {
+				renderCenter(c, p, s, "Morgan · https://panel.test · mine", "Gitea: Morgan", map[string]string{"riley": "林晓"}, func(q centerCommand) { t.Fatalf("unexpected %s", q.Op) })
+			})
+		}, width, 720)
+		tt.SetRendering(true)
+		tt.Frame()
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if _, ok := tt.Find(centerL("security", "Device and account security")); !ok {
+			t.Fatal(tt.Texts())
+		}
+		name := "center-devices-dark"
+		if width < 400 {
+			name += "-narrow"
+		}
+		overviewShot(t, tt, name)
+	}
 }
 
 func TestCollabCenterChatRoute(t *testing.T) {

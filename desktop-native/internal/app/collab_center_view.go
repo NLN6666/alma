@@ -28,7 +28,7 @@ type centerUI struct {
 	list                                    *ui.ListState
 	listPage                                int
 	manage                                  bool
-	initialized                             bool
+	initialized, details, security          bool
 	expanded                                map[string]bool
 }
 
@@ -186,17 +186,9 @@ func renderCenter(c *ui.Context, p *theme.Palette, s *centerState, identity, git
 	}
 	u := &s.ui
 	ui.Column(c.Key("center-"+s.project)).Padding(18).FillWidth().MinWidth(0).Gap(12).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
-		centerHeading(c, p, centerL("title", "Project teams"))
-		centerHint(c, p, identity)
-		centerHint(c, p, gitea)
-		if s.view.AlmaID != "" {
-			centerHint(c, p, centerL("almaID", "Bound Alma identity: {{id}}", "id", s.view.AlmaID))
-		}
+		v.header(identity, gitea)
 		if s.status != "" {
 			ui.Text(c, s.status).FontSize(13).Wrap().FillWidth().TextColor(p.Foreground)
-		}
-		if !s.view.Now.IsZero() {
-			centerHint(c, p, centerL("lastSync", "Last synced: {{at}}", "at", centerTime(s.view.Now)))
 		}
 		if s.pending != nil {
 			centerHint(c, p, centerL("pending", "The center has not confirmed this action. No delivery or membership change is assumed."))
@@ -211,25 +203,7 @@ func renderCenter(c *ui.Context, p *theme.Palette, s *centerState, identity, git
 		if u.tab == "" {
 			u.tab = "teams"
 		}
-		ui.Row(c.Key("center-tabs")).FillWidth().Wrap().Gap(7).Children(func() {
-			for _, tab := range []struct{ id, title string }{
-				{"teams", centerL("teams", "Teams")},
-				{"devices", centerL("devices", "Devices")},
-				{"invites", centerL("invitations", "Invitations")},
-				{"migration", centerL("migration", "Migration")},
-			} {
-				style := btnOutline
-				if tab.id == u.tab {
-					style = btnPrimary
-				}
-				if centerButton(c, p, "center-tab-"+tab.id, tab.title, style, false) {
-					u.tab, u.confirm = tab.id, ""
-				}
-			}
-			if centerButton(c, p, "refresh", centerL("refresh", "Refresh center"), btnGhost, s.busy || s.pending != nil) {
-				dispatch(centerCommand{Op: "pulse"})
-			}
-		})
+		v.tabs()
 		switch u.tab {
 		case "devices":
 			v.deviceDirectory()
@@ -330,17 +304,6 @@ func (v centerControls) logoutAll() {
 	v.confirm("logout-all", centerL("logoutAll", "Sign out all CollabPanel sessions"), centerL("logoutAllHelp", "This signs out every session of this account on this CollabPanel instance, including other devices and browsers. It does not delete local chats."), centerCommand{Op: "logoutAll"})
 }
 
-func (v centerControls) visibilityToggle(key string, listed, disabled bool, toggle func()) {
-	label := centerL("hidden", "Discovery off")
-	if listed {
-		label = centerL("listed", "Discovery on")
-	}
-	if centerButton(v.c, v.p, key, label, btnOutline, disabled) {
-		toggle()
-	}
-	centerHint(v.c, v.p, centerL("visibilityHelp", "Discovery lets eligible project members find and invite this device. It does not grant access to a team."))
-}
-
 func (v centerControls) account(user string) string {
 	if name := v.names[user]; name != "" {
 		return name + " · " + cpShortID(user)
@@ -353,76 +316,6 @@ func (v centerControls) device(id string) string {
 		return name + " · " + cpShortID(id)
 	}
 	return centerL("deviceID", "Device {{id}}", "id", id)
-}
-
-func (v centerControls) deviceDirectory() {
-	c, p, s := v.c, v.p, v.s
-	centerHeading(c, p, centerL("thisDevice", "This device"))
-	centerHint(c, p, v.device(s.view.Device))
-	v.visibilityToggle("discoverable", s.discoverable, s.busy || s.pending != nil || !s.connected, func() {
-		v.do(centerCommand{Op: "visibility", Discoverable: !s.discoverable})
-	})
-	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-		if v.button("offline", centerL("disconnect", "Disconnect this device"), btnOutline, false) {
-			v.do(centerCommand{Op: "offline"})
-		}
-	})
-	v.confirm("revoke-all", centerL("revokeAll", "Revoke my devices in this project"), centerL("revokeAllHelp", "All devices for this account lose center access and team memberships in this project."), centerCommand{Op: "revokeAll"})
-	v.logoutAll()
-	centerHeading(c, p, centerL("deviceDirectory", "Device directory"))
-	centerHint(c, p, centerL("directoryHelp", "Only devices you are allowed to discover are listed. Each device needs its own team invitation."))
-	var order []string
-	grouped := make(map[string][]centerDevice)
-	for _, device := range s.view.Devices {
-		if _, ok := grouped[device.User]; !ok {
-			order = append(order, device.User)
-		}
-		grouped[device.User] = append(grouped[device.User], device)
-	}
-	if s.ui.expanded == nil {
-		s.ui.expanded = make(map[string]bool)
-	}
-	for _, id := range order {
-		centerDivider(c, p, "directory-"+id)
-		expanded := s.ui.expanded[id]
-		var sign string
-		if expanded {
-			sign = "− "
-		} else {
-			sign = "+ "
-		}
-		presence := centerL("stateUnknown", "Status unknown")
-		if s.connected {
-			presence = centerL("deviceOffline", "Offline")
-			for _, d := range grouped[id] {
-				if d.Online && d.Until.After(s.view.Now) {
-					presence = centerL("deviceOnline", "Online")
-					break
-				}
-			}
-		}
-		if centerButton(c, p, "account-"+id, sign+v.account(id)+" · "+presence, btnGhost, false) {
-			s.ui.expanded[id] = !expanded
-		}
-		if !expanded {
-			continue
-		}
-		for _, device := range grouped[id] {
-			presence := centerL("stateUnknown", "Status unknown")
-			if s.connected {
-				presence = centerL("deviceOffline", "Offline")
-				// Until uses the server clock. The heartbeat determines whether
-				// this snapshot is current, not the workstation's wall clock.
-				if device.Online && device.Until.After(s.view.Now) {
-					presence = centerL("deviceOnline", "Online")
-				}
-			}
-			centerHint(c, p, v.device(device.Device)+" · "+presence)
-			if device.User == s.view.User {
-				v.confirm("revoke-"+device.Device, centerL("revoke", "Revoke device"), centerL("revokeHelp", "This device loses center access and its team memberships in this project."), centerCommand{Op: "revoke", Target: device.Device})
-			}
-		}
-	}
 }
 
 func centerDivider(c *ui.Context, p *theme.Palette, key string) {

@@ -804,3 +804,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 14:39 · CENTER-LIVE · 根据团队设置页截图，项目团队会话改用主聊天窗口的气泡、消息流和输入框，保留成员管理与受控发送。
 2026-12-31 14:44 · CENTER-LIVE · 团队聊天界面复用已完成，发送仅走项目中心。
 2026-12-31 14:53 · CENTER-LIVE · 团队草稿切换及清理验收完成。
+2026-12-31 14:57 · CENTER-LIVE · 按设备页截图调整团队设置：压缩身份信息、原生发现开关、账号分组目录和独立安全操作。
+2026-12-31 14:59 · CENTER-LIVE · 设备页布局和交互验收完成。
