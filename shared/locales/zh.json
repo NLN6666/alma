@@ -173,6 +173,7 @@
         "refBot": "交给 Bot",
         "refReview": "撰写评论",
         "refConfirm": "确认发布",
+        "refPublicPR": "该 PR 公开可见。请确认允许所有人阅读这份草稿及其中的项目资料后再发布。",
         "refTarget": "将以当前登录账号发布，团队以外有权限的人也能看到。",
         "refPublished": "评论已发布。",
         "refFailed": "未确认发布成功。重试前请先检查目标位置。",

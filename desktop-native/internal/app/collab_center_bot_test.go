@@ -36,9 +36,11 @@ type centerBotTest struct {
 	botDisabled   atomic.Bool
 	limitedTask   atomic.Bool
 	limitedParent atomic.Bool
+	owner         atomic.Bool
+	taskFiles     atomic.Bool
 }
 
-func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
+func newCenterBotTest(t *testing.T, taskOnly bool, extra ...centerRef) *centerBotTest {
 	t.Helper()
 	t.Setenv("ALMA_SWARM_FILE", filepath.Join(t.TempDir(), "bot-test.json"))
 	t.Setenv("ALMA_DISABLE_SWARM", "")
@@ -82,6 +84,7 @@ func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
 	if taskOnly {
 		source.Refs = []centerRef{bot, node}
 	}
+	source.Refs = append(source.Refs, extra...)
 	team := centerTeam{
 		ID: qwPaUUID(), Name: "Pressure testing", Generation: qwPaUUID(), Last: 1,
 		Members: []centerMember{{User: user, Device: device}, {User: authorUser, Device: authorDevice}},
@@ -133,6 +136,24 @@ func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(cluster)
+		case "/api/account/gitea":
+			fmt.Fprint(w, `{"linked":true,"userName":"alice"}`)
+		case "/api/projects/" + project + "/association":
+			fmt.Fprintf(w, `{"userId":%q,"projectId":%q,"repositoryId":"42","bindingId":%q,"repositoryUrl":"https://forge.test/team/demo"}`, user, project, centerReadTestParent)
+		case "/api/projects/" + project + "/tasks/" + node.ID:
+			fmt.Fprintf(w, `{"projectId":%q,"task":{"id":%q,"title":"Check","version":"7"},"capabilities":{"canComment":true}}`, project, node.ID)
+		case "/api/snapshot":
+			fmt.Fprintf(w, `{"projectId":%q,"name":"Test","nodes":[{"id":%q,"version":"7"}]}`, project, node.ID)
+		case "/api/cmd":
+			var q struct {
+				Type    string
+				Payload map[string]string
+			}
+			if json.NewDecoder(req.Body).Decode(&q) != nil || q.Type != "task.comment.add" || q.Payload["nodeId"] != node.ID || q.Payload["expectedVersion"] != "7" || q.Payload["body"] != "The two gauges disagree by 1 kPa." {
+				t.Error("incorrect task comment")
+			}
+			f.writes.Add(1)
+			fmt.Fprint(w, `{"ok":true}`)
 		case "/api/workspace-agent":
 			var q centerWorkspaceRead
 			if json.NewDecoder(req.Body).Decode(&q) != nil || q.User != user || q.Project != project ||
@@ -143,6 +164,14 @@ func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
 			switch q.Op {
 			case "policy":
 				fmt.Fprintf(w, `{"level":"public","localOnly":%t}`, f.localOnly.Load())
+			case "knowledge":
+				kind := "submission"
+				if f.taskFiles.Load() {
+					kind = "comment"
+				}
+				fmt.Fprintf(w, `{"items":[{"source":%q,"nodeId":%q,"file":{"fileId":%q,"name":"source.txt","size":%d}},{"source":"description","nodeId":%q,"file":{"fileId":%q,"name":"evidence.zip","size":%d}}]}`, kind, node.ID, centerReadTestFile, len(document), node.ID, folderID, len(archive))
+			case "description", "announcements":
+				fmt.Fprint(w, `{}`)
 			case "file":
 				var name string
 				var data []byte
@@ -166,8 +195,8 @@ func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
 				}
 				fmt.Fprintf(w, `{"projectId":%q,"task":{"id":%q,"title":"Check the gauges","state":"InReview","version":"7","accessLimited":%t,"description":"Disagreement between samples A and B."}}`, project, node.ID, f.limitedTask.Load())
 			case "project":
-				fmt.Fprintf(w, `{"projectId":%q,"name":"Pressure testing","nodes":[{"id":%q,"version":"7"},{"id":%q,"title":"Calibrate the gauges","state":"Done","version":"1","accessLimited":%t}],"effectiveEdges":[{"fromNodeId":%q,"toNodeId":%q,"threshold":"Done"}]}`,
-					project, node.ID, centerReadTestParent, f.limitedParent.Load(), centerReadTestParent, node.ID)
+				fmt.Fprintf(w, `{"projectId":%q,"name":"Pressure testing","capabilities":{"canManageGitea":%t},"nodes":[{"id":%q,"version":"7","accessLimited":%t},{"id":%q,"title":"Calibrate the gauges","state":"Done","version":"1","accessLimited":%t}],"effectiveEdges":[{"fromNodeId":%q,"toNodeId":%q,"threshold":"Done"}]}`,
+					project, f.owner.Load(), node.ID, f.limitedTask.Load(), centerReadTestParent, f.limitedParent.Load(), centerReadTestParent, node.ID)
 			default:
 				w.WriteHeader(http.StatusNotFound)
 			}
@@ -180,6 +209,32 @@ func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
 		switch req.URL.Path {
 		case "/api/bots":
 			fmt.Fprintf(w, `{"bots":[{"id":"project-bot","slug":"fixture-reviewer","enabled":%t,"soul":"UNRELATED_PERSONAL_SOUL"}]}`, !f.botDisabled.Load())
+		case "/api/collab/model-policy":
+			fmt.Fprint(w, `{"localOnly":false}`)
+		case "/api/collab/gitea/read":
+			var q api.CodeQuery
+			if json.NewDecoder(req.Body).Decode(&q) != nil {
+				t.Error("bad code read")
+				return
+			}
+			out := api.CodePage{Host: q.Host, Repo: q.Repo, Repository: "42", Provider: "gitea", User: "alice", Account: "13", Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40)}
+			switch q.Kind {
+			case "pull":
+				out.Text = "Gauge patch"
+			case "diff":
+				out.Text = "diff --git a/gauge b/gauge\n+threshold = 18"
+			case "reviews", "identity":
+			default:
+				t.Error("unexpected read", q.Kind)
+			}
+			_ = json.NewEncoder(w).Encode(out)
+		case "/api/collab/gitea/mutate":
+			var q api.GiteaMutateQuery
+			if json.NewDecoder(req.Body).Decode(&q) != nil || q.Event != "COMMENT" || q.Number != "8" || q.Body != "The two gauges disagree by 1 kPa." || q.ExpectedHead != strings.Repeat("a", 40) || q.ExpectedBase != strings.Repeat("b", 40) {
+				t.Error("incorrect public review")
+			}
+			f.writes.Add(1)
+			_ = json.NewEncoder(w).Encode(api.GiteaMutateResponse{OK: true, Provider: "gitea", Repo: q.Repo, Repository: q.Repository, Host: q.Host, Account: q.Account, User: q.User, Head: q.ExpectedHead, Base: q.ExpectedBase})
 		case "/infer":
 			var q struct {
 				Model     string
@@ -215,6 +270,7 @@ func newCenterBotTest(t *testing.T, taskOnly bool) *centerBotTest {
 		MaxOutput: 100, Purposes: []string{"discuss"},
 	}
 	r.panel, r.local, r.team, r.view, r.cluster = p.Panel, api.NewClient(local.URL), team, snapshot, cluster
+	r.gitea = "https://forge.test/"
 	r.proof = centerCommand{User: user, Profile: profile, Device: device, Presence: centerPresence}
 	f.job = centerBotRun{reader: r, policy: &clusterPolicy{policy: p, device: clusterDevice, ctx: t.Context()}, bot: bot, source: source}
 	return f
@@ -331,6 +387,40 @@ func TestCollabCenterBotDisabledWhileReadingSendsNoContext(t *testing.T) {
 	f.disableInRead.Store(true)
 	if text, _, err := f.job.generate(t.Context()); err == nil || text != "" || !f.botDisabled.Load() || len(f.requests) != 0 {
 		t.Fatalf("Bot disabled after evidence retrieval still reached the model: %q %v", text, err)
+	}
+}
+
+func TestCollabCenterBotMixedPublication(t *testing.T) {
+	pr := centerRef{Kind: "pr", Project: centerReadTestProject, ID: "8", Provider: "gitea", Repo: "team/demo", Anchor: linkDigest("gitea", "https://forge.test", "team/demo", "42", centerReadTestParent), Version: strings.Repeat("a", 40), Base: strings.Repeat("b", 40)}
+	f := newCenterBotTest(t, false, pr)
+	f.job.source.Refs[1].Kind = "knowledge"
+	f.taskFiles.Store(true)
+	ctx := t.Context()
+	answer, snapshot, err := f.job.generate(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := <-f.requests
+	if len(payload.Evidence) != 5 || !strings.Contains(payload.Evidence[4].Text, "threshold = 18") || !strings.Contains(payload.Evidence[1].Text, "Valve 2") || !strings.Contains(payload.Evidence[2].Text, "18 kPa") || !strings.Contains(payload.Evidence[3].Text, "Disagreement") {
+		t.Fatal("missing mixed evidence")
+	}
+	node := f.job.source.Refs[3]
+	publish := func(target centerRef) error {
+		return f.job.reader.publishComment(ctx, target, answer, f.job.publishGuard(ctx, snapshot, target))
+	}
+	if err := publish(node); err != nil {
+		t.Fatal("authorized task comment", err)
+	}
+	if publish(pr) == nil {
+		t.Fatal("member disclosed project evidence on a public PR")
+	}
+	f.owner.Store(true)
+	if err := publish(pr); err != nil {
+		t.Fatal("approved owner review", err)
+	}
+	f.taskFiles.Store(false)
+	if publish(pr) == nil || publish(node) == nil || f.writes.Load() != 2 {
+		t.Fatal("restricted submission reached an external destination")
 	}
 }
 

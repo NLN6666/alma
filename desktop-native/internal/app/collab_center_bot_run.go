@@ -364,25 +364,97 @@ func (j centerBotRun) reviewable(target centerRef) bool {
 	if target.Kind != "node" && (target.Kind != "pr" || target.Provider != "gitea") {
 		return false
 	}
+	found := false
 	for _, ref := range j.inputRefs() {
+		found = found || centerSameRef(ref, target)
 		switch ref.Kind {
 		case "member", "bot", "everyone":
 			// Identity-only routing evidence, not another project's content.
-		case "node":
-			if !centerSameRef(ref, target) {
+		case "node", "file", "knowledge":
+			if ref.Project != target.Project {
 				return false
 			}
 		case "code", "folder", "lines", "commit", "pr", "issue":
-			if ref.Project != target.Project || target.Kind == "pr" && (ref.Repo != target.Repo || ref.Provider != target.Provider) {
+			if ref.Project != target.Project || target.Kind == "pr" && (ref.Anchor != target.Anchor || ref.Repo != target.Repo || ref.Provider != target.Provider) {
 				return false
 			}
 		default:
-			// Unlike a Center reply, a comment doesn't have a per-viewer source
-			// check. A same-project file/knowledge ID doesn't prove its audience.
 			return false
 		}
 	}
-	return true
+	return found
+}
+
+// A successful download alone proves only the caller's access. Resolve each
+// file back to a project-wide publication or an unrestricted task attachment.
+// Submission and review files have separate ACLs even on unrestricted tasks.
+func (j centerBotRun) commentAudience(ctx context.Context, target centerRef) bool {
+	r := j.reader
+	r.localModel = false
+	files := make(map[string]bool)
+	hasPanel := false
+	for _, ref := range j.inputRefs() {
+		switch ref.Kind {
+		case "node":
+			hasPanel = true
+			if !j.taskAudience(ctx, ref, true) {
+				return false
+			}
+		case "file", "knowledge":
+			hasPanel = true
+			files[ref.ID] = true
+		}
+	}
+	if !hasPanel {
+		return true
+	}
+	graph, err := r.panelSnapshot(ctx, target.Project, true)
+	if err != nil || graph.ArchivedAt != nil {
+		return false
+	}
+	// Publishing project material on a public forge is an explicit release
+	// by the project owner, not a consequence of being able to read a PR.
+	if target.Kind == "pr" && (graph.Capabilities.CanManageGitea == nil || !*graph.Capabilities.CanManageGitea) {
+		return false
+	}
+	if len(files) == 0 {
+		return true
+	}
+	eligible := make(map[string]bool)
+	for _, node := range graph.Nodes {
+		if centerPanelNodeShareable(node) && !node.AccessLimited {
+			eligible[node.ID] = true
+		}
+	}
+	if r.panelWalkKnowledge(ctx, target.Project, true, func(k collab.KnowledgeFile) bool {
+		if eligible[k.NodeID] && (k.Source == "comment" || k.Source == "description" || k.Source == "confirmation") {
+			delete(files, k.File.FileID)
+		}
+		return len(files) != 0
+	}) != nil {
+		return false
+	}
+	if len(files) > 0 {
+		desc, err := r.panelDescription(ctx, target.Project, true)
+		if err != nil {
+			return false
+		}
+		for _, file := range desc.Attachments {
+			delete(files, file.FileID)
+		}
+	}
+	if len(files) > 0 {
+		var list collab.ProjectAnnouncementList
+		if r.panelWorkspace(ctx, centerWorkspaceRead{Project: target.Project, Op: "announcements"}, &list) != nil {
+			return false
+		}
+		for _, entry := range list.Items {
+			for _, file := range entry.Attachments {
+				delete(files, file.FileID)
+			}
+		}
+	}
+	return len(files) == 0 && ctx.Err() == nil
 }
 
 func (j centerBotRun) taskAudience(ctx context.Context, target centerRef, external bool) bool {
@@ -443,11 +515,11 @@ func (j centerBotRun) publishGuard(scope context.Context, approved centerBotSnap
 		if bot, _, err := j.liveBot(ctx); err != nil || bot != approved.bot || ctx.Err() != nil {
 			return errCenterResource
 		}
-		if review.Kind == "node" {
-			if !j.taskAudience(ctx, review, true) {
+		if review.Kind != "" {
+			if !j.commentAudience(ctx, review) {
 				return errCenterResource
 			}
-		} else if review.Kind == "" {
+		} else {
 			// Center projects the direct source references for each reader.
 			// A task's included dependency text is not a direct reference.
 			for _, ref := range j.inputRefs() {

@@ -810,3 +810,4 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 15:07 · CENTER-LIVE · 四个项目团队设置页的布局与交互已完成本地验收。
 2026-12-31 15:23 · CENTER-REFS · 进行中：团队多项目绑定、结构化资源引用、附件及 Bot 分项授权，隔离验收和离线打包。
 2026-12-31 15:39 · CENTER-REFS · 功能和隔离验收完成，Windows 包及 Center 升级包另行校验。
+2026-12-31 18:46 · CENTER-REFS · 混合引用发布补测完成；Center 2dd69bd50b 离线升级保留原账号、设备、历史和数据库，客户端以本次修订包为准。

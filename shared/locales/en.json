@@ -173,6 +173,7 @@
         "refBot": "Ask a Bot",
         "refReview": "Write a comment",
         "refConfirm": "Confirm publication",
+        "refPublicPR": "This PR is public. Confirm only if you authorize everyone to read this draft, including any project details it contains.",
         "refTarget": "Publish as your signed-in account. This comment will be visible outside the team.",
         "refPublished": "Comment published.",
         "refFailed": "Publication was not confirmed. Check the destination before trying again.",

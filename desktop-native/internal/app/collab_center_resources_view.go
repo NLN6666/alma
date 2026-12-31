@@ -233,7 +233,11 @@ func (v centerControls) resourcePanel(a *App, t centerTeam) {
 		centerHint(c, p, x.Version)
 	}
 	if d.editing {
-		centerHint(c, p, centerL("refTarget", "Publish as your signed-in account. This comment will be visible outside the team."))
+		if d.guard != nil && x.Kind == "pr" {
+			centerHint(c, p, centerL("refPublicPR", "This PR is public. Confirm only if you authorize everyone to read this draft, including any project details it contains."))
+		} else {
+			centerHint(c, p, centerL("refTarget", "Publish as your signed-in account. This comment will be visible outside the team."))
+		}
 		ui.TextAreaBase(c.Key("review-text"), &d.text).Label(centerL("refComment", "Comment")).MinHeight(150).FillWidth().TextColor(p.Foreground).Padding(8).Border(1, p.Border)
 		text := strings.TrimSpace(d.text)
 		if v.button("publish-review", centerL("refConfirm", "Confirm publication"), btnPrimary, text == "") {
