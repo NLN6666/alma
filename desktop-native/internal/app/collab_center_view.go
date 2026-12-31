@@ -19,7 +19,7 @@ var centerFileID = regexp.MustCompile("^" + collabID + "$")
 
 type centerUI struct {
 	tab, deviceName, teamName, inviteDevice string
-	team, generation, text, attachment      string
+	team, generation                        string
 	confirm                                 string
 	migrationRequest, migrationSeat         string
 	page                                    int
@@ -27,10 +27,34 @@ type centerUI struct {
 	newTeam, inviteHistory, listed          bool
 	list                                    *ui.ListState
 	listPage                                int
-	showFile                                bool
 	manage                                  bool
 	initialized                             bool
 	expanded                                map[string]bool
+}
+
+type centerSeat struct{ team, generation string }
+type centerDraft struct {
+	text, attachment string
+	showFile         bool
+}
+
+func (s *centerState) draft(t centerTeam) *centerDraft {
+	key := centerSeat{t.ID, t.Generation}
+	if s.drafts == nil {
+		s.drafts = make(map[centerSeat]*centerDraft)
+	}
+	if s.drafts[key] == nil {
+		s.drafts[key] = &centerDraft{}
+	}
+	return s.drafts[key]
+}
+
+func (s *centerState) pruneDrafts(v centerView) {
+	for key := range s.drafts {
+		if t, ok := v.team(key.team); !ok || t.Generation != key.generation {
+			delete(s.drafts, key)
+		}
+	}
 }
 
 func (s *centerState) centerConfirmed(q centerCommand) {
@@ -42,8 +66,9 @@ func (s *centerState) centerConfirmed(q centerCommand) {
 		u.inviteDevice, u.inviteHistory = "", false
 	case "send":
 		// Keep an edited draft, including changes made while resolving a lost reply.
-		if q.Team == u.team && q.Generation == u.generation && q.Text == strings.TrimSpace(u.text) && q.Attachment == strings.TrimSpace(u.attachment) {
-			u.text, u.attachment = "", ""
+		d := s.drafts[centerSeat{q.Team, q.Generation}]
+		if d != nil && q.Text == strings.TrimSpace(d.text) && q.Attachment == strings.TrimSpace(d.attachment) {
+			*d = centerDraft{}
 		}
 	}
 }
@@ -480,8 +505,8 @@ func (v centerControls) teams() {
 func (u *centerUI) selectTeam(t centerTeam) {
 	if u.team != t.ID || u.generation != t.Generation {
 		u.team, u.generation = t.ID, t.Generation
-		u.text, u.attachment, u.inviteDevice, u.confirm, u.page, u.pageAfter = "", "", "", "", 0, 0
-		u.inviteHistory, u.showFile, u.manage, u.list = false, false, false, nil
+		u.inviteDevice, u.confirm, u.page, u.pageAfter = "", "", 0, 0
+		u.inviteHistory, u.manage, u.list = false, false, nil
 	}
 }
 
@@ -673,10 +698,11 @@ func (v centerControls) history(a *App, t centerTeam) {
 		centerHint(c, p, centerL("sendPending", "Message pending. The center has not confirmed receipt."))
 	}
 	ref := centerL("attachment", "Project file ID (optional)")
-	if u.showFile || u.attachment != "" {
-		g5Input(c.Key("attachment"), p, &u.attachment, ref).Label(ref).FillWidth()
+	d := s.draft(t)
+	if d.showFile || d.attachment != "" {
+		g5Input(c.Key("attachment"), p, &d.attachment, ref).Label(ref).FillWidth()
 	}
-	body, attachment := strings.TrimSpace(u.text), strings.TrimSpace(u.attachment)
+	body, attachment := strings.TrimSpace(d.text), strings.TrimSpace(d.attachment)
 	valid := attachment == "" || centerFileID.MatchString(attachment)
 	if attachment != "" {
 		if valid {
@@ -701,7 +727,7 @@ func (v centerControls) history(a *App, t centerTeam) {
 	w3Composer(form)
 	form.Children(func() {
 		text := centerL("message", "Message")
-		field := ui.TextAreaBase(c.Key("message"), &u.text)
+		field := ui.TextAreaBase(c.Key("message"), &d.text)
 		key := a.composerSendKey()
 		composerTextField(field, p, text, false, 9.8).Label(text).FillWidth().OnTextKey(func(k ui.TextKey) bool {
 			if k.Composing() || kbSFormat(k.Mods, k.Key) != key {
@@ -715,10 +741,10 @@ func (v centerControls) history(a *App, t centerTeam) {
 			if ui.ButtonBase(c.Key("file")).Label(ref).Padding(5).Children(func() {
 				ui.Icon(c, artXIPaperclip).Size(16, 16).TextColor(p.MutedForeground)
 			}).Clicked() {
-				u.showFile = !u.showFile
+				d.showFile = !d.showFile
 			}
 			d6Xs(c, p, t.Name).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			a.cmpSubmitButton(c, p, "ready", blocked || tooLong || (body == "" && attachment == ""), centerL("send", "Send to team"), func() { send(u.text) })
+			a.cmpSubmitButton(c, p, "ready", blocked || tooLong || (body == "" && attachment == ""), centerL("send", "Send to team"), func() { send(d.text) })
 		})
 	})
 }

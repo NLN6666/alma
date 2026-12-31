@@ -170,7 +170,7 @@ func TestCollabCenterMyGo(t *testing.T) {
 	s.pending = nil
 	q.Generation = "generation"
 	s.centerConfirmed(q)
-	if s.ui.text != "" {
+	if s.draft(s.view.Teams[0]).text != "" {
 		t.Fatal("confirmed draft was not cleared")
 	}
 	click("Message")
@@ -178,6 +178,20 @@ func TestCollabCenterMyGo(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	frame()
 	command(centerCommand{Op: "send", Team: "team", Text: "Keyboard send"})
+	click("Project file ID (optional)")
+	click("Project file ID (optional)")
+	tt.Type(file)
+	saved := s.view.Teams[0]
+	s.view.Teams[0] = centerTeam{ID: "second", Generation: "other", Name: "Another team"}
+	s.selected = "second"
+	frame()
+	if *s.draft(s.view.Teams[0]) != (centerDraft{}) {
+		t.Fatal("draft crossed teams")
+	}
+	s.view.Teams[0], s.selected = saved, saved.ID
+	frame()
+	click("Send to team")
+	command(centerCommand{Op: "send", Team: "team", Text: "Keyboard send", Attachment: file})
 
 	for seq := int64(3); seq <= 50; seq++ {
 		s.messages = append(s.messages, centerMessage{Seq: seq, Device: "laptop", Text: "Earlier messages", At: now})
@@ -244,7 +258,7 @@ func TestCollabCenterChatRoute(t *testing.T) {
 	team := centerTeam{ID: "group", Name: "Project chat", Generation: "first", Last: 2}
 	at := time.Date(2026, 12, 31, 14, 36, 0, 0, time.Local)
 	s := &centerState{project: "project", connected: true, selected: team.ID,
-		view: centerView{Device: "desk", User: "member", Teams: []centerTeam{team}, Devices: []centerDevice{{Device: "other", Name: "Laptop"}}},
+		view:     centerView{Device: "desk", User: "member", Teams: []centerTeam{team}, Devices: []centerDevice{{Device: "other", Name: "Laptop"}}},
 		messages: []centerMessage{{Seq: 1, Device: "other", Text: "Only this team", At: at}, {Seq: 2, Device: "desk", Text: "Thanks!", At: at.Add(time.Minute)}}}
 	s.binding = centerBinding{Scope: centerKey(st, s.project), Device: "desk"}
 	a.collab.centers = map[string]*centerState{s.project: s}
@@ -289,5 +303,30 @@ func TestCollabCenterChatRoute(t *testing.T) {
 	frame()
 	if _, ok := tt.Find("Only this team"); ok {
 		t.Fatal("old page followed a new membership")
+	}
+}
+
+func TestCollabCenterDraftLifetime(t *testing.T) {
+	s := &centerState{}
+	a, b := centerTeam{ID: "a", Generation: "one"}, centerTeam{ID: "b", Generation: "two"}
+	s.draft(a).text = "edited after send"
+	s.draft(b).text = "other"
+	s.centerConfirmed(centerCommand{Op: "send", Team: a.ID, Generation: a.Generation, Text: "original"})
+	if s.draft(a).text != "edited after send" {
+		t.Fatal("lost later edit")
+	}
+	s.pruneDrafts(centerView{Teams: []centerTeam{b}})
+	if s.draft(a).text != "" || s.draft(b).text != "other" {
+		t.Fatal("wrong draft removed on leave")
+	}
+	s.draft(a).attachment = "old reference"
+	a.Generation = "rejoined"
+	s.pruneDrafts(centerView{Teams: []centerTeam{a, b}})
+	if s.draft(a).attachment != "" {
+		t.Fatal("attachment crossed membership")
+	}
+	s.disconnect()
+	if s.draft(b).text != "" {
+		t.Fatal("draft survived disconnect")
 	}
 }
