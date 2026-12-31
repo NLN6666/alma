@@ -816,3 +816,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 19:36 · CENTER-COLON · 完成无花括号快捷调用、分组排序和成员显示名支持，未重启。
 2026-12-31 19:38 · TEAM-MANAGE · 实施团队聊天管理入口，整合仓库、主机、BYOK、个人 Bot 与权限；完成定向验证后启动本机开发版。
 2026-12-31 19:51 · TEAM-MANAGE · 已完成并启动本机开发版；使用合成面板、Bot、项目资料和回环 HTTPS 验证。未部署远端服务。
+2026-12-31 19:55 · TEAM-MODELS · 为团队主机增加全局默认模型继承与 OpenAI Codex OAuth 选择、调用和撤权复核。
+2026-12-31 20:03 · TEAM-MODELS · 已完成全局继承和 Codex 接入，隔离验证通过。开发进程此前已退出，未重新启动。

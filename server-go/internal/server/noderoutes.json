@@ -100,6 +100,7 @@
 {"method":"POST","path":"/api/cloud-sync/enable"},
 {"method":"POST","path":"/api/cloud-sync/push-snapshot"},
 {"method":"GET","path":"/api/cloud-sync/state"},
+{"method":"POST","path":"/api/collab/codex/draft"},
 {"method":"POST","path":"/api/collab/gitea/inspect"},
 {"method":"POST","path":"/api/collab/gitea/mutate"},
 {"method":"POST","path":"/api/collab/gitea/read"},

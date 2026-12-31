@@ -403,7 +403,7 @@ func requestHeaders(raw any) http.Header {
 	if o, ok := jsonx.AsObject(raw); ok {
 		for _, key := range o.Keys() {
 			k := strings.ToLower(key)
-			if k == "host" || k == "connection" || k == "content-length" || k == "accept-encoding" {
+			if k == "host" || k == "connection" || k == "content-length" || k == "accept-encoding" || k == "x-alma-team-model" {
 				continue
 			}
 			if v, ok := o.Val(key).(string); ok {

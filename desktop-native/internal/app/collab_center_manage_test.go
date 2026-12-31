@@ -17,6 +17,7 @@ import (
 )
 
 func TestCollabCenterManageChat(t *testing.T) {
+	t.Setenv("ALMA_LOCAL_MODELS_ONLY", "")
 	for _, width := range []int{1024, 530} {
 		a, s, team, posts := centerPickerFixture(t)
 		s.ctx = t.Context()
@@ -25,11 +26,14 @@ func TestCollabCenterManageChat(t *testing.T) {
 		local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/api/bots":
-				fmt.Fprint(w, `{"bots":[{"id":"b1","slug":"reviewer","enabled":true,"model":"local:test:7b"}]}`)
+				if r.URL.Query().Get("includeDefaultModel") != "1" {
+					t.Error("picker did not request the configured default")
+				}
+				fmt.Fprint(w, `{"defaultModel":"plugin:openai-codex-auth:openai-codex:codex:v2","bots":[{"id":"b1","slug":"reviewer","enabled":true,"model":"local:test:7b"},{"id":"b2","slug":"writer","enabled":true}]}`)
 			case "/api/rooms":
 				fmt.Fprint(w, `{"rooms":[]}`)
 			case "/api/providers":
-				fmt.Fprint(w, `[{"id":"local","name":"Studio","type":"custom","baseUrl":"http://localhost:1234/v1","enabled":true,"models":["test:7b","other"]}]`)
+				fmt.Fprint(w, `[{"id":"local","name":"Studio","type":"custom","baseUrl":"http://localhost:1234/v1","enabled":true,"models":["test:7b","other"]},{"id":"plugin:openai-codex-auth:openai-codex","type":"plugin","pluginId":"openai-codex-auth","authType":"oauth","isAuthenticated":true,"enabled":true,"models":["codex:v2"]}]`)
 			default:
 				t.Errorf("unexpected local request: %s", r.URL.Path)
 				http.NotFound(w, r)
@@ -89,6 +93,23 @@ func TestCollabCenterManageChat(t *testing.T) {
 		click("Studio · other")
 		if !strings.Contains(strings.Join(tt.Texts(), " "), "Selected model: Studio · other") {
 			t.Fatal(tt.Texts())
+		}
+		click("@reviewer")
+		click("@writer")
+		click("Choose the model to use")
+		click("Use global default · codex:v2")
+		f := a.collab.clusters[s.project].hostForm
+		target := f.target(f.choice(), f.model)
+		if !f.policy("panel", "user", s.project, f.choice(), target).InheritGlobalModel || target.ProviderID != clusterCodexID || !strings.Contains(strings.Join(tt.Texts(), " "), "Selected model: OpenAI Codex (OAuth) · codex:v2") {
+			t.Fatal(tt.Texts())
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+		overviewShot(t, tt, "team-global-codex")
+		click("Use global default · codex:v2")
+		click("OpenAI Codex (OAuth) · codex:v2")
+		if f.model != clusterCodexID+":codex:v2" {
+			t.Fatal("explicit Codex selection stayed tied to global preference")
 		}
 		click("Cancel")
 		click("Close team settings")
@@ -154,7 +175,7 @@ func TestCollabCenterManageBotPermissions(t *testing.T) {
 		}
 	}
 	j.grants = &centerBotGrants{ctx: t.Context(), blocked: map[string]bool{"post": true, "comment": true}}
-	if j.teamPublishable(centerBotSnapshot{}) || j.reviewable(j.source.Refs[3]) {
+	if j.teamPublishable(centerBotSnapshot{}) || j.reviewable(centerBotSnapshot{}, j.source.Refs[3]) {
 		t.Fatal("blocked publication offered")
 	}
 

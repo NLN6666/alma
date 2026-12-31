@@ -36,6 +36,7 @@ type swarmRule struct {
 	Until                              time.Time
 }
 type swarmPolicy struct {
+	InheritGlobalModel                                       bool   `json:",omitempty"`
 	InheritBotModel                                          bool   `json:",omitempty"`
 	ProviderID                                               string `json:",omitempty"`
 	RoomProfile                                              string `json:",omitempty"`
@@ -99,6 +100,9 @@ func (p swarmPolicy) destination() bool {
 	return p.permitted(false)
 }
 func (p swarmPolicy) permitted(localOnly bool) bool {
+	if p.ProviderID == clusterCodexID {
+		return !localOnly && !webBuild && p.Endpoint == clusterCodexName && p.Key == "" && p.Mode == "ask" && os.Getenv("ALMA_LOCAL_MODELS_ONLY") != "1"
+	}
 	u, err := url.Parse(p.Endpoint)
 	if err != nil || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
 		return false
@@ -252,7 +256,11 @@ func swarmRoleInfer(ctx context.Context, local *api.Client, p swarmPolicy, x swa
 	if err != nil {
 		return "", 0, errSwarm
 	}
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true, Proxy: http.ProxyFromEnvironment, TLSClientConfig: x3CustomTLS()}, Timeout: 30 * time.Second, CheckRedirect: swarmNoRedirect}
+	transport := &http.Transport{DisableKeepAlives: true, Proxy: http.ProxyFromEnvironment, TLSClientConfig: x3CustomTLS()}
+	if provider.codexBase != "" {
+		transport.Proxy, transport.DialContext = nil, centerBotDial
+	}
+	client := http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: swarmNoRedirect}
 	res, err := client.Do(req)
 	if err != nil {
 		return "", 0, errSwarmUnknown
@@ -262,7 +270,7 @@ func swarmRoleInfer(ctx context.Context, local *api.Client, p swarmPolicy, x swa
 		return "", 0, errSwarmUnknown
 	}
 	text, used := provider.answer(io.LimitReader(res.Body, 128<<10))
-	if text == "" || len(text) > 3200 {
+	if text == "" || len(text) > 3200 || used < 0 || used > x.Limit {
 		return "", 0, errSwarmUnknown
 	}
 	return text, used, nil

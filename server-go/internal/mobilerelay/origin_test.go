@@ -12,9 +12,10 @@ func TestRequestHeadersDropOrigin(t *testing.T) {
 	o := jsonx.NewObject()
 	o.Set("origin", "https://relay.example")
 	o.Set("Sec-Fetch-Site", "same-origin")
+	o.Set("X-Alma-Team-Model", "codex")
 	o.Set("x-keep", "1")
 	h := requestHeaders(o)
-	if h.Get("Origin") != "" || h.Get("Sec-Fetch-Site") != "" || h.Get("X-Keep") != "1" {
+	if h.Get("Origin") != "" || h.Get("Sec-Fetch-Site") != "" || h.Get("X-Alma-Team-Model") != "" || h.Get("X-Keep") != "1" {
 		t.Fatal(h)
 	}
 }

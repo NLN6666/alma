@@ -10,6 +10,7 @@ import { isIP } from 'net';
 import { posix } from 'path';
 
 export const ALLOWED_ORIGINS_ENV = 'ALMA_ALLOWED_ORIGINS';
+export const DESKTOP_TEAM_MODEL_HEADER = 'x-alma-team-model';
 export const ORIGIN_REFUSED = `This page may not use Alma's local API. To allow its address, set ${ALLOWED_ORIGINS_ENV} on the server.`;
 
 /** What Alma's browser extension uses: the socket's token, and the socket, which checks it. */

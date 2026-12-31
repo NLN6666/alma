@@ -433,14 +433,14 @@ describe('MobileRelayClient E2E pairing refuses plaintext traffic', () => {
         const { c, ws } = await client(false);
         // A page opened through the relay has the relay's origin, which the
         // local API refuses (origin-guard.ts).
-        const headers = { Origin: 'https://relay.test', 'sec-fetch-site': 'same-origin', 'x-keep': '1' };
+        const headers = { Origin: 'https://relay.test', 'sec-fetch-site': 'same-origin', 'X-Alma-Team-Model': 'codex', 'x-keep': '1' };
         ws.emit('message', JSON.stringify({ t: 'hreq', id: 'h2', method: 'GET', path: '/api/threads', headers }));
         await vi.waitFor(() => expect(frames(ws).some(f => f.id === 'h2' && f.t === 'hend')).toBe(true));
         expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:1/api/threads', expect.anything());
         const [, init] = fetchSpy.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
         const sent = Object.keys(init.headers).map(h => h.toLowerCase());
         expect(sent).toContain('x-keep');
-        expect(sent.filter(h => h === 'origin' || h === 'sec-fetch-site')).toEqual([]);
+        expect(sent.filter(h => h === 'origin' || h === 'sec-fetch-site' || h === 'x-alma-team-model')).toEqual([]);
         expect(frames(ws).find(f => f.id === 'h2' && f.t === 'hres')?.status).toBe(200);
         ws.emit('message', JSON.stringify({ t: 'wopen', id: 'w3', path: '/ws/threads' }));
         await flush();

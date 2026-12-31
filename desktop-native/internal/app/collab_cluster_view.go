@@ -123,16 +123,16 @@ func clusterChoices(bots []api.BotProfile, rooms []api.BotRoom) []clusterChoice 
 	return out
 }
 
-func fetchClusterChoices(ctx context.Context, c *api.Client) ([]clusterChoice, error) {
-	list, err := c.ListBots(ctx, false)
+func fetchClusterChoices(ctx context.Context, c *api.Client) ([]clusterChoice, string, error) {
+	list, err := c.ListBotsWithDefault(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	rooms, err := c.ListRooms(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return clusterChoices(list.Bots, rooms), nil
+	return clusterChoices(list.Bots, rooms), list.DefaultModel, nil
 }
 
 func (a *App) loadClusterChoices(project string, g *projectCluster) {
@@ -146,7 +146,7 @@ func (a *App) loadClusterChoices(project string, g *projectCluster) {
 	ctx, cancel := context.WithTimeout(a.collabNativeCtx(), 10*time.Second)
 	go func() {
 		defer cancel()
-		choices, err := fetchClusterChoices(ctx, c)
+		choices, _, err := fetchClusterChoices(ctx, c)
 		var models []clusterModel
 		var providerErr error
 		if len(choices) != 0 {

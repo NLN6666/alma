@@ -13,6 +13,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
+const clusterCodexID = "plugin:openai-codex-auth:openai-codex"
+const clusterCodexName = "OpenAI Codex (OAuth)"
+
 // The picker never retains credentials. Only the selected destination, model and
 // provider ID go into the sealed local profile, not into the cluster roster.
 type clusterModel struct {
@@ -36,18 +39,26 @@ func clusterBotModel(b api.BotProfile) string {
 }
 
 func (p swarmPolicy) checkInheritedBotModel(ctx context.Context, local *api.Client) error {
-	if !p.InheritBotModel {
+	if !p.InheritBotModel && !p.InheritGlobalModel {
 		return nil
 	}
-	if p.BotID == "" || p.RoomID != "" || p.ProviderID == "" || p.Model == "" || local == nil || local.Remote || !loopbackLink(local.Base) {
+	if p.InheritBotModel && (p.InheritGlobalModel || p.BotID == "" || p.RoomID != "") || p.ProviderID == "" || p.Model == "" || local == nil || local.Remote || !loopbackLink(local.Base) {
 		return errSwarm
+	}
+	key := (clusterModel{ProviderID: p.ProviderID, Model: p.Model}).key()
+	if p.InheritGlobalModel {
+		list, err := local.ListBotsWithDefault(ctx)
+		if err != nil || list.DefaultModel != key {
+			return errSwarm
+		}
+		return nil
 	}
 	list, err := local.ListBots(ctx, false)
 	if err != nil {
 		return errSwarm
 	}
 	for _, b := range list.Bots {
-		if b.ID == p.BotID && b.Enabled && b.DailyBudgetUsd == nil && clusterBotModel(b) == (clusterModel{ProviderID: p.ProviderID, Model: p.Model}).key() {
+		if b.ID == p.BotID && b.Enabled && b.DailyBudgetUsd == nil && clusterBotModel(b) == key {
 			return nil
 		}
 	}
@@ -58,6 +69,9 @@ func clusterModels(providers []api.ProvConfig) []clusterModel {
 	var models []clusterModel
 	for _, p := range providers {
 		name := p.Name
+		if p.ID == clusterCodexID {
+			name = clusterCodexName
+		}
 		if name == "" {
 			name = p.ID
 		}
@@ -110,6 +124,13 @@ func (f *clusterForm) target() clusterModel {
 // API keys for key routes are redacted by /api/providers. Never substitute the
 // default key for a routed one, or dispatch plugin/ACP credentials over HTTP.
 func clusterEndpoint(p api.ProvConfig, model string, modelResponses bool) (string, string) {
+	if p.Type == "plugin" || strings.HasPrefix(p.ID, "plugin:") {
+		if p.ID == clusterCodexID && p.Type == "plugin" && p.PluginID == "openai-codex-auth" && p.IsAuthenticated && p.Enabled && model != "" && strings.TrimSpace(model) == model &&
+			collabAdvisorEligible(api.Model{ID: model, ProviderID: p.ID, ProviderType: p.Type}) && (swarmPolicy{ProviderID: p.ID, Endpoint: clusterCodexName, Mode: "ask"}).destination() {
+			return clusterCodexName, "codex-oauth"
+		}
+		return "", ""
+	}
 	if !p.Enabled || p.ID == "" || strings.TrimSpace(model) == "" || len(p.KeyRoutes) != 0 || (p.APIKey == "" && p.Type != "custom" && p.Type != "ollama") {
 		return "", ""
 	}
@@ -173,6 +194,7 @@ func clusterEndpoint(p api.ProvConfig, model string, modelResponses bool) (strin
 }
 
 type clusterProvider struct {
+	codexBase     string
 	format, key   string
 	maxCompletion bool
 	headers       http.Header
@@ -206,6 +228,12 @@ func (p swarmPolicy) resolveProvider(ctx context.Context, local *api.Client) (cl
 		endpoint, format := clusterEndpoint(config, p.Model, metadata["apiFormat"] == "openai-responses")
 		if endpoint == "" || endpoint != p.Endpoint {
 			return clusterProvider{}, errSwarm
+		}
+		if format == "codex-oauth" {
+			if !p.destination() {
+				return clusterProvider{}, errSwarm
+			}
+			return clusterProvider{format: format, codexBase: local.Base}, nil
 		}
 		provider := clusterProvider{format: format, key: config.APIKey, maxCompletion: config.UseMaxCompletionTokens, headers: make(http.Header)}
 		merge := func(raw string) bool {
@@ -242,7 +270,15 @@ func (p swarmPolicy) resolveProvider(ctx context.Context, local *api.Client) (cl
 func (v clusterProvider) request(ctx context.Context, p swarmPolicy, system string, x swarmItem) (*http.Request, error) {
 	var body map[string]any
 	headers := make(http.Header)
+	endpoint := p.Endpoint
 	switch v.format {
+	case "codex-oauth":
+		if !loopbackLink(v.codexBase) || p.ProviderID != clusterCodexID || !p.destination() {
+			return nil, errSwarm
+		}
+		endpoint = v.codexBase + "/api/collab/codex/draft"
+		headers.Set("X-Alma-Team-Model", "codex")
+		body = map[string]any{"model": p.Model, "system": system, "text": x.Text, "limit": x.Limit}
 	case "google":
 		part := func(text string) any { return map[string]any{"parts": []map[string]string{{"text": text}}} }
 		body = map[string]any{"systemInstruction": part(system), "contents": []any{part(x.Text)}, "generationConfig": map[string]int{"maxOutputTokens": x.Limit}}
@@ -273,7 +309,7 @@ func (v clusterProvider) request(ctx context.Context, p swarmPolicy, system stri
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.Endpoint, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +322,16 @@ func (v clusterProvider) request(ctx context.Context, p swarmPolicy, system stri
 }
 
 func (v clusterProvider) answer(r io.Reader) (string, int) {
+	if v.format == "codex-oauth" {
+		var draft struct {
+			Text string
+			Used *int
+		}
+		if json.NewDecoder(r).Decode(&draft) != nil || draft.Used == nil {
+			return "", 0
+		}
+		return strings.TrimSpace(draft.Text), *draft.Used
+	}
 	type block struct {
 		Type, Text string
 		Thought    bool

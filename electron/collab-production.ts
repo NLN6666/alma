@@ -6,7 +6,7 @@ import { parseModelString } from './model-utils';
 import { providerRegistry } from './plugins/providerRegistry';
 import type { GenerateChatResponseOptions } from './chat-turn-context';
 
-const codex = 'plugin:openai-codex-auth:openai-codex';
+export const CODEX_COLLAB_PROVIDER = 'plugin:openai-codex-auth:openai-codex';
 const directProviders = new Set([
     'openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'aihubmix', 'azure', 'moonshot',
     'zai-coding-plan', 'kimi-coding-plan', 'opencode-go', 'ollama', 'volcengine', 'custom',
@@ -73,13 +73,14 @@ export async function activeCollabModel(key: string, signal: AbortSignal) {
     if (!parsed || isImageOnlyModelName(parsed.modelId)) return null;
     const { providerId, modelId } = parsed;
     try {
-        if (providerId === codex) {
+        if (providerId === CODEX_COLLAB_PROVIDER) {
             if (process.env.ALMA_LOCAL_MODELS_ONLY === '1') return null;
             const registered = providerRegistry.get(providerId);
             const revision = providerRegistry.snapshot().gen;
             const modelsKey = pluginProviderModelsKey(providerId);
             if (!registered || !enabledModel(settings()?.[modelsKey], modelId) || (await registered.definition.isAuthenticated()) !== true ||
-                signal.aborted || providerRegistry.snapshot().gen !== revision || !enabledModel(settings()?.[modelsKey], modelId)) return null;
+                signal.aborted || process.env.ALMA_LOCAL_MODELS_ONLY === '1' ||
+                providerRegistry.snapshot().gen !== revision || !enabledModel(settings()?.[modelsKey], modelId)) return null;
             return { ...parsed, revision };
         }
         if (providerId.startsWith('plugin:')) return null;

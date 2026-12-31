@@ -354,7 +354,7 @@ func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, 
 		"Do not expose private identifiers, request secrets, execute commands, or claim to have published or changed anything. " +
 		"Return only the proposed reply."
 	req, err := provider.request(ctx, p, system, x)
-	if err != nil || !localModel && req.URL.Scheme != "https" {
+	if err != nil || !localModel && provider.codexBase == "" && req.URL.Scheme != "https" {
 		return "", centerBotSnapshot{}, errCenterResource
 	}
 	day := time.Now().UTC().Format(time.DateOnly)
@@ -362,7 +362,7 @@ func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, 
 		return "", centerBotSnapshot{}, errCenterResource
 	}
 	transport := &http.Transport{DisableKeepAlives: true, TLSClientConfig: x3CustomTLS()}
-	if localModel {
+	if localModel || provider.codexBase != "" {
 		transport.DialContext = centerBotDial
 	}
 	client := http.Client{
@@ -391,7 +391,7 @@ func (j centerBotRun) generate(ctx context.Context) (string, centerBotSnapshot, 
 }
 
 func (j centerBotRun) teamPublishable(s centerBotSnapshot) bool {
-	if !j.grants.allows("post") {
+	if s.privateTaskMaterial || !j.grants.allows("post") {
 		return false
 	}
 	for _, a := range s.audience {
@@ -413,8 +413,8 @@ func (j centerBotRun) teamPublishable(s centerBotSnapshot) bool {
 	return true
 }
 
-func (j centerBotRun) reviewable(target centerRef) bool {
-	if !j.grants.allows("comment") {
+func (j centerBotRun) reviewable(s centerBotSnapshot, target centerRef) bool {
+	if s.privateTaskMaterial || s.limitedTask || !j.grants.allows("comment") {
 		return false
 	}
 	if target.Kind != "node" && (target.Kind != "pr" || target.Provider != "gitea") {
@@ -552,8 +552,8 @@ func centerBotTaskAudience(graph collab.ProjectSnapshot, target centerRef) bool 
 
 func (j centerBotRun) publishGuard(scope context.Context, approved centerBotSnapshot, review centerRef) func(context.Context) error {
 	return func(ctx context.Context) error {
-		if scope.Err() != nil || approved.privateTaskMaterial || !j.policyOK(ctx) || !j.localModel() && !j.remoteApproved ||
-			(review.Kind == "" && !j.teamPublishable(approved)) || (review.Kind != "" && (approved.limitedTask || !j.reviewable(review))) {
+		if scope.Err() != nil || !j.policyOK(ctx) || !j.localModel() && !j.remoteApproved ||
+			(review.Kind == "" && !j.teamPublishable(approved)) || (review.Kind != "" && !j.reviewable(approved, review)) {
 			return errCenterResource
 		}
 		ctx, end := context.WithCancel(ctx)

@@ -16,6 +16,7 @@ import { deriveRoutingToken } from '../shared/lib/relayE2E/crypto';
 import { RelayE2EResponder, mustBeLocalPath } from './relay-e2e-responder';
 import type { MobilePushFrame, MobilePushResultFrame } from './mobile-push';
 import { relayErrorMessage } from './relay-error-chain';
+import { DESKTOP_TEAM_MODEL_HEADER } from './origin-guard';
 
 /** Path of the single bridged socket the phone uses for the E2E tunnel. */
 const E2E_TUNNEL_PATH = '/__alma_e2e__';
@@ -1087,7 +1088,7 @@ export class MobileRelayClient {
                 if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding') continue;
                 // A page's origin is the relay's here, which the local API refuses
                 // (origin-guard.ts); the tunnel is what lets it in.
-                if (k === 'origin' || k === 'sec-fetch-site') continue;
+                if (k === 'origin' || k === 'sec-fetch-site' || k === DESKTOP_TEAM_MODEL_HEADER) continue;
                 if (typeof value === 'string') headers[k] = value;
             }
             // Identity keeps the backend's content-length valid end-to-end.

@@ -11,11 +11,13 @@ import (
 )
 
 const teamHostInherit = "inherit"
+const teamHostGlobal = "global"
 
 type teamHostForm struct {
 	seat                     centerSeat
 	loading, saving, away    bool
 	name, bot, model, status string
+	defaultModel             string
 	choices                  []clusterChoice
 	models                   []clusterModel
 	botOptions, modelOptions []selOpt
@@ -43,6 +45,8 @@ func (f *teamHostForm) target(choice clusterChoice, model string) clusterModel {
 			return clusterModel{}
 		}
 		model = choice.botModel
+	} else if model == teamHostGlobal {
+		model = f.defaultModel
 	}
 	for _, m := range f.models {
 		if m.key() == model {
@@ -58,6 +62,9 @@ func (f *teamHostForm) setBot(key string) {
 	if m := f.target(f.choice(), teamHostInherit); m.Model != "" {
 		f.modelOptions = append(f.modelOptions, selOpt{value: teamHostInherit, label: centerL("hostInherit", "Use the Bot’s own model · {{model}}", "model", m.Model)})
 	}
+	if m := f.target(f.choice(), teamHostGlobal); m.Model != "" {
+		f.modelOptions = append(f.modelOptions, selOpt{value: teamHostGlobal, label: centerL("hostGlobal", "Use global default · {{model}}", "model", m.Model)})
+	}
 	for _, m := range f.models {
 		f.modelOptions = append(f.modelOptions, selOpt{value: m.key(), label: m.Name + " · " + m.Model})
 	}
@@ -67,7 +74,8 @@ func (f *teamHostForm) policy(panel, user, project string, c clusterChoice, m cl
 	return swarmPolicy{
 		Panel: panel, User: user, Project: project, Avatar: strings.TrimSpace(f.name),
 		ProviderID: m.ProviderID, Endpoint: m.Endpoint, Model: m.Model, InheritBotModel: f.model == teamHostInherit,
-		Mode: "ask", Enabled: true, AllowAway: f.away, BotID: c.bot, RoomID: c.room, BotRoles: c.roles,
+		InheritGlobalModel: f.model == teamHostGlobal,
+		Mode:               "ask", Enabled: true, AllowAway: f.away, BotID: c.bot, RoomID: c.room, BotRoles: c.roles,
 		Daily: 50000, ProjectDaily: 30000, MemberDaily: 10000, ChainLimit: 4096, MaxOutput: 1024,
 		Purposes: []string{"discuss", "challenge", "evidence", "draft"},
 	}
@@ -118,7 +126,7 @@ func (v centerControls) loadTeamHost(a *App, g *projectCluster, seat centerSeat)
 	f.loading = true
 	go func() {
 		defer cancel()
-		choices, err := fetchClusterChoices(ctx, local)
+		choices, defaultModel, err := fetchClusterChoices(ctx, local)
 		var models []clusterModel
 		if err == nil && len(choices) > 0 {
 			var providers []api.ProvConfig
@@ -136,7 +144,7 @@ func (v centerControls) loadTeamHost(a *App, g *projectCluster, seat centerSeat)
 				f.status = centerL("hostChoicesFailed", "Could not load local Bots, rooms or models. Close this form and try again.")
 				return
 			}
-			f.choices, f.models = choices, models
+			f.choices, f.models, f.defaultModel = choices, models, defaultModel
 			f.botOptions = []selOpt{{value: "", label: centerL("hostChooseBot", "Choose a personal Bot or room")}}
 			for _, c := range choices {
 				label := c.title
@@ -151,7 +159,12 @@ func (v centerControls) loadTeamHost(a *App, g *projectCluster, seat centerSeat)
 				}
 				f.setBot(c.key())
 				key := clusterModel{ProviderID: prior.ProviderID, Model: prior.Model}.key()
-				if prior.InheritBotModel {
+				if prior.InheritGlobalModel {
+					if f.defaultModel != key {
+						break
+					}
+					key = teamHostGlobal
+				} else if prior.InheritBotModel {
 					// A changed personal model is a new selection, not an
 					// implicit reapproval of the inherited destination.
 					if c.botModel != key || f.target(c, teamHostInherit).Model == "" {
@@ -227,7 +240,9 @@ func (v centerControls) teamHost(a *App, t centerTeam) {
 			}
 		}
 		centerHint(c, palette, centerL("hostActiveModel", "Configured model: {{model}}", "model", model))
-		if p.InheritBotModel {
+		if p.InheritGlobalModel {
+			centerHint(c, palette, centerL("hostGlobalDrift", "Using the global default. If it changes, select it again before approving a reply."))
+		} else if p.InheritBotModel {
 			centerHint(c, palette, centerL("hostInheritedDrift", "If the personal Bot’s model changes, reselect it here before approving another reply."))
 		}
 		for _, n := range g.view.Nodes {
@@ -282,8 +297,8 @@ func (v centerControls) teamHost(a *App, t centerTeam) {
 		if f.bot != "" {
 			if choice.room != "" {
 				centerHint(c, palette, centerL("hostRoomModel", "Choose one BYOK model for all selected room Bots."))
-			} else if f.target(choice, teamHostInherit).Model == "" {
-				centerHint(c, palette, centerL("hostInheritUnavailable", "To use the Bot’s own model, first give it an enabled, compatible BYOK model in its personal settings."))
+			} else if f.target(choice, teamHostInherit).Model == "" && f.target(choice, teamHostGlobal).Model == "" {
+				centerHint(c, palette, centerL("hostInheritUnavailable", "Choose an enabled model below, or configure a compatible Bot or global default model."))
 			}
 			if key, ok := a.sw.sSelect(c, palette, "team-host-model-"+id, f.model, f.modelOptions); ok {
 				f.model = key
@@ -302,7 +317,7 @@ func (v centerControls) teamHost(a *App, t centerTeam) {
 		if len(f.choices) == 0 {
 			centerHint(c, palette, centerL("hostNoBots", "Enable a personal Bot or room without a spending limit to get started."))
 		} else if len(f.models) == 0 {
-			centerHint(c, palette, centerL("hostNoModels", "No compatible BYOK models are enabled. Enable one in Providers."))
+			centerHint(c, palette, centerL("hostNoModels", "Enable a compatible provider model or sign in to OpenAI Codex and enable a model."))
 		}
 	}
 	session := a.collab.native.session

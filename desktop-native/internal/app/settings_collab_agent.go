@@ -34,7 +34,7 @@ func collabAdvisorEligible(m api.Model) bool {
 	}
 	switch m.ProviderType {
 	case "plugin":
-		return m.ProviderID == "plugin:openai-codex-auth:openai-codex"
+		return m.ProviderID == clusterCodexID
 	case "openai", "anthropic", "google", "openrouter", "deepseek", "aihubmix", "azure", "moonshot",
 		"zai-coding-plan", "kimi-coding-plan", "opencode-go", "ollama", "volcengine", "custom":
 		return !strings.HasPrefix(m.ProviderID, "plugin:")

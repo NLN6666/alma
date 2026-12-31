@@ -201,6 +201,9 @@ func TestCollabCenterBotPrivateTaskDraftCannotPublish(t *testing.T) {
 	if !strings.Contains(input.Evidence[1].Text, "Sensitive review reason") {
 		t.Fatal("fixture did not disclose restricted material to the local model")
 	}
+	if f.job.teamPublishable(snapshot) || f.job.reviewable(snapshot, f.job.source.Refs[1]) {
+		t.Fatal("private draft offered a publication action")
+	}
 	for _, target := range []centerRef{{}, f.job.source.Refs[1]} {
 		if f.job.publishGuard(ctx, snapshot, target)(ctx) == nil {
 			t.Fatalf("local draft built from restricted review was publishable to %q", target.Kind)

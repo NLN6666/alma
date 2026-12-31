@@ -117,9 +117,10 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		EnsureDMThread: func(ctx context.Context, bot *bots.BotProfile) (string, error) {
 			return s.ensureBotDMThread(ctx, bot)
 		},
-		MainThreadID:  s.mainThreadForBots,
-		NewDMThread:   s.newBotChat,
-		PastDMThreads: s.pastBotChats,
+		MainThreadID:           s.mainThreadForBots,
+		ConfiguredDefaultModel: s.configuredDefaultModelForBots,
+		NewDMThread:            s.newBotChat,
+		PastDMThreads:          s.pastBotChats,
 		ConsultBot: func(ctx context.Context, target *bots.BotProfile, question, callerLabel string) (string, error) {
 			return s.consultBot(ctx, gen, target, question, callerLabel)
 		},
@@ -370,8 +371,7 @@ func (s *Server) createThreadForBots(ctx context.Context, title, model string, m
 	return id, nil
 }
 
-func (s *Server) defaultModelForBots(ctx context.Context) string {
-	s.openDB()
+func (s *Server) configuredDefaultModelForBots(ctx context.Context) string {
 	if s.Settings != nil {
 		if st, err := s.Settings.Stored(ctx); err == nil && st != nil {
 			if chat, ok := jsonx.AsObject(st.Val("chat")); ok {
@@ -383,6 +383,14 @@ func (s *Server) defaultModelForBots(ctx context.Context) string {
 				return m
 			}
 		}
+	}
+	return ""
+}
+
+func (s *Server) defaultModelForBots(ctx context.Context) string {
+	s.openDB()
+	if m := s.configuredDefaultModelForBots(ctx); m != "" {
+		return m
 	}
 	if s.Personal != nil && s.Personal.Node != nil {
 		if m := s.Personal.Node.DefaultModel(ctx); m != "" {

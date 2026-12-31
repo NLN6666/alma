@@ -148,11 +148,12 @@ describe('RelayE2EResponder response window', () => {
 describe('RelayE2EResponder conditional requests', () => {
     it('lets a revalidation reach the server as sent, so an unchanged body comes back as 304', async () => {
         const { phone, responder, frames, ended } = await connect(true);
-        await phone.sendFrame({ t: 'hreq', id: 'h1', method: 'GET', path: '/etag', headers: { 'if-none-match': 'W/"v1"' } });
+        await phone.sendFrame({ t: 'hreq', id: 'h1', method: 'GET', path: '/etag', headers: { 'if-none-match': 'W/"v1"', 'X-Alma-Team-Model': 'codex' } });
         await until(() => ended('h1'));
         expect(frames.find(f => f.t === 'hres' && f.id === 'h1')?.status).toBe(304);
         expect(String(lastEtagRequest['cache-control'] ?? '')).not.toMatch(/no-cache/);
         // A caller's own Cache-Control is passed on untouched.
+        expect(lastEtagRequest['x-alma-team-model']).toBeUndefined();
         await phone.sendFrame({ t: 'hreq', id: 'h2', method: 'GET', path: '/etag', headers: { 'if-none-match': 'W/"v1"', 'cache-control': 'no-cache' } });
         await until(() => ended('h2'));
         expect(frames.find(f => f.t === 'hres' && f.id === 'h2')?.status).toBe(200);

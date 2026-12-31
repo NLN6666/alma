@@ -187,8 +187,9 @@ type BotRoom struct {
 }
 
 type BotsListResponse struct {
-	Bots      []BotProfile  `json:"bots"`
-	Proposals []BotProposal `json:"proposals"`
+	DefaultModel string        `json:"defaultModel,omitempty"`
+	Bots         []BotProfile  `json:"bots"`
+	Proposals    []BotProposal `json:"proposals"`
 	// Arranged reports whether a person put the bots in an order of their
 	// own; nil from a server that keeps none (older than 0.4.3101).
 	Arranged *bool `json:"arranged"`
@@ -205,6 +206,14 @@ func (c *Client) ListBots(ctx context.Context, includeDisabled bool) (*BotsListR
 	if includeDisabled {
 		path += "?all=1"
 	}
+	return c.botList(ctx, path)
+}
+
+func (c *Client) ListBotsWithDefault(ctx context.Context) (*BotsListResponse, error) {
+	return c.botList(ctx, "/api/bots?includeDefaultModel=1")
+}
+
+func (c *Client) botList(ctx context.Context, path string) (*BotsListResponse, error) {
 	var out BotsListResponse
 	if err := c.do(ctx, "GET", path, nil, &out); err != nil {
 		return nil, err

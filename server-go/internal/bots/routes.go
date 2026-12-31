@@ -21,6 +21,8 @@ type RoutesDeps struct {
 	EnsureDMThread func(ctx context.Context, bot *BotProfile) (string, error)
 	// MainThreadID is Alma's main conversation: the default bot's chat.
 	MainThreadID func(ctx context.Context) string
+	// ConfiguredDefaultModel returns the global setting, not a model inferred from chats.
+	ConfiguredDefaultModel func(ctx context.Context) string
 	// NewDMThread puts a fresh chat in the place of the bot's current one,
 	// which is archived (prev); created is false when that one is still
 	// empty and stays.
@@ -199,14 +201,20 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
-		httpx.JSON(w, r, http.StatusOK, map[string]any{
+		payload := map[string]any{
 			"bots":      list,
 			"proposals": bots.ListProposals(true),
 			// Whether the bots are in an order the person gave them. A
 			// client that finds no such field talks to an Alma that can't
 			// keep one.
 			"arranged": arranged,
-		})
+		}
+		if q.Get("includeDefaultModel") == "1" && deps.ConfiguredDefaultModel != nil {
+			if model := deps.ConfiguredDefaultModel(r.Context()); model != "" {
+				payload["defaultModel"] = model
+			}
+		}
+		httpx.JSON(w, r, http.StatusOK, payload)
 		return nil
 	})
 

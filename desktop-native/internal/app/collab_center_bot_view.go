@@ -160,7 +160,7 @@ func (a *App) centerBotPanel(c *ui.Context, p *theme.Palette, s *centerState, t 
 				centerHint(c, p, centerL("botPrivateScope", "This draft refers to material outside the whole team's scope and can't be posted to team chat."))
 			}
 			for i, target := range job.source.Refs {
-				if !job.reviewable(target) {
+				if !job.reviewable(b.snapshot, target) {
 					continue
 				}
 				if centerButton(c, p, "bot-review-"+strconv.Itoa(i), centerL("botReview", "Preview posting to {{target}}", "target", centerRefName(target)), btnGhost, s.busy || s.pending != nil) {

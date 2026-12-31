@@ -6,6 +6,7 @@ import { bindMainTurn } from './mcp-host';
 import { discoverPanel, initialPanelReads, nativePanelInstructions } from './collab-native';
 import { foregroundCollabTurn, pluginProviderModelsKey, productionPanelEnabled } from './collab-production';
 import { registerCollabReviewBridge } from './collab-advisor';
+import { registerCollabCodexDraft } from './collab-codex-draft';
 import { advisorCorrection, captureAdvisorInput, registerAdvisorBridge, reviewFinalAnswer } from './advisor-turn';
 import { panelEnabled } from './mcp-stage';
 import { afterActive, userWaitState } from './user-wait';
@@ -6114,6 +6115,7 @@ export class APIServer {
             }
             next();
         });
+        registerCollabCodexDraft(this.app);
         // A phone's send retried after its tunnel dropped runs once (Go's
         // front server does the same when it is in front).
         this.app.use(createIdempotencyMiddleware());

@@ -3236,7 +3236,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // a web page, not a program of this computer
 	}
 	originguard.Seal(w.Header(), r)
-	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
+	if isCollabCodexDraft(r) {
+		if !allowCollabCodexDraft(r) {
+			w.Header().Set("Cache-Control", "no-store")
+			httpx.Error(w, r, http.StatusForbidden, "Codex draft unavailable")
+			return
+		}
+	} else if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
 		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))
 		return
 	}

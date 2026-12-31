@@ -17,6 +17,7 @@ import { constants as zlibConstants, gzip } from 'node:zlib';
 import { ResponseWindow } from './relay-response-window';
 import { relayErrorMessage } from './relay-error-chain';
 import { relayLog } from './mobile-relay-log';
+import { DESKTOP_TEAM_MODEL_HEADER } from './origin-guard';
 import { E2ESession } from '../shared/lib/relayE2E/session';
 import { HANDOFF_APPROVAL_PATH, HANDOFF_APPROVAL_WS_PATH } from '../shared/lib/handoffApprovals';
 import { handleHandoffApprovalRequest } from './handoffApprovalEndpoint';
@@ -500,6 +501,7 @@ export class RelayE2EResponder {
                     continue;
                 }
                 if (k === 'host' || k === 'connection' || k === 'content-length' || k === 'accept-encoding' || k === 'x-alma-phone-proof') continue;
+                if (k === DESKTOP_TEAM_MODEL_HEADER) continue;
                 if (typeof value === 'string') headers[k] = value;
             }
             const ifNoneMatch = headers['if-none-match'];
