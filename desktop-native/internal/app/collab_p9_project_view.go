@@ -273,6 +273,9 @@ func (a *App) collabProjectOverview(c *ui.Context, p *theme.Palette, proj *colla
 	active := activeNodes(proj.Nodes)
 
 	if proj.ArchivedAt == nil {
+		if ws.preview.client == nil {
+			a.centerViewUI(c, p, proj.ProjectID)
+		}
 		a.clusterView(c, p, proj.ProjectID)
 	}
 	// 4. Project description.

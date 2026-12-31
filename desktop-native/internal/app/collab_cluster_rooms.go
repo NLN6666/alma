@@ -32,10 +32,11 @@ type clusterPost struct {
 	Replies          []clusterReply
 }
 type clusterConversation struct {
-	ID, Title string
-	Revision  int
-	Members   []clusterRoomMember
-	Posts     []clusterPost
+	CreatorSeat string
+	ID, Title   string
+	Revision    int
+	Members     []clusterRoomMember
+	Posts       []clusterPost
 }
 type clusterResult struct {
 	Project, Seat string

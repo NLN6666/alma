@@ -151,6 +151,7 @@ func (n *nativeCollabState) clearPasswords() {
 }
 
 func (s *collabState) dropSession(logoutServer bool) {
+	s.stopCenters()
 	s.stopClusters()
 	s.grant = nil
 	s.stopAvatar()
@@ -628,6 +629,10 @@ func (a *App) collabNativeRefreshSession(silent bool) {
 				a.collabNativeScheduleRenew()
 				return
 			}
+			if n.session.Session.UserID != sess.UserID || (!n.session.Session.MustChangePassword && sess.MustChangePassword) {
+				a.collabNativeRevoked()
+				return
+			}
 			n.session.Session = sess
 			n.session.Gitea = gitea
 			n.session.VerifiedAt = time.Now()
@@ -664,6 +669,7 @@ func (a *App) collabNativeFetchProjects() {
 				return
 			}
 			n.projects = rows
+			a.restoreCenters(rows)
 			a.restoreClusters(rows)
 			if n.stopProgress != nil {
 				n.stopProgress()

@@ -159,6 +159,7 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 	status := st.status
 	if status == nil {
 		sgStack(c, func() {
+			a.centerSettings(c, p)
 			sGroup(c.Key("s-wait"), p, "", func() { sLoadingRow(c, p) })
 		})
 		return
@@ -187,6 +188,7 @@ func (a *App) settingsTeam(c *ui.Context, p *theme.Palette) {
 	}
 
 	sgStack(c, func() {
+		a.centerSettings(c, p)
 		if st.err != "" {
 			sDesc(c.Key("tm-err"), p, st.err, 0).TextColor(p.Destructive)
 		}

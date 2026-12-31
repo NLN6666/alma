@@ -354,6 +354,14 @@ func (c *Client) UnlinkGitea(ctx context.Context) error {
 	return c.doJSON(ctx, http.MethodPost, "auth/gitea/unlink", struct{}{}, csrfToken, nil, false)
 }
 
+func (c *Client) LogoutAll(ctx context.Context) error {
+	csrf, err := c.fetchCSRF(ctx)
+	if err != nil {
+		return err
+	}
+	return c.doJSON(ctx, http.MethodPost, "auth/logout-all", struct{}{}, csrf, nil, false)
+}
+
 func (c *Client) Logout(ctx context.Context) error {
 	if c == nil {
 		return nil

@@ -59,3 +59,5 @@
 2026-12-31 09:57 · COLLAB-ALL · Go 按 Lead 身份在发现前排除指挥对话，保留全选普通对话的节点读取。TestProductionCollabTurnPolicy、TestG222LeadBash 通过；不使用 b60c65c5cf 旧包。
 2026-12-31 11:45 · COLLAB-CURSOR · 桌面原生任务与工作区读取将零游标按首页处理，溢出参数单独拒绝。离线刷新从无依赖读到新增前置节点，跨任务读取仍拒绝。TestCollabSavedEdgeTurn、TestCollabProductionForeground、TestPanelSchedule、TestPanelFlight 通过，未读取真实项目。
 2026-12-31 12:20 · COLLAB-AUTH · 工具选择器显示原生协作、登录提示和 Codex 请求状态。关联任务通过已登录账号分项授权，支持恢复只读。MyGo 明暗两种布局、Go 请求回环、Node 转发、四种任务操作、撤销和未知回执防重通过。
+2026-12-31 13:15 · P13 · 桌面项目概览和团队设置接入中心设备目录、邀请及持久团队。TestCollabCenterMyGo 渲染与点击、NativeLifecycle、CenterPanel、原生登录撤权、原有项目中继与分身定向测试、语言检查通过。临时 PostgreSQL 19、双 HTTPS 接入、真实 Alma Relay 1.10.0 在同机回环完成注册、拒绝无效令牌及通知验证，未打包部署。
+2026-12-31 13:28 · P13-03 · 增加「项目团队 → 迁移」，组织者选择旧频道、逐人映射设备，成员在原渠道和新设备确认，再导入文字历史。Go 旧频道夹具、MyGo 交互、P11 房间、语言及双网关联测通过。
