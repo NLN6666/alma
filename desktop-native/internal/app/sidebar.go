@@ -77,8 +77,8 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
 	a.linkReturn(c, p)
-	if runtime.GOOS == "windows" && sButton(c.Key("collab"), p, btnGhost, "项目协作", false).Clicked() {
-		a.collab.shown = true
+	if runtime.GOOS == "windows" {
+		a.collabSidebar(c, p)
 	}
 	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	if border != (ui.Color{}) {

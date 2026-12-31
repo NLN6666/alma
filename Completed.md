@@ -59,3 +59,6 @@
 2026-12-31 09:57 · COLLAB-ALL · Go 按 Lead 身份在发现前排除指挥对话，保留全选普通对话的节点读取。TestProductionCollabTurnPolicy、TestG222LeadBash 通过；不使用 b60c65c5cf 旧包。
 2026-12-31 11:45 · COLLAB-CURSOR · 桌面原生任务与工作区读取将零游标按首页处理，溢出参数单独拒绝。离线刷新从无依赖读到新增前置节点，跨任务读取仍拒绝。TestCollabSavedEdgeTurn、TestCollabProductionForeground、TestPanelSchedule、TestPanelFlight 通过，未读取真实项目。
 2026-12-31 12:20 · COLLAB-AUTH · 工具选择器显示原生协作、登录提示和 Codex 请求状态。关联任务通过已登录账号分项授权，支持恢复只读。MyGo 明暗两种布局、Go 请求回环、Node 转发、四种任务操作、撤销和未知回执防重通过。
+2026-12-31 13:21 · COLLAB-NOTIFY · Alma 侧栏显示协作未读数，登录后后台接收任务与公告，支持 Windows 系统提醒、点击跳转、双向已读、设备分账号及项目/类型静音。desktop-native/internal/app/collab_notices.go、collab_alert_*.go 及工作台接入完成。隔离 TLS/SSE、跨页补偿、撤权、弹窗回调和 MyGo 界面定向测试通过；系统投递使用测试替身。
+2026-12-31 13:25 · COLLAB-NOTIFY · 按实例和账号在本机保存到达时间及边界 ID、网站公告 ID，不保存正文或凭据。TestCollabNoticeRestartCatchup 重建 App 并重读磁盘，同账号离线新增任务和网站公告各提醒一次，已读及其他账号不重放。
+2026-12-31 13:26 · COLLAB-NOTIFY · 跨页补发后继续核对活跃弹窗，只有确认已读或读至末页仍不可见才撤销。TestCollabNoticeCatchup 后页保留与撤权回归通过。

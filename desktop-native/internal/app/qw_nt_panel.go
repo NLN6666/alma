@@ -729,6 +729,11 @@ func (a *App) qwNtDismiss(it *qwNtItem, fromX float32) {
 		}
 	}
 	m.leaving = append(m.leaving, it)
+	if it.opening {
+		// Dismissed before the native window opened. Its opener skips
+		// cards no longer visible, so no frame can finish the exit.
+		a.qwNtFinish(it)
+	}
 	a.qwNtSetClickThrough(it, true)
 	m.invalidate()
 }

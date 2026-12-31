@@ -151,6 +151,9 @@ func (n *nativeCollabState) clearPasswords() {
 }
 
 func (s *collabState) dropSession(logoutServer bool) {
+	if s.host != nil && s.native.session != nil {
+		s.host.collabClearAlerts()
+	}
 	s.stopClusters()
 	s.grant = nil
 	s.stopAvatar()
@@ -626,6 +629,10 @@ func (a *App) collabNativeRefreshSession(silent bool) {
 					n.errText = "会话核验失败：" + err.Error()
 				}
 				a.collabNativeScheduleRenew()
+				return
+			}
+			if sess.UserID != n.session.Session.UserID || sess.MustChangePassword != n.session.Session.MustChangePassword {
+				a.collabNativeRevoked()
 				return
 			}
 			n.session.Session = sess
