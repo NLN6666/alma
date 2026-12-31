@@ -148,6 +148,9 @@ var errRoomCompleted = errors.New("项目任务验收已同步到目标看板")
 
 func resolveProjectExecutor(ctx context.Context, c *api.Client, panel string, i linkIdentity) (projectExecutor, error) {
 	p, d, err := swarmSettings(panel, i)
+	if errors.Is(err, errSwarmLegacyRelay) {
+		return projectExecutor{}, err
+	}
 	if err != nil || !p.Enabled || i.Task == "" {
 		return projectExecutor{}, errSwarm
 	}
@@ -173,12 +176,19 @@ func resolveProjectExecutor(ctx context.Context, c *api.Client, panel string, i 
 
 func (g avatarGrant) checkProjectBot(ctx context.Context, c *api.Client, i linkIdentity) error {
 	if g.Executor == nil {
-		if p, _, err := swarmSettings(g.Panel, i); err == nil && p.RoomID != "" && p.GoalTasks[i.Task] != "" {
+		p, _, err := swarmSettings(g.Panel, i)
+		if errors.Is(err, errSwarmLegacyRelay) {
+			return err
+		}
+		if err == nil && p.RoomID != "" && p.GoalTasks[i.Task] != "" {
 			return errors.New("该任务已映射到房间，请先选择当前目标负责人并重新授权。")
 		}
 		return nil
 	}
 	live, err := resolveProjectExecutor(ctx, c, g.Panel, i)
+	if errors.Is(err, errSwarmLegacyRelay) {
+		return err
+	}
 	if live == *g.Executor && errors.Is(err, errRoomCompleted) {
 		return err
 	}

@@ -799,3 +799,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-31 13:11 · COLLAB-NOTIFY · 独立工作树接入协作通知、角标、桌面提醒、跳转、已读和设备偏好，使用隔离数据验证。
 2026-12-31 13:21 · COLLAB-NOTIFY · 已完成本地实现及定向验证。未安装、未用真实账号或 Windows 通知中心实机验收。
 2026-12-31 13:25 · COLLAB-NOTIFY · 补齐并验证重启后同账号重新登录的增量补偿，首次登录不重复弹出存量通知。
+2026-12-31 14:29 · CENTER-LIVE · 进行中：项目团队和 Bot 集群切换到面板同源实时通知，保留审批与心跳补收。
+2026-12-31 14:36 · CENTER-LIVE · 本地实现及隔离验收完成，未部署至用户服务器。

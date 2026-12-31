@@ -29,8 +29,7 @@ type centerState struct {
 	ctx                                  context.Context
 	cancel                               context.CancelFunc
 	timer                                *time.Timer
-	relay                                *projectPeers
-	lastWake                             time.Time
+	liveCancel                           context.CancelFunc
 	nextPulse                            time.Time
 	registrationID                       string
 	refresh                              bool
@@ -74,9 +73,9 @@ func (s *centerState) disconnect() {
 		s.timer.Stop()
 		s.timer = nil
 	}
-	if s.relay != nil {
-		s.relay.cancel()
-		s.relay = nil
+	if s.liveCancel != nil {
+		s.liveCancel()
+		s.liveCancel = nil
 	}
 	s.connected, s.refresh = false, false
 	s.migration = centerMigrationDraft{}
@@ -407,6 +406,37 @@ func (a *App) centerFailure(s *centerState, q centerCommand, err error) {
 	a.centerSchedule(s)
 }
 
+func (a *App) centerWatch(s *centerState, v centerView) {
+	if s.liveCancel != nil {
+		if v.Live && s.view.Presence == v.Presence && s.view.Device == v.Device {
+			return
+		}
+		s.liveCancel()
+		s.liveCancel = nil
+	}
+	if !v.Live {
+		return
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.liveCancel = cancel
+	st := a.collab.native.session
+	go st.Client.WatchCenter(ctx, v.Project, "center", v.User, v.Device, v.Presence, func(h collab.LiveHint) {
+		if h.Type != "ready" && h.Type != "refresh" {
+			return
+		}
+		a.update(func() {
+			if ctx.Err() != nil || a.collab.native.session != st || a.collab.centers[s.project] != s {
+				return
+			}
+			if s.busy {
+				s.refresh = true
+				return
+			}
+			a.centerDo(s, centerCommand{Op: "pulse"})
+		})
+	})
+}
+
 func (a *App) centerApply(s *centerState, q centerCommand, v centerView) {
 	if q.endsSession() {
 		cvLocalDel(s.binding.Scope)
@@ -448,8 +478,7 @@ func (a *App) centerApply(s *centerState, q centerCommand, v centerView) {
 		s.status = i18n.T("center.unknown", "Result unknown. Retry the same request.")
 	}
 	s.centerConfirmed(q)
-	a.centerRelay(s, q, v)
-	v.Token = ""
+	a.centerWatch(s, v)
 	old, _ := s.view.team(s.selected)
 	t, ok := v.team(s.selected)
 	if !ok || t.Generation != old.Generation {

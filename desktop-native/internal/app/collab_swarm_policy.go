@@ -20,6 +20,7 @@ const swarmZero = "00000000-0000-0000-0000-000000000000"
 
 var errSwarm = errors.New("未通过身份、授权、时限或额度检查。请刷新并核对本机配置。")
 var errSwarmUnknown = errors.New("未取得回执。已停止派发，先同步核实；不会自动重发或退还未知用量。")
+var errSwarmLegacyRelay = errors.New("项目 Relay 已停用。请从本机分身配置移除 Relay 项；项目通知由 CollabPanel 提供。")
 
 type swarmItem struct {
 	FromDevice, TargetDevice                                                      string
@@ -35,17 +36,27 @@ type swarmRule struct {
 	Until                              time.Time
 }
 type swarmPolicy struct {
-	ProviderID                                               string `json:",omitempty"`
-	RoomProfile                                              string `json:",omitempty"`
-	RoomID, BotID                                            string
-	BotRoles                                                 map[string]string
-	GoalTasks                                                map[string]string
-	Relay                                                    *projectRelay
+	ProviderID                                              string `json:",omitempty"`
+	RoomProfile                                             string `json:",omitempty"`
+	RoomID, BotID                                           string
+	BotRoles                                                map[string]string
+	GoalTasks                                               map[string]string
 	Panel, User, Project, Avatar, Endpoint, Model, Key, Mode string
-	Enabled, AllowAway                                       bool
+	Enabled, AllowAway                                      bool
 	Daily, ProjectDaily, MemberDaily, ChainLimit, MaxOutput  int
-	Purposes                                                 []string
-	Rules                                                    []swarmRule
+	Purposes                                                []string
+	Rules                                                   []swarmRule
+}
+
+// Older saved profiles also wrote Relay:null when no endpoint was configured.
+// Reject explicit configurations without decoding or using their credentials.
+type swarmProfile struct {
+	swarmPolicy
+	Relay json.RawMessage
+}
+
+func (p swarmProfile) legacyRelay() bool {
+	return len(p.Relay) != 0 && !bytes.Equal(p.Relay, []byte("null"))
 }
 
 // One local file per desktop, outside worktrees. Its digest binds an approval
@@ -60,7 +71,7 @@ func swarmSettings(panel string, i linkIdentity) (swarmPolicy, string, error) {
 	if err != nil {
 		return p, "", errSwarm
 	}
-	var profiles []swarmPolicy
+	var profiles []swarmProfile
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&profiles) != nil || d.Decode(new(any)) != io.EOF {
@@ -71,7 +82,10 @@ func swarmSettings(panel string, i linkIdentity) (swarmPolicy, string, error) {
 			if p.Panel != "" {
 				return swarmPolicy{}, "", errSwarm
 			}
-			p = v
+			if v.legacyRelay() {
+				return swarmPolicy{}, "", errSwarmLegacyRelay
+			}
+			p = v.swarmPolicy
 		}
 	}
 	// Only an interactive, locally sealed cluster profile may reference Alma credentials.

@@ -11,15 +11,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	"github.com/yetone/alma/desktop-native/internal/collab"
 )
 
@@ -79,9 +76,6 @@ func TestCollabCenterPanel(t *testing.T) {
 	for _, p := range []*peer{a, b} {
 		do(p, centerCommand{Op: "register", Name: "desktop", Discoverable: true, ClientMessageID: qwPaUUID()})
 	}
-	if relay := os.Getenv("ALMA_CENTER_TEST_RELAY"); relay != "" {
-		testCenterRelay(t, relay, a.v, b.v)
-	}
 	if a.v.AlmaID == b.v.AlmaID || a.v.Device == b.v.Device {
 		t.Fatal("identity collision")
 	}
@@ -90,7 +84,33 @@ func TestCollabCenterPanel(t *testing.T) {
 		t.Fatal("expected a clean fixture project")
 	}
 	team := a.v.Teams[0].ID
+	if !b.v.Live {
+		t.Fatal("missing integrated Center live endpoint")
+	}
+	watch, stop := context.WithCancel(ctx)
+	defer stop()
+	hints := make(chan string, 8)
+	go b.st.Client.WatchCenter(watch, cfg.Project, "center", b.v.User, b.v.Device, b.v.Presence, func(h collab.LiveHint) {
+		select {
+		case hints <- h.Type:
+		case <-watch.Done():
+		}
+	})
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-hints:
+			if got != want {
+				t.Fatalf("live: got %s, want %s", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("live: timeout waiting for %s", want)
+		}
+	}
+	expect("ready")
 	do(a, centerCommand{Op: "invite", Team: team, Target: b.v.Device, ClientMessageID: qwPaUUID()})
+	expect("refresh")
+	stop()
 	do(b, centerCommand{Op: "pulse"})
 	if len(b.v.Invites) != 1 {
 		t.Fatal("missing target invitation")
@@ -168,76 +188,6 @@ func TestCollabCenterPanel(t *testing.T) {
 	}
 	do(a, centerCommand{Op: "offline"})
 	do(b, centerCommand{Op: "offline"})
-}
-
-// Terminate TLS locally for the plain HTTP Node relay. The registration key
-// is the actual short-lived panel response, never a test-synthesized token.
-func testCenterRelay(t *testing.T, relay string, receiver, sender centerView) {
-	t.Helper()
-	target, err := url.Parse(relay)
-	if err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1" || target.User != nil {
-		t.Fatal("expected a loopback relay")
-	}
-	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
-	defer proxy.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
-	defer cancel()
-	ps := &projectPeers{ctx: ctx, base: proxy.URL, http: proxy.Client()}
-	var dst, remote centerDevice
-	for _, d := range receiver.Devices {
-		if d.Device == receiver.Device {
-			dst = d
-		}
-	}
-	for _, d := range sender.Devices {
-		if d.Device == receiver.Device {
-			remote = d
-		}
-	}
-	if dst.Route == "" || dst.Route != remote.Route || receiver.Token == "" {
-		t.Fatal("missing per-presence route or registration token")
-	}
-	peer := &projectPeer{in: centerWire(receiver.Project, dst)}
-	hash := sha256.Sum256([]byte(peer.in.code))
-	th := hex.EncodeToString(hash[:])
-	ws, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(proxy.URL, "https")+"/agent?th="+th, projectDialOptions(ps.http))
-	if err != nil {
-		t.Fatal("relay handshake failed")
-	}
-	defer ws.CloseNow()
-	var ack struct{ T string }
-	if wsjson.Write(ctx, ws, map[string]any{"t": "register", "tokenHash": th, "proto": 1, "key": "not-a-panel-token"}) != nil || wsjson.Read(ctx, ws, &ack) != nil || ack.T != "error" {
-		t.Fatal("relay did not enforce the signed registration gate")
-	}
-	got := make(chan projectEvent, 1)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		peer.session(ps, receiver.Token, map[string]int64{}, func(e projectEvent) { got <- e })
-	}()
-	tick := time.NewTicker(10 * time.Millisecond)
-	defer tick.Stop()
-	for !peer.online.Load() {
-		select {
-		case <-done:
-			t.Fatal("relay refused the panel token")
-		case <-ctx.Done():
-			t.Fatal("registration deadline")
-		case <-tick.C:
-		}
-	}
-	centerWake(ps, sender.Project, remote)
-	select {
-	case e := <-got:
-		if e.Digest != linkDigest("center", receiver.Project, receiver.Device) {
-			t.Fatal("wake reached the wrong device")
-		}
-	case <-ctx.Done():
-		t.Fatal("no authenticated relay wake")
-	}
-	cancel()
-	<-done
-	t.Log("signed relay registration, invalid-token rejection and routed wake passed")
 }
 
 func TestCollabCenterNativeLifecycle(t *testing.T) {

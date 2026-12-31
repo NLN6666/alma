@@ -66,14 +66,20 @@ func (a *App) restoreClusters(rows []collab.ProjectSummary) {
 		s.clusters[project] = g
 		go func() {
 			raw, err := clusterVault.unseal(sealed)
-			var p swarmPolicy
-			valid := err == nil && json.Unmarshal([]byte(raw), &p) == nil && p.Project == project && p.Panel == session.Base && p.User == session.Session.UserID && p.Enabled && p.Mode == "ask" && p.destination() && p.usesBots() && p.Relay == nil
+			var profile swarmProfile
+			decoded := err == nil && json.Unmarshal([]byte(raw), &profile) == nil
+			p := profile.swarmPolicy
+			valid := decoded && p.Project == project && p.Panel == session.Base && p.User == session.Session.UserID && p.Enabled && p.Mode == "ask" && p.destination() && p.usesBots()
 			a.update(func() {
 				if s.native.session != session || s.clusters[project] != g {
 					return
 				}
 				if !valid {
 					g.notice = "本机设置不可用，请重新选择 Bot 和模型。"
+					return
+				}
+				if profile.legacyRelay() {
+					g.notice = "项目 Relay 已停用，请清除旧设置并重新加入。"
 					return
 				}
 				a.startCluster(g, p, p.RoomProfile == "")
@@ -168,6 +174,9 @@ func (a *App) leaveCluster(project string, g *projectCluster) {
 	client := s.native.session.Client
 	q := clusterCommand{User: g.view.User, Op: "remove", DeviceID: g.view.DeviceID, Presence: g.view.Presence}
 	cvLocalDel(clusterKey(s.native.session.Base, s.native.session.Session.UserID, project))
+	if f := s.links.flow; f != nil && f.swarm != nil && f.swarm.cluster != nil && f.swarm.cluster == g.policy {
+		f.swarm.disconnect(errSwarm)
+	}
 	g.stop()
 	delete(s.clusters, project)
 	if q.DeviceID == "" {
@@ -210,7 +219,7 @@ func (a *App) clusterView(c *ui.Context, p *theme.Palette, project string) {
 			hint(g.notice)
 		}
 		if g.online() {
-			hint(g.peers.status())
+			hint(g.status())
 			if g.policy != nil && g.policy.policy.ProviderID != "" {
 				policy := g.policy.policy
 				hint("项目模型：" + policy.ProviderID + " · " + policy.Model + " → " + policy.Endpoint)

@@ -65,10 +65,11 @@ func (a *App) swarmView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							ui.Box(c).Grow(1)
 							ui.Text(c, "服务器时间 "+v.Now.Local().Format(time.DateTime)).FontSize(12).TextColor(cp.muted)
 						})
-						if r.peers != nil {
-							hint(r.peers.status())
-						} else if group := a.collab.clusters[i.Project]; group != nil && group.online() {
-							hint(group.peers.status())
+						if group := a.collab.clusters[i.Project]; group != nil && group.online() {
+							hint(group.status())
+						}
+						if r.legacyRelay {
+							hint(errSwarmLegacyRelay.Error())
 						}
 						if r.approval == nil {
 							r.boardView(text, btn, func() { a.loadSwarmBoard(f) })

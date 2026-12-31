@@ -64,3 +64,4 @@
 2026-12-31 13:21 · COLLAB-NOTIFY · Alma 侧栏显示协作未读数，登录后后台接收任务与公告，支持 Windows 系统提醒、点击跳转、双向已读、设备分账号及项目/类型静音。desktop-native/internal/app/collab_notices.go、collab_alert_*.go 及工作台接入完成。隔离 TLS/SSE、跨页补偿、撤权、弹窗回调和 MyGo 界面定向测试通过；系统投递使用测试替身。
 2026-12-31 13:25 · COLLAB-NOTIFY · 按实例和账号在本机保存到达时间及边界 ID、网站公告 ID，不保存正文或凭据。TestCollabNoticeRestartCatchup 重建 App 并重读磁盘，同账号离线新增任务和网站公告各提醒一次，已读及其他账号不重放。
 2026-12-31 13:26 · COLLAB-NOTIFY · 跨页补发后继续核对活跃弹窗，只有确认已读或读至末页仍不可见才撤销。TestCollabNoticeCatchup 后页保留与撤权回归通过。
+2026-12-31 14:36 · CENTER-LIVE · 项目团队和 Bot 集群改用面板同源 WebSocket，移除旧项目中继与配对。原生 27 项、Go 会话与翻译、MyGo 截图及双入口面板联调通过。

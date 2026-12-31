@@ -11,7 +11,7 @@ import (
 )
 
 // Profile proves possession of a local binding. Neither Profile nor Presence
-// is a directory address; both stay out of the UI, invitations and relay.
+// is a directory address; both stay out of the UI and invitations.
 type centerCommand struct {
 	User             string           `json:"user"`
 	Op               string           `json:"op"`
@@ -34,20 +34,21 @@ type centerCommand struct {
 }
 
 type centerView struct {
-	User, Project, AlmaID, Device, Presence, Gateway, Relay, Token string
-	Now, Until                                                     time.Time
-	Devices                                                        []centerDevice
-	Teams                                                          []centerTeam
-	Invites                                                        []centerInvite
-	Migrations                                                     []centerMigrationView
-	Messages                                                       []centerMessage
-	More                                                           bool
+	User, Project, AlmaID, Device, Presence, Gateway string
+	Live                                             bool
+	Now, Until                                       time.Time
+	Devices                                          []centerDevice
+	Teams                                            []centerTeam
+	Invites                                          []centerInvite
+	Migrations                                       []centerMigrationView
+	Messages                                         []centerMessage
+	More                                             bool
 }
 
 type centerDevice struct {
-	User, Device, Name, Route string
-	Discoverable, Online      bool
-	Until                     time.Time
+	User, Device, Name   string
+	Discoverable, Online bool
+	Until                time.Time
 }
 
 type centerTeam struct {

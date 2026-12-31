@@ -66,12 +66,20 @@ func swarmPanel(panel string, i linkIdentity) swarmCall {
 }
 func devicePanel(panel string, i linkIdentity, device, presence string) swarmCall {
 	return func(ctx context.Context, q swarmRequest) (swarmSnapshot, error) {
+		if panel == "" || collabBase(panel) != panel {
+			return swarmSnapshot{}, errSwarm
+		}
+		return swarmClientCall(collabNativeClient(panel, i.User), i, device, presence)(ctx, q)
+	}
+}
+func swarmClientCall(client *collab.Client, i linkIdentity, device, presence string) swarmCall {
+	return func(ctx context.Context, q swarmRequest) (swarmSnapshot, error) {
 		if os.Getenv("ALMA_DISABLE_SWARM") == "1" {
 			return swarmSnapshot{}, errSwarm
 		}
 		q.User, q.Task, q.Version = i.User, i.Task, i.Version
 		q.DeviceID, q.Presence = device, presence
-		v, err := panelPost(ctx, panel, i, "swarm", q, func(body io.Reader, dst *swarmSnapshot) error {
+		v, err := panelClientPost(ctx, client, i, "swarm", q, func(body io.Reader, dst *swarmSnapshot) error {
 			return json.NewDecoder(io.LimitReader(body, 4<<20)).Decode(dst)
 		})
 		if err != nil {
@@ -86,25 +94,28 @@ func devicePanel(panel string, i linkIdentity, device, presence string) swarmCal
 }
 
 func panelPost[T any](ctx context.Context, panel string, i linkIdentity, route string, q any, decode func(io.Reader, *T) error) (T, error) {
-	var v T
-	if panel == "" || collabBase(panel) != panel || !validLinkID.MatchString(i.Project) || !validLinkID.MatchString(i.Task) {
+	if panel == "" || collabBase(panel) != panel {
+		var v T
 		return v, errSwarm
 	}
-	if nc := collabNativeClient(panel, i.User); nc != nil {
-		err := nc.PostProjectJSON(ctx, i.Project, route, q, func(body io.Reader) error {
-			return decode(body, &v)
-		})
-		if err != nil {
-			var apiErr *collab.APIError
-			if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
-				return v, errSwarm
-			}
-			var empty T
-			return empty, errSwarmUnknown
-		}
-		return v, nil
+	return panelClientPost(ctx, collabNativeClient(panel, i.User), i, route, q, decode)
+}
+func panelClientPost[T any](ctx context.Context, client *collab.Client, i linkIdentity, route string, q any, decode func(io.Reader, *T) error) (T, error) {
+	var v T
+	if client == nil || !validLinkID.MatchString(i.Project) || !validLinkID.MatchString(i.Task) {
+		return v, errSwarm
 	}
-	return v, errSwarm
+	if err := client.PostProjectJSON(ctx, i.Project, route, q, func(body io.Reader) error {
+		return decode(body, &v)
+	}); err != nil {
+		var apiErr *collab.APIError
+		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
+			return v, errSwarm
+		}
+		var empty T
+		return empty, errSwarmUnknown
+	}
+	return v, nil
 }
 
 type swarmApproval struct {
@@ -199,9 +210,9 @@ type swarmRoom struct {
 	cluster                           *clusterPolicy
 	release                           func()
 	board                             *projectBoard
-	peers                             *projectPeers
 	view                              swarmSnapshot
 	policy                            swarmPolicy
+	legacyRelay                       bool
 	digest, bindingDigest             string
 	selected                          map[string]bool
 	excerpt, purpose, notice, unknown string
@@ -260,7 +271,6 @@ func (p *swarmPulse) run(v swarmSnapshot, interval time.Duration, call swarmCall
 }
 
 func (r *swarmRoom) stop() {
-	r.stopPeers()
 	r.board = nil
 	if r.pulse != nil {
 		r.pulse.cancel()
@@ -300,8 +310,8 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 	panel, i := a.collab.panel, f.target
 	cfg := r.cluster
 	p, d, e := cfg.settings(panel, i)
-	a.observePeers(f, p, d, v)
-	p.Key, p.Relay = "", nil
+	r.legacyRelay = errors.Is(e, errSwarmLegacyRelay)
+	p.Key = ""
 	if r.digest != d || !v.bound() {
 		r.board = nil
 	}
@@ -363,7 +373,7 @@ func (a *App) swarmObserve(f *linkFlow, v swarmSnapshot, call swarmCall, away fu
 			})
 		})
 	}
-	if r.approval == nil && e == nil && d == r.bindingDigest && p.permitted(v.LocalOnly) {
+	if cfg == nil && r.approval == nil && e == nil && d == r.bindingDigest && p.permitted(v.LocalOnly) {
 		for _, x := range v.Items {
 			if clusterAddress(x.Target, x.TargetDevice) == clusterAddress(i.User, v.DeviceID) && p.decision(i, x, away(), v.Now) == "auto" {
 				a.swarmSend(f, nil, &swarmApproval{item: x, digest: d, lease: v.Lease, automatic: true})
@@ -409,16 +419,11 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 	if len(commands) == 1 && commands[0].Op == "bind" {
 		r.bindingDigest = r.digest
 	}
-	if len(commands) == 1 && (commands[0].Op == "leave" || commands[0].Op == "hide" || commands[0].Op == "disable") {
-		r.stopPeers()
-	}
-	peers := r.peers
 	call := swarmPanel(panel, i)
 	r.cluster = nil
 	if group := a.collab.clusters[i.Project]; group != nil && group.policy != nil && group.policy.ctx.Err() == nil {
 		r.cluster = group.policy
 		call = devicePanel(panel, i, group.view.DeviceID, group.view.Presence)
-		peers = group.peers
 	}
 	if approval != nil {
 		approval.cluster = r.cluster
@@ -441,13 +446,7 @@ func (a *App) swarmSend(f *linkFlow, commands []swarmRequest, approval *swarmApp
 				if err != nil {
 					break
 				}
-				if peers != nil && (q.Op == "invite" || q.Op == "reassign" || q.Op == "delegate" || q.Op == "reject") {
-					peers.sendTask(v.find(q.ID), i.Task)
-				}
 			}
-		}
-		if peers != nil && approval != nil && err == nil {
-			peers.sendTask(v.find(last), i.Task)
 		}
 		a.update(func() {
 			if f.swarm != r || !a.linkActive(f) || serial != r.serial {

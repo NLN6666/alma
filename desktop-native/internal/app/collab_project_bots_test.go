@@ -4,9 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"image/png"
 	"io"
@@ -19,8 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -181,149 +176,5 @@ func TestCollabProjectBotRoom(t *testing.T) {
 	}
 	if bot, err := resolveProjectExecutor(ctx, client, p.Panel, i); err != nil || bot.Bot.Slug != "lead" {
 		t.Fatal("single Bot", err)
-	}
-}
-
-func TestCollabProjectPeerRelay(t *testing.T) {
-	i, p, x := swarmFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
-	defer cancel()
-	key := make([]byte, 32)
-	rand.Read(key)
-	secret := base64.StdEncoding.EncodeToString(key)
-	alice, bob := qwPaUUID(), qwPaUUID()
-	peerID := i
-	peerID.User = x.From
-	newPair := func(i linkIdentity, device, user, remote string) *projectPeers {
-		cfg := projectRelay{URL: "https://relay.invalid", Device: device, Peers: []projectPair{{User: user, Device: remote, Secret: secret}}}
-		ps, err := newProjectPeers(ctx, cfg, p.Panel, i, "d", qwPaUUID())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(ps.cancel)
-		return ps
-	}
-	a := newPair(peerID, alice, i.User, bob)
-	b := newPair(i, bob, x.From, alice)
-	e := eventFor(x)
-	wire := a.links[i.User].out
-	ciphertext := wire.encode(e)
-	if _, ok := wire.decode(ciphertext, e.Time+91); ok {
-		t.Fatal("stale")
-	}
-	if _, ok := wire.decode(ciphertext+"x", e.Time); ok {
-		t.Fatal("tampered")
-	}
-	if _, ok := b.links[x.From].out.decode(ciphertext, e.Time); ok {
-		t.Fatal("reflection")
-	}
-	other := i
-	other.Version = "2"
-	if _, ok := pairedWire(key, p.Panel, other, x.From, alice, i.User, bob).decode(ciphertext, e.Time); ok {
-		t.Fatal("cross-version")
-	}
-	for _, state := range []string{"pending", "done", "rejected"} {
-		x.Status = state
-		if state == "done" {
-			x.Result = "private answer"
-			x.Revision = 3
-		}
-		src, dst := a, b
-		if state != "pending" {
-			src, dst = b, a
-		}
-		func() {
-			ready := make(chan struct{})
-			received := make(chan projectEvent, 2)
-			verified := make(chan struct{})
-			forward := make(chan string, 1)
-			peer := dst.links[src.identity.User]
-			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/agent" {
-					ws, err := websocket.Accept(w, r, nil)
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					defer ws.CloseNow()
-					var reg struct {
-						T, TokenHash, Key string
-						Proto             int
-					}
-					if wsjson.Read(ctx, ws, &reg) != nil || reg.TokenHash != fmt.Sprintf("%x", sha256.Sum256([]byte(peer.in.code))) || reg.TokenHash != r.URL.Query().Get("th") || reg.T != "register" || reg.Key != "synthetic" || reg.Proto != 1 {
-						t.Error("registration")
-						return
-					}
-					if wsjson.Write(ctx, ws, map[string]string{"t": "registered"}) != nil {
-						return
-					}
-					close(ready)
-					var msg string
-					select {
-					case msg = <-forward:
-					case <-ctx.Done():
-						return
-					}
-					for n, want := range []int{204, 403, 403} {
-						path := projectInbox
-						if n == 2 {
-							path = "/api/bots"
-						}
-						frame := map[string]any{"t": "hreq", "id": "r1", "method": "POST", "path": path, "headers": map[string]string{strings.ToLower(projectHeader): msg}}
-						var res, end struct {
-							T      string
-							Status int
-						}
-						if wsjson.Write(ctx, ws, frame) != nil || wsjson.Read(ctx, ws, &res) != nil || wsjson.Read(ctx, ws, &end) != nil || res.T != "hres" || res.Status != want || end.T != "hend" {
-							t.Errorf("frame %d: %+v", n, res)
-							return
-						}
-					}
-					close(verified)
-					return
-				}
-				if r.URL.Path != "/c/"+peer.in.code+projectInbox || r.Method != "POST" || r.ContentLength != 0 || strings.Contains(r.Header.Get(projectHeader), x.Text) {
-					t.Error("scope")
-				}
-				forward <- r.Header.Get(projectHeader)
-				w.WriteHeader(204)
-			}))
-			defer srv.Close()
-			src.base, dst.base = srv.URL, srv.URL
-			src.http, dst.http = srv.Client(), srv.Client()
-			finished := make(chan struct{})
-			go func() {
-				defer close(finished)
-				peer.session(dst, "synthetic", map[string]int64{}, func(e projectEvent) { received <- e })
-			}()
-			select {
-			case <-ready:
-			case <-ctx.Done():
-				t.Fatal("relay handshake")
-			}
-			src.send(x)
-			select {
-			case <-verified:
-			case <-ctx.Done():
-				t.Fatal("relay delivery")
-			}
-			select {
-			case <-finished:
-			case <-ctx.Done():
-				t.Fatal("session close")
-			}
-			if len(received) != 1 {
-				t.Fatal("replayed notification")
-			}
-			got := <-received
-			if !got.matches(x, dst.identity.User, src.identity.User) {
-				t.Fatal("wrong direction", state)
-			}
-			changed := x
-			changed.Text = "changed"
-			if got.matches(changed, dst.identity.User, src.identity.User) {
-				t.Fatal("stale approval")
-			}
-		}()
 	}
 }

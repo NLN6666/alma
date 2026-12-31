@@ -4,9 +4,6 @@ package app
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"image/png"
 	"io"
@@ -19,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
@@ -30,9 +29,9 @@ func TestCollabClusterRoomsNative(t *testing.T) {
 	i, _, x := swarmFixture(t)
 	a, _ := liveApp()
 	local, remote := qwPaUUID(), qwPaUUID()
-	v := clusterView{SupportsRooms: true, Project: i.Project, User: i.User, DeviceID: qwPaUUID(), Now: time.Now()}
+	v := clusterView{SupportsRooms: true, Project: i.Project, User: i.User, DeviceID: qwPaUUID(), Presence: qwPaUUID(), Now: time.Now()}
 	v.Nodes = []clusterNode{{User: i.User, Name: "工作站", DeviceID: v.DeviceID, Seat: local, Roster: "lead"}, {User: x.From, Name: "远端", DeviceID: qwPaUUID(), Seat: remote, Roster: "review"}}
-	g := &projectCluster{view: v, peers: &projectPeers{ctx: t.Context()}, policy: &clusterPolicy{ctx: t.Context()}}
+	g := &projectCluster{view: v, ctx: t.Context(), policy: &clusterPolicy{ctx: t.Context()}}
 	a.collab.clusters = map[string]*projectCluster{i.Project: g}
 	a.collab.native.connected = true
 	a.collab.native.session = &collab.SessionState{Session: collab.SessionView{UserID: i.User}}
@@ -209,7 +208,7 @@ func TestCollabClusterRoomSidebar(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Client.Close()
-	g := &projectCluster{view: v, peers: &projectPeers{ctx: t.Context()}, policy: &clusterPolicy{ctx: t.Context()}}
+	g := &projectCluster{view: v, ctx: t.Context(), policy: &clusterPolicy{ctx: t.Context()}}
 	a.collab.native.connected = true
 	a.collab.native.session = session
 	a.collab.clusters = map[string]*projectCluster{i.Project: g}
@@ -518,48 +517,13 @@ func TestCollabClusterGatewayModel(t *testing.T) {
 	}
 }
 
-func TestCollabClusterPairing(t *testing.T) {
+func TestCollabClusterSiblingApproval(t *testing.T) {
 	i, p, x := swarmFixture(t)
-	var keys []*ecdh.PrivateKey
-	var nodes []clusterNode
-	for _, user := range []string{i.User, i.User, x.From} {
-		k, err := ecdh.X25519().GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		keys = append(keys, k)
-		nodes = append(nodes, clusterNode{User: user, DeviceID: qwPaUUID(), PublicKey: base64.StdEncoding.EncodeToString(k.PublicKey().Bytes())})
-	}
-	links := func(idx int, project string) *projectPeers {
-		v := clusterView{User: nodes[idx].User, Project: project, DeviceID: nodes[idx].DeviceID, Nodes: nodes}
-		ps, err := clusterLinks(t.Context(), p.Panel, v, keys[idx])
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(ps.cancel)
-		return ps
-	}
-	address := func(j int) string { return clusterAddress(nodes[j].User, nodes[j].DeviceID) }
-	a, b, c := links(0, i.Project), links(1, i.Project), links(2, i.Project)
-	e := eventFor(x)
-	e.Task = i.Task
-	e.Version = i.Version
-	for j, dst := range []*projectPeers{b, c} {
-		data := a.links[address(j+1)].out.encode(e)
-		if got, ok := dst.links[address(0)].in.decode(data, e.Time); !ok || got != e {
-			t.Fatal("pair did not exchange event")
-		}
-		if _, ok := links(j+1, qwPaUUID()).links[address(0)].in.decode(data, e.Time); ok {
-			t.Fatal("cross-project replay")
-		}
-		if _, ok := dst.links[address(0)].out.decode(data, e.Time); ok {
-			t.Fatal("reflection")
-		}
-	}
+	first, second := qwPaUUID(), qwPaUUID()
 	x.From = i.User
 	x.Chain = []string{i.User}
-	x.FromDevice = nodes[0].DeviceID
-	x.TargetDevice = nodes[1].DeviceID
+	x.FromDevice = first
+	x.TargetDevice = second
 	if p.decision(i, x, false, time.Now()) != "ask" {
 		t.Fatal("sibling device must require approval")
 	}
@@ -568,7 +532,7 @@ func TestCollabClusterPairing(t *testing.T) {
 		t.Fatal("device self-invite")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	cfg := clusterPolicy{p, "policy", nodes[1].DeviceID, ctx}
+	cfg := clusterPolicy{p, "policy", second, ctx}
 	cancel()
 	if _, _, err := cfg.settings(p.Panel, i); err == nil {
 		t.Fatal("session survived exit")
@@ -612,7 +576,7 @@ func TestCollabClusterPresence(t *testing.T) {
 				return
 			}
 			now := time.Now()
-			_ = out.Encode(clusterView{User: q.User, DeviceID: q.DeviceID, Project: i.Project, Presence: presence, Relay: "https://relay.invalid", Token: "test", Now: now, Until: now.Add(4 * time.Second), Interval: 1, Nodes: []clusterNode{{User: q.User, DeviceID: q.DeviceID, Name: q.Name, PublicKey: q.PublicKey, Bots: 1}}})
+			_ = out.Encode(clusterView{User: q.User, DeviceID: q.DeviceID, Project: i.Project, Presence: presence, Now: now, Until: now.Add(4 * time.Second), Interval: 1, Nodes: []clusterNode{{User: q.User, DeviceID: q.DeviceID, Name: q.Name, Bots: 1}}})
 		default:
 			t.Error("unexpected request", r.URL.Path)
 			w.WriteHeader(404)
@@ -644,8 +608,8 @@ func TestCollabClusterPresence(t *testing.T) {
 		}
 	}
 	step()
-	if !g.online() || g.view.Presence != presence || g.view.Token != "" {
-		t.Fatal("did not activate project channel", g.notice)
+	if !g.online() || g.view.Presence != presence || g.live != nil {
+		t.Fatal("did not activate polling without an advertised live service", g.notice)
 	}
 	policy := g.policy
 	a.collab.dropFlow()
@@ -664,6 +628,247 @@ func TestCollabClusterPresence(t *testing.T) {
 	}
 	if _, _, err := policy.settings(st.Base, i); err == nil {
 		t.Fatal("revoked policy retained")
+	}
+}
+
+func TestCollabClusterDirectoryScope(t *testing.T) {
+	i, _, x := swarmFixture(t)
+	v := clusterView{Project: i.Project, User: i.User, DeviceID: qwPaUUID(), Presence: qwPaUUID(), Interval: 15, Now: time.Now()}
+	v.Until = v.Now.Add(45 * time.Second)
+	local := clusterNode{User: i.User, DeviceID: v.DeviceID, Seat: qwPaUUID(), Bots: 1}
+	peer := clusterNode{User: i.User, DeviceID: qwPaUUID(), Seat: qwPaUUID(), Bots: 1}
+	q := clusterCommand{User: i.User, DeviceID: v.DeviceID, Op: "sync", Presence: v.Presence}
+	for _, tc := range []struct {
+		name  string
+		nodes []clusterNode
+		ok    bool
+	}{
+		{"same account other device", []clusterNode{local, peer}, true},
+		{"missing local device", []clusterNode{peer}, false},
+		{"duplicate local", []clusterNode{local, local}, false},
+		{"duplicate peer", []clusterNode{local, peer, peer}, false},
+		{"empty user", []clusterNode{local, {User: swarmZero, DeviceID: peer.DeviceID, Bots: 1}}, false},
+		{"empty device", []clusterNode{local, {User: x.From, DeviceID: swarmZero, Bots: 1}}, false},
+		{"duplicate room seat", []clusterNode{local, {User: x.From, DeviceID: peer.DeviceID, Bots: 1, Seat: local.Seat}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v.Nodes = tc.nodes
+			if got := validClusterView(i.Project, q, v); got != tc.ok {
+				t.Fatal("unexpected directory acceptance:", got)
+			}
+		})
+	}
+	v.Nodes = []clusterNode{local}
+	q.Presence = qwPaUUID()
+	if validClusterView(i.Project, q, v) {
+		t.Fatal("stale subscription accepted a different presence generation")
+	}
+}
+
+func TestCollabClusterLiveCannotDelayHeartbeat(t *testing.T) {
+	now := time.Now()
+	v := clusterView{Now: now, Until: now.Add(45 * time.Second), Interval: 15}
+	var schedule clusterSchedule
+	schedule.observe(now, now, "join", v)
+	heartbeat := now.Add(15 * time.Second)
+	refresh := make(chan struct{}, 1)
+	refresh <- struct{}{}
+	q := clusterCommand{Op: "pulse", Profile: "room-profile", Roster: "review", DeviceID: qwPaUUID(), Presence: qwPaUUID()}
+	got, ok := schedule.next(t.Context(), q, refresh)
+	if !ok || got.Op != "sync" || got.Profile != "" || got.Roster != "" || got.DeviceID != q.DeviceID || got.Presence != q.Presence {
+		t.Fatal("notification attempted a lease renewal or roster change", got)
+	}
+	if deadline := schedule.requestDeadline(heartbeat.Add(-time.Second), "sync"); deadline != heartbeat {
+		t.Fatal("notification read could hold the heartbeat", deadline)
+	}
+	// A delayed server response, even with a later lease, cannot move the
+	// client heartbeat. Keep a hint queued while the heartbeat comes due.
+	v.Until = now.Add(time.Hour)
+	schedule.observe(heartbeat, heartbeat, "sync", v)
+	if !schedule.pulseAt.Equal(heartbeat) || !schedule.deadline.Equal(now.Add(45*time.Second)) {
+		t.Fatal("sync response postponed renewal or lease expiry", schedule)
+	}
+	schedule.pulseAt = now
+	refresh <- struct{}{}
+	if got, ok := schedule.next(t.Context(), q, refresh); !ok || got != q {
+		t.Fatal("queued notification displaced due heartbeat", got)
+	}
+}
+
+func TestCollabClusterLiveHintScope(t *testing.T) {
+	i, _, invite := swarmFixture(t)
+	v := clusterView{Project: i.Project, User: i.User, DeviceID: qwPaUUID()}
+	invite.FromDevice, invite.TargetDevice = qwPaUUID(), v.DeviceID
+	h := collab.LiveHint{Type: "task", Task: i.Task, Version: i.Version, ID: invite.ID, Revision: invite.Revision}
+	for _, tc := range []struct {
+		name string
+		edit func(*swarmItem)
+		ok   bool
+	}{
+		{"pending invitation", func(*swarmItem) {}, true},
+		{"other device", func(x *swarmItem) { x.TargetDevice = qwPaUUID() }, false},
+		{"other member", func(x *swarmItem) { x.Target = qwPaUUID() }, false},
+		{"expired invitation", func(x *swarmItem) { x.Until = time.Time{} }, false},
+		{"interrupted", func(x *swarmItem) { x.Status = "interrupted" }, false},
+		{"wrong version", func(x *swarmItem) { x.Version = "1" }, false},
+		{"wrong revision", func(x *swarmItem) { x.Revision++ }, false},
+		{"different record", func(x *swarmItem) { x.ID = qwPaUUID() }, false},
+		{"done for target", func(x *swarmItem) { x.Status = "done" }, false},
+		{"done for sender", func(x *swarmItem) { x.Status, x.From, x.FromDevice = "done", v.User, v.DeviceID }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := invite
+			tc.edit(&item)
+			read := func(scope linkIdentity) swarmCall {
+				return func(_ context.Context, q swarmRequest) (swarmSnapshot, error) {
+					if scope != i || q.Op != "sync" || q.ID != h.ID || q.Lease != "" {
+						t.Fatal("hint attempted a write, lease operation or cross-task read", scope, q)
+					}
+					return swarmSnapshot{Items: []swarmItem{item}, Now: time.Now()}, nil
+				}
+			}
+			if _, ok := clusterTaskHint(t.Context(), v, h, read); ok != tc.ok {
+				t.Fatal("unexpected notification:", ok)
+			}
+		})
+	}
+	h.Version = "0"
+	if _, ok := clusterTaskHint(t.Context(), v, h, func(linkIdentity) swarmCall {
+		t.Fatal("malformed hint triggered a read")
+		return nil
+	}); ok {
+		t.Fatal("malformed hint announced")
+	}
+}
+
+func TestCollabClusterLiveFallback(t *testing.T) {
+	i, p, item := swarmFixture(t)
+	p.BotID, p.BotRoles, p.Mode = "bot", map[string]string{"bot": "review"}, "ask"
+	presence, peer := qwPaUUID(), qwPaUUID()
+	var reads, syncs, pulses, connections atomic.Int32
+	disconnected := make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	path := "/api/projects/" + i.Project
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := json.NewEncoder(w)
+		switch r.URL.Path {
+		case "/auth/providers":
+			_ = out.Encode(collab.AuthProviders{})
+		case "/auth/csrf":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Csrf", Value: "csrf", Secure: true, HttpOnly: true, Path: "/"})
+			_ = out.Encode(map[string]string{"token": "csrf"})
+		case "/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Session", Value: "session", Secure: true, HttpOnly: true, Path: "/"})
+			w.WriteHeader(204)
+		case "/api/session":
+			_ = out.Encode(collab.SessionView{UserID: i.User})
+		case path + "/cluster":
+			var q clusterCommand
+			if json.NewDecoder(r.Body).Decode(&q) != nil || q.User != i.User || !clusterID(q.DeviceID) ||
+				q.Op != "join" && q.Presence != presence || q.Op == "sync" && (q.Profile != "" || q.Roster != "") {
+				t.Error("invalid cluster command", q)
+				w.WriteHeader(400)
+				return
+			}
+			now := time.Now()
+			v := clusterView{User: q.User, DeviceID: q.DeviceID, Project: i.Project, Presence: presence, Live: true,
+				Now: now, Until: now.Add(15 * time.Second), Interval: 3,
+				Nodes: []clusterNode{{User: q.User, DeviceID: q.DeviceID, Name: p.Avatar, Bots: 1}}}
+			switch q.Op {
+			case "join":
+			case "sync":
+				syncs.Add(1)
+				v.Nodes = append(v.Nodes, clusterNode{User: item.From, DeviceID: peer, Name: "Peer", Bots: 1})
+			case "pulse":
+				pulses.Add(1)
+			default:
+				t.Error("unexpected cluster operation", q.Op)
+			}
+			_ = out.Encode(v)
+		case path + "/swarm":
+			var q swarmRequest
+			if json.NewDecoder(r.Body).Decode(&q) != nil || q.Op != "sync" || q.Lease != "" || q.Presence != presence ||
+				q.User != i.User || q.Task != i.Task || q.Version != i.Version || q.ID != item.ID || !clusterID(q.DeviceID) {
+				t.Error("hint did not use the read-only discussion path", q)
+				w.WriteHeader(400)
+				return
+			}
+			reads.Add(1)
+			x := item
+			x.FromDevice, x.TargetDevice = peer, q.DeviceID
+			_ = out.Encode(swarmSnapshot{User: q.User, Project: i.Project, Task: q.Task, Version: q.Version, Interval: 15, Now: time.Now(), Items: []swarmItem{x}})
+		case path + "/center/live":
+			if connections.Add(1) > 1 {
+				w.WriteHeader(503)
+				return
+			}
+			ws, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer ws.CloseNow()
+			var sub struct{ Kind, User, Device, Presence string }
+			if wsjson.Read(ctx, ws, &sub) != nil || sub.Kind != "cluster" || sub.User != i.User ||
+				sub.Presence != presence || !clusterID(sub.Device) {
+				t.Error("invalid cluster subscription", sub)
+				return
+			}
+			task := map[string]any{"type": "task", "task": i.Task, "version": i.Version, "id": item.ID, "revision": item.Revision}
+			for _, frame := range []any{map[string]string{"type": "ready"}, task, task} {
+				if err := wsjson.Write(ctx, ws, frame); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+			select {
+			case <-disconnected:
+			case <-ctx.Done():
+			}
+		default:
+			t.Error("unexpected request", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer panel.Close()
+	defer cancel()
+	session, err := collab.LoginPassword(ctx, panel.URL, "", "alice", "pw", collab.ClientOptions{Transport: panel.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Client.Close()
+	a, _ := liveApp()
+	a.ctx = ctx
+	updates := make(chan func(), 16)
+	a.post = func(fn func()) {
+		select {
+		case updates <- fn:
+		case <-ctx.Done():
+		}
+	}
+	g := &projectCluster{}
+	defer g.stop()
+	p.Panel = session.Base
+	a.collab.native.session = session
+	a.collab.clusters = map[string]*projectCluster{i.Project: g}
+	a.startCluster(g, p, false)
+	until := func(done func() bool) {
+		t.Helper()
+		for !done() {
+			select {
+			case step := <-updates:
+				step()
+			case <-ctx.Done():
+				t.Fatal("missing cluster state", g.status(), g.notice, g.task, reads.Load(), syncs.Load(), pulses.Load())
+			}
+		}
+	}
+	until(func() bool { return g.liveReady && g.task == i.Task && len(g.view.Nodes) == 2 })
+	close(disconnected)
+	until(func() bool { return !g.liveReady && g.online() && pulses.Load() > 0 && len(g.view.Nodes) == 1 })
+	if reads.Load() != 1 || syncs.Load() != 1 {
+		t.Fatal("duplicated task read or read-only refresh", reads.Load(), syncs.Load())
 	}
 }
 

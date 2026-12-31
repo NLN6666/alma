@@ -17,7 +17,6 @@
         "unknown": "Result unknown. Retry the same request.",
         "rejected": "Request refused. Refresh and check permissions.",
         "vault": "Cannot open the secure device profile.",
-        "relay": "Connected via panel. Relay notifications unavailable.",
         "signedOut": "Signed out on all devices.",
         "pending": "The center has not confirmed this action. No delivery or membership change is assumed.",
         "retry": "Retry the same request",

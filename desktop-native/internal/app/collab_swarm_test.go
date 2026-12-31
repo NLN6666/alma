@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,45 @@ func swarmSave(t *testing.T, p swarmPolicy) string {
 		t.Fatal(err)
 	}
 	return d
+}
+func TestCollabSwarmRejectsLegacyRelay(t *testing.T) {
+	i, p, _ := swarmFixture(t)
+	p.RoomID = "room"
+	p.GoalTasks = map[string]string{i.Task: "goal-task"}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withRelay := func(raw []byte, relay string) string {
+		return string(raw[:len(raw)-1]) + `,"Relay":` + relay + `}`
+	}
+	save := func(profiles string) {
+		t.Helper()
+		if err := os.WriteFile(os.Getenv("ALMA_SWARM_FILE"), []byte("["+profiles+"]"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(withRelay(raw, `{"URL":"https://legacy.invalid","RegistrationKey":"synthetic"}`))
+	if _, digest, err := swarmSettings(p.Panel, i); digest != "" || !errors.Is(err, errSwarmLegacyRelay) {
+		t.Fatal("legacy endpoint was not rejected with the configuration notice", err)
+	}
+	grant := avatarGrant{Panel: p.Panel}
+	if err := grant.checkProjectBot(t.Context(), nil, i); !errors.Is(err, errSwarmLegacyRelay) {
+		t.Fatal("legacy mapped task bypassed the Bot owner approval gate", err)
+	}
+	other := p
+	other.Project = qwPaUUID()
+	otherRaw, err := json.Marshal(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(withRelay(raw, "null") + "," + withRelay(otherRaw, `{}`))
+	if _, _, err := swarmSettings(p.Panel, i); err != nil {
+		t.Fatal("legacy null on this project or explicit config on another blocked ordinary discussion", err)
+	}
+	if grant.checkProjectBot(t.Context(), nil, i) == nil {
+		t.Fatal("removing legacy Relay did not restore the mapped-task owner check")
+	}
 }
 func TestCollabSwarmCounter(t *testing.T) {
 	i, p, x := swarmFixture(t)

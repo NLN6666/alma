@@ -2,13 +2,9 @@ package app
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"io"
-	"net/http"
-	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,38 +12,37 @@ import (
 )
 
 type clusterNode struct {
-	Seat, Roster                    string
-	User, DeviceID, Name, PublicKey string
-	Bots                            int
+	Seat, Roster, User, DeviceID, Name string
+	Bots                              int
 }
 type clusterView struct {
-	SupportsRooms                                   bool
-	Rooms                                           []clusterRoomSummary
-	User, Project, DeviceID, Presence, Relay, Token string
-	Now, Until                                      time.Time
-	Interval                                        int
-	Nodes                                           []clusterNode
+	SupportsRooms, Live               bool
+	Rooms                             []clusterRoomSummary
+	User, Project, DeviceID, Presence string
+	Now, Until                        time.Time
+	Interval                          int
+	Nodes                             []clusterNode
 }
 type clusterCommand struct {
-	Profile   string `json:"profile,omitempty"`
-	Roster    string `json:"roster,omitempty"`
-	User      string `json:"user"`
-	Op        string `json:"op"`
-	DeviceID  string `json:"deviceId"`
-	Presence  string `json:"presence,omitempty"`
-	Name      string `json:"name,omitempty"`
-	PublicKey string `json:"publicKey,omitempty"`
-	Bots      int    `json:"bots,omitempty"`
+	Profile  string `json:"profile,omitempty"`
+	Roster   string `json:"roster,omitempty"`
+	User     string `json:"user"`
+	Op       string `json:"op"`
+	DeviceID string `json:"deviceId"`
+	Presence string `json:"presence,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Bots     int    `json:"bots,omitempty"`
 }
 
 type projectCluster struct {
 	chats        map[string]*clusterChat
 	form         clusterForm
 	view         clusterView
-	peers        *projectPeers
 	policy       *clusterPolicy
 	cancel       context.CancelFunc
 	ctx          context.Context
+	live         *clusterLive
+	liveReady    bool
 	notice, task string
 }
 
@@ -77,17 +72,25 @@ func (cfg *clusterPolicy) settings(panel string, i linkIdentity) (swarmPolicy, s
 	}
 	return swarmSettings(panel, i)
 }
-func (g *projectCluster) online() bool { return g.peers != nil && g.peers.ctx.Err() == nil }
+func (g *projectCluster) online() bool {
+	return g.ctx != nil && g.ctx.Err() == nil && g.view.Presence != ""
+}
+func (g *projectCluster) status() string {
+	if g.liveReady {
+		return "项目实时通知已连接"
+	}
+	if g.view.Live {
+		return "实时通知未连接，仍定期同步项目"
+	}
+	return "定期同步项目"
+}
 func (g *projectCluster) stop() {
 	if g.cancel != nil {
 		g.cancel()
 		g.cancel = nil
 	}
 	g.ctx = nil
-	if g.peers != nil {
-		g.peers.cancel()
-		g.peers = nil
-	}
+	g.live, g.liveReady = nil, false
 	g.view = clusterView{}
 	g.chats = nil
 	g.policy = nil
@@ -105,98 +108,192 @@ func clusterExchange(ctx context.Context, c *collab.Client, project string, q cl
 	if err != nil {
 		return clusterView{}, err
 	}
-	if v.User != q.User || v.Project != project || v.DeviceID != q.DeviceID {
-		return clusterView{}, errSwarm
-	}
-	if q.Op == "remove" {
-		return v, nil
-	}
-	if !validLinkID.MatchString(v.Presence) || v.Presence == swarmZero || q.Op == "pulse" && q.Presence != v.Presence || v.Interval < 1 || v.Interval > 60 || v.Until.Sub(v.Now) <= 0 || v.Until.Sub(v.Now) > 5*time.Minute || collabBase(v.Relay) == "" || v.Token == "" || len(v.Nodes) > 33 {
+	if !validClusterView(project, q, v) {
 		return clusterView{}, errSwarm
 	}
 	return v, nil
 }
 
-// Each endpoint generates an ephemeral key locally. CollabPanel authenticates the
-// directory, but never sees the private key or the pairwise ECDH result.
-func clusterLinks(ctx context.Context, panel string, v clusterView, key *ecdh.PrivateKey) (*projectPeers, error) {
-	i := linkIdentity{User: v.User, Project: v.Project}
-	links := map[string]*projectPeer{}
-	self := false
-	for _, node := range v.Nodes {
-		if !validLinkID.MatchString(node.User) || !validLinkID.MatchString(node.DeviceID) || node.DeviceID == swarmZero {
-			return nil, errSwarm
-		}
-		if node.User == v.User && node.DeviceID == v.DeviceID {
-			if self || node.PublicKey != base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()) {
-				return nil, errSwarm
-			}
-			self = true
-			continue
-		}
-		address := clusterAddress(node.User, node.DeviceID)
-		if links[address] != nil {
-			return nil, errSwarm
-		}
-		raw, err := base64.StdEncoding.DecodeString(node.PublicKey)
-		if err != nil {
-			continue
-		}
-		pub, err := ecdh.X25519().NewPublicKey(raw)
-		if err != nil {
-			continue
-		}
-		secret, err := key.ECDH(pub)
-		if err != nil {
-			continue
-		}
-		links[address] = &projectPeer{in: pairedWire(secret, panel, i, node.User, node.DeviceID, v.User, v.DeviceID), out: pairedWire(secret, panel, i, v.User, v.DeviceID, node.User, node.DeviceID)}
-	}
-	if !self {
-		return nil, errSwarm
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	ps := &projectPeers{ctx: ctx, cancel: cancel, identity: i, device: v.DeviceID, base: strings.TrimRight(v.Relay, "/"), http: &http.Client{CheckRedirect: swarmNoRedirect}, links: links, last: "等待邀请或回执"}
-	ps.token.Store(v.Token)
-	return ps, nil
+func clusterID(s string) bool {
+	return s != swarmZero && validLinkID.MatchString(s) && strings.ToLower(s) == s
 }
 
-func (a *App) clusterReceive(g *projectCluster, ps *projectPeers, node clusterNode, panel, presence string, e projectEvent) {
-	if !validLinkID.MatchString(e.Task) || e.Version == "" || ps.ctx.Err() != nil {
-		return
+func validClusterView(project string, q clusterCommand, v clusterView) bool {
+	if v.User != q.User || v.Project != project || v.DeviceID != q.DeviceID {
+		return false
 	}
-	i := ps.identity
-	i.Task, i.Version = e.Task, e.Version
-	ctx, cancel := context.WithTimeout(ps.ctx, 8*time.Second)
-	defer cancel()
-	call := devicePanel(panel, i, ps.device, presence)
-	snap, err := call(ctx, swarmRequest{Op: "sync", ID: e.ID})
-	x := snap.find(e.ID)
-	from, to := node.DeviceID, ps.device
-	if e.Status != "pending" {
-		from, to = to, from
+	if q.Op == "remove" {
+		return true
 	}
-	if err != nil || x.Version != i.Version || x.FromDevice != from || x.TargetDevice != to || !e.matches(x, i.User, node.User) {
-		return
+	if !clusterID(v.Presence) || q.Op != "join" && v.Presence != q.Presence || v.Interval < 1 || v.Interval > 60 || v.Now.IsZero() ||
+		v.Until.Sub(v.Now) <= 0 || v.Until.Sub(v.Now) > 5*time.Minute || len(v.Nodes) > 33 {
+		return false
 	}
-	a.update(func() {
-		if g.peers != ps || !g.online() || a.collab.clusters[i.Project] != g {
-			return
+	nodes := make(map[[2]string]bool, len(v.Nodes))
+	seats := make(map[string]bool, len(v.Nodes))
+	self := false
+	for _, node := range v.Nodes {
+		key := [2]string{node.User, node.DeviceID}
+		if !clusterID(node.User) || !clusterID(node.DeviceID) || node.Bots < 1 || node.Bots > 128 || nodes[key] {
+			return false
 		}
-		g.task = i.Task
-		ps.last = "已核实 · 任务 " + cpShortID(i.Task) + " · " + swarmLabels[x.Status]
-		f := a.collab.links.flow
-		if f != nil && f.swarm != nil && f.target.Project == i.Project && f.target.Task == i.Task && f.target.Version == i.Version && a.linkActive(f) && !f.swarm.busy && !f.swarm.offline {
-			a.swarmSend(f, []swarmRequest{{Op: "sync", ID: e.ID}}, nil)
-		} else {
-			a.pushToast(toastSuccess, "Bot 集群", ps.last)
+		nodes[key] = true
+		if node.Seat != "" && node.Seat != swarmZero {
+			if !clusterID(node.Seat) || seats[node.Seat] {
+				return false
+			}
+			seats[node.Seat] = true
+		}
+		self = self || node.User == v.User && node.DeviceID == v.DeviceID
+	}
+	return self
+}
+
+type clusterLive struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	refresh chan struct{}
+}
+
+type clusterSchedule struct {
+	deadline, pulseAt time.Time
+}
+
+func (s clusterSchedule) next(ctx context.Context, pulse clusterCommand, refresh <-chan struct{}) (clusterCommand, bool) {
+	if wait := time.Until(s.pulseAt); wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return clusterCommand{}, false
+		case <-timer.C:
+		case <-refresh:
+			// A hint cannot hold the renewal deadline behind refresh traffic.
+			if time.Now().Before(s.pulseAt) {
+				return clusterCommand{User: pulse.User, Op: "sync", DeviceID: pulse.DeviceID, Presence: pulse.Presence}, true
+			}
+		}
+	}
+	return pulse, ctx.Err() == nil
+}
+
+func (s clusterSchedule) requestDeadline(start time.Time, op string) time.Time {
+	limit := start.Add(10 * time.Second)
+	if !s.deadline.IsZero() && s.deadline.Before(limit) {
+		limit = s.deadline
+	}
+	if op == "sync" && s.pulseAt.Before(limit) {
+		limit = s.pulseAt
+	}
+	return limit
+}
+
+func (s *clusterSchedule) observe(start, now time.Time, op string, v clusterView) bool {
+	if op != "sync" {
+		s.deadline = start.Add(v.Until.Sub(v.Now))
+		s.pulseAt = now.Add(time.Duration(v.Interval) * time.Second)
+		if s.deadline.Before(s.pulseAt) {
+			s.pulseAt = s.deadline
+		}
+		if op == "join" && v.SupportsRooms {
+			s.pulseAt = now // Register the independent room seat immediately.
+		}
+	}
+	return now.Before(s.deadline)
+}
+
+// The live channel carries references, not authority. Read through the original
+// authenticated device/session and only announce the exact, current revision.
+func clusterTaskHint(ctx context.Context, v clusterView, h collab.LiveHint, call func(linkIdentity) swarmCall) (string, bool) {
+	version, err := strconv.ParseInt(h.Version, 10, 64)
+	if h.Type != "task" || !clusterID(h.Task) || !clusterID(h.ID) || err != nil || version < 1 ||
+		strconv.FormatInt(version, 10) != h.Version || h.Revision < 1 {
+		return "", false
+	}
+	i := linkIdentity{User: v.User, Project: v.Project, Task: h.Task, Version: h.Version}
+	snap, err := call(i)(ctx, swarmRequest{Op: "sync", ID: h.ID})
+	x := snap.find(h.ID)
+	if err != nil || snap.Now.IsZero() || x.ID == "" || x.Version != h.Version || x.Revision != h.Revision {
+		return "", false
+	}
+	switch x.Status {
+	case "pending":
+		return x.Status, x.Target == v.User && x.TargetDevice == v.DeviceID && x.Until.After(snap.Now)
+	case "done", "rejected":
+		return x.Status, x.From == v.User && x.FromDevice == v.DeviceID
+	default:
+		return "", false
+	}
+}
+
+func (a *App) watchCluster(g *projectCluster, ws *clusterLive, client *collab.Client, v clusterView) {
+	type receipt struct {
+		key [2]string
+		rev int
+	}
+	var history [128]receipt
+	seen := make(map[[2]string]int, len(history))
+	cursor := 0
+	active := func() bool { return ws.ctx.Err() == nil && g.live == ws && g.online() && a.collab.clusters[v.Project] == g }
+	client.WatchCenter(ws.ctx, v.Project, "cluster", v.User, v.DeviceID, v.Presence, func(h collab.LiveHint) {
+		switch h.Type {
+		case "ready", "offline":
+			a.update(func() {
+				if active() {
+					g.liveReady = h.Type == "ready"
+				}
+			})
+			if h.Type == "offline" {
+				return
+			}
+			fallthrough
+		case "refresh":
+			select {
+			case ws.refresh <- struct{}{}:
+			default:
+			}
+		case "task":
+			key := [2]string{h.Task, h.ID}
+			if h.Revision <= seen[key] {
+				return
+			}
+			ctx, cancel := context.WithTimeout(ws.ctx, 8*time.Second)
+			status, ok := clusterTaskHint(ctx, v, h, func(i linkIdentity) swarmCall {
+				return swarmClientCall(client, i, v.DeviceID, v.Presence)
+			})
+			cancel()
+			if !ok {
+				return
+			}
+			if old := history[cursor]; old.rev != 0 && seen[old.key] == old.rev {
+				delete(seen, old.key)
+			}
+			history[cursor] = receipt{key, h.Revision}
+			cursor = (cursor + 1) % len(history)
+			seen[key] = h.Revision
+			a.update(func() {
+				if !active() {
+					return
+				}
+				g.task = h.Task
+				f := a.collab.links.flow
+				if f != nil && f.swarm != nil && f.target.Project == v.Project && f.target.Task == h.Task &&
+					f.target.Version == h.Version && a.linkActive(f) && !f.swarm.busy && !f.swarm.offline {
+					// Cluster profiles require explicit approval. Sync cannot bind
+					// or renew the discussion lease or claim the invitation.
+					a.swarmSend(f, []swarmRequest{{Op: "sync"}}, nil)
+				} else {
+					a.pushToast(toastSuccess, "Bot 集群", "已核实 · 任务 "+cpShortID(h.Task)+" · "+swarmLabels[status])
+				}
+			})
 		}
 	})
 }
 
 func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 	s := &a.collab
-	if webBuild || !swarmEnabled() || s.native.session == nil || g.cancel != nil || !p.usesBots() || !p.destination() || p.User != s.native.session.Session.UserID || p.Panel != s.native.session.Base {
+	if webBuild || !swarmEnabled() || s.native.session == nil || g.cancel != nil || !p.Enabled ||
+		p.Mode != "ask" || !p.usesBots() || !p.destination() || p.User != s.native.session.Session.UserID || p.Panel != s.native.session.Base {
 		return
 	}
 	client := s.native.session.Client
@@ -215,32 +312,31 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 				if g.ctx != ctx || s.clusters[p.Project] != g {
 					return
 				}
+				policy := g.policy
 				g.stop()
-				g.notice = "连接已停止。请检查项目权限、网络和管理员的中继配置，然后重新加入。"
-				if f := s.links.flow; f != nil && f.target.Project == p.Project && f.swarm != nil {
+				g.notice = "连接已停止。请检查项目权限和网络，然后重新加入。"
+				if f := s.links.flow; f != nil && f.swarm != nil && policy != nil && f.swarm.cluster == policy {
 					f.swarm.disconnect(errSwarm)
 				}
 			})
 		}()
 		defer cancel()
-		key, err := ecdh.X25519().GenerateKey(rand.Reader)
-		if err != nil {
-			return
-		}
-		q := clusterCommand{User: p.User, Op: "join", DeviceID: qwPaUUID(), Name: p.Avatar, Bots: len(p.BotRoles), PublicKey: base64.StdEncoding.EncodeToString(key.PublicKey().Bytes())}
-		var previous clusterView
-		var peers *projectPeers
-		var deadline time.Time
+		q := clusterCommand{User: p.User, Op: "join", DeviceID: qwPaUUID(), Name: p.Avatar, Bots: len(p.BotRoles)}
+		var live *clusterLive
+		var schedule clusterSchedule
 		for ctx.Err() == nil {
-			start := time.Now()
-			limit := start.Add(10 * time.Second)
-			if !deadline.IsZero() && deadline.Before(limit) {
-				limit = deadline
+			var refresh <-chan struct{}
+			if live != nil {
+				refresh = live.refresh
 			}
-			req, end := context.WithDeadline(ctx, limit)
-			if q.Profile != "" {
+			request, ok := schedule.next(ctx, q, refresh)
+			if !ok {
+				return
+			}
+			start := time.Now()
+			req, end := context.WithDeadline(ctx, schedule.requestDeadline(start, request.Op))
+			if request.Profile != "" {
 				rosterCtx, done := context.WithTimeout(req, 3*time.Second)
-				q.Roster = ""
 				if board, e := projectRoster(rosterCtx, local, p, linkIdentity{User: p.User, Project: p.Project}, false); e == nil {
 					var names []string
 					for _, b := range board.Bots {
@@ -248,46 +344,36 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 							names = append(names, b.Slug)
 						}
 					}
-					q.Roster = strings.Join(names, " ")
+					request.Roster = strings.Join(names, " ")
 				}
 				done()
 			}
-			v, err := clusterExchange(req, client, p.Project, q)
+			v, err := clusterExchange(req, client, p.Project, request)
 			end()
 			if err != nil {
+				if request.Op == "sync" {
+					continue // The ordinary heartbeat remains authoritative.
+				}
 				return
 			}
-			deadline = start.Add(v.Until.Sub(v.Now))
-			if !time.Now().Before(deadline) {
+			if !schedule.observe(start, time.Now(), request.Op, v) {
 				return
 			}
-			if peers == nil || previous.Relay != v.Relay || !slices.Equal(previous.Nodes, v.Nodes) {
-				if peers != nil {
-					peers.cancel()
-				}
-				peers, err = clusterLinks(ctx, p.Panel, v, key)
-				if err != nil {
-					return
-				}
-				ps := peers
-				for _, n := range v.Nodes {
-					if peer := ps.links[clusterAddress(n.User, n.DeviceID)]; peer != nil {
-						go peer.listen(ps, "", func(e projectEvent) { a.clusterReceive(g, ps, n, p.Panel, v.Presence, e) })
-					}
-				}
-			} else {
-				peers.token.Store(v.Token)
+			watch := v.Live && live == nil
+			if watch {
+				liveCtx, stop := context.WithCancel(ctx)
+				live = &clusterLive{liveCtx, stop, make(chan struct{}, 1)}
+			} else if !v.Live && live != nil {
+				live.cancel()
+				live = nil
 			}
-			v.Token = ""
-			previous = v
-			ps := peers
-			joining := q.Op == "join"
-			save := remember && joining
+			ws := live
+			joining := request.Op == "join"
 			a.update(func() {
 				if ctx.Err() != nil || s.clusters[p.Project] != g {
 					return
 				}
-				if g.peers == nil {
+				if joining {
 					g.notice = ""
 					g.policy = &clusterPolicy{p, linkDigest(id, v.DeviceID, v.Presence), v.DeviceID, ctx}
 					if f := s.links.flow; f != nil && f.target.Project == p.Project && f.swarm != nil {
@@ -295,24 +381,24 @@ func (a *App) startCluster(g *projectCluster, p swarmPolicy, remember bool) {
 					}
 				}
 				old := g.view.Rooms
-				g.peers, g.view = ps, v
+				if g.live != ws {
+					g.live, g.liveReady = ws, false
+				}
+				g.view = v
 				a.syncClusterChat(g, old, start)
-				if save && !saveClusterProfile(id, p) {
+				if remember && joining && !saveClusterProfile(id, p) {
 					cvLocalDel(id)
 					g.notice = "系统凭据库不可用，本次仅临时加入。"
 				}
 			})
-			q = clusterCommand{User: p.User, Op: "pulse", DeviceID: v.DeviceID, Presence: v.Presence}
-			if v.SupportsRooms {
-				q.Profile = p.RoomProfile
-				if joining {
-					continue
-				}
+			if watch {
+				go a.watchCluster(g, ws, client, v)
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(min(time.Duration(v.Interval)*time.Second, time.Until(deadline))):
+			if request.Op != "sync" {
+				q = clusterCommand{User: p.User, Op: "pulse", DeviceID: v.DeviceID, Presence: v.Presence}
+				if v.SupportsRooms {
+					q.Profile = p.RoomProfile
+				}
 			}
 		}
 	}()
