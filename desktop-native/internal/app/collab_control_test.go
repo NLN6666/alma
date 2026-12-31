@@ -207,6 +207,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	var receipt atomic.Value
 	var noProof atomic.Bool
 	var changedFiles atomic.Bool
+	var upstreamReady atomic.Bool
 	var requests, connections, reads, identities, lists atomic.Int32
 	var peers sync.Map
 	c39 := os.Getenv("G2_THREE") == "1"
@@ -332,6 +333,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 		case "/api/workspace-agent":
 			var input struct {
 				User, Project, Op, ExecutionID, OperationType string
+				Before                                       *string
 				LocalOnly                                     bool
 				Command                                       *struct {
 					Type, IdempotencyKey string
@@ -361,6 +363,11 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 				return
 			}
 			if input.Op == "task" && input.Project == project && production && !restricted.Load() {
+				if input.Before != nil {
+					t.Error("first workspace task page must omit before")
+					w.WriteHeader(400)
+					return
+				}
 				_ = out.Encode(collab.ProjectTaskDetail{ProjectID: project, Task: node})
 				return
 			}
@@ -465,6 +472,10 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			_ = out.Encode(map[string]any{"linked": true, "userName": "alice"})
 		case "/api/projects/" + project + "/tasks/" + task:
 			loads.Add(1)
+			if r.URL.Query().Get("before") == "0" {
+				http.Error(w, "A positive submission version is required for before.", 400)
+				return
+			}
 			if holdRead.Load() {
 				select {
 				case <-releaseRead:
@@ -504,6 +515,14 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			_ = out.Encode([]learningSnapshot{{User: uid, Project: project, Task: task, Version: version, Policy: learningPolicy{Revision: 1, Level: level, LocalOnly: restricted.Load()}}})
 		case "/api/snapshot":
 			snapshots.Add(1)
+			if upstreamReady.Load() {
+				upstream := collab.ProjectTaskView{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Title: "最新前置任务", State: "Done"}
+				_ = out.Encode(collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{
+					ProjectID: project, Name: "课程", Nodes: []collab.ProjectTaskView{node, upstream},
+					EffectiveEdges: []collab.ProjectEdgeView{{FromNodeID: upstream.ID, ToNodeID: task, Threshold: "Done"}},
+				}})
+				return
+			}
 			manifest := []collab.ProjectManifestEntry{{Key: "node:" + task, Fingerprint: strings.Repeat("A", 64)}, {Key: "project", Fingerprint: strings.Repeat("B", 64)}}
 			_ = out.Encode(collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{ProjectID: project, Name: "课程", GraphRevision: 1, LayoutRevision: 1, Seq: 1, StreamEpoch: "eeeeeeee-0000-4000-8000-000000000099", TimeZone: "UTC", PermissionVersion: collab.ProjectPermissionVersion{Global: 1, Project: 1}, Nodes: []collab.ProjectTaskView{node}, EffectiveEdges: []collab.ProjectEdgeView{}}, ContextID: "cccccccc-0000-4000-8000-000000000099", ProjectionSchemaVersion: collab.ProjectionSchemaVersion, ViewDigest: collab.ManifestDigest(manifest), ValidUntil: time.Now().Add(time.Minute).UTC().Format(time.RFC3339), BaselineProof: strings.Repeat("C", 64), Manifest: manifest})
 		default:
@@ -707,7 +726,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 				}
 				ref = invoke("catalog", nil)["ref"].(string)
 				if !strings.Contains(fmt.Sprint(invoke("CollabSearch", map[string]string{"project": project})), node.Title) ||
-					!strings.Contains(fmt.Sprint(invoke("CollabReadWorkspace", map[string]string{"project": project, "task": task})), node.Description) {
+					!strings.Contains(fmt.Sprint(invoke("CollabReadWorkspace", map[string]string{"project": project, "task": task, "before": "0"})), node.Description) {
 					t.Fatal("native tools did not return linked workspace nodes and detail")
 				}
 			}
@@ -957,6 +976,18 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	if loads.Load() != base+1 {
 		t.Fatal("refresh reused description")
 	}
+	native("CollabRead", `{"field":"dependencies"}`, 200)
+	if !strings.Contains(fmt.Sprint(response), "dependencyCount:0") {
+		t.Fatal("expected no initial dependencies", response)
+	}
+	upstreamReady.Store(true)
+	native("CollabRead", `{"field":"dependencies","before":"0","refresh":true}`, 200)
+	if !strings.Contains(fmt.Sprint(response), "dependencyCount:1") || !strings.Contains(fmt.Sprint(response), "最新前置任务") {
+		t.Fatal("refresh missed the new dependency", response)
+	}
+	upstreamReady.Store(false)
+	native("CollabRead", `{"field":"dependencies","before":"9223372036854775808"}`, 422)
+	native("CollabRead", `{"field":"dependencies","before":"0","task":"other"}`, 403)
 	g.beginPanelTurn(g.turn.Load().summary)
 	ref = g.turn.Load().ref
 	base = loads.Load()

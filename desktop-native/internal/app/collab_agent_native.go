@@ -333,6 +333,23 @@ func panelReadTool(n string) bool {
 }
 
 func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r nativeRequest) (int, any) {
+	// The native schema accepts "0" for the first page. CollabPanel expects
+	// an absent cursor there and a positive submission version on later pages.
+	cursor := r.str("before")
+	var before *collab.Int64
+	if r.Tool == "CollabRead" || r.Tool == "CollabReadWorkspace" {
+		if cursor == "0" {
+			cursor = ""
+		}
+		if cursor != "" {
+			v, err := strconv.ParseInt(cursor, 10, 64)
+			if err != nil || v <= 0 || strconv.FormatInt(v, 10) != cursor {
+				return 422, nil
+			}
+			n := collab.Int64(v)
+			before = &n
+		}
+	}
 	switch r.Tool {
 	case "CollabOpen":
 		if !r.fields("tab") {
@@ -340,7 +357,7 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 		}
 		return a.runPanelCommand(ctx, g, panelCommand{Thread: g.thread, Action: "open", Tab: r.str("tab")}, t)
 	case "CollabSearch", "CollabReadWorkspace":
-		op := workspaceOperation{Project: r.str("project"), Task: r.str("task"), Cursor: r.str("cursor"), Before: r.str("before"), turn: t}
+		op := workspaceOperation{Project: r.str("project"), Task: r.str("task"), Cursor: r.str("cursor"), Before: cursor, turn: t}
 		if r.Tool == "CollabSearch" {
 			if !r.fields("project", "cursor", "refresh") {
 				return 403, nil
@@ -371,15 +388,6 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 	default:
 		return a.nativeWrite(ctx, g, t, r)
 	}
-	var before *collab.Int64
-	if cursor := r.str("before"); cursor != "" {
-		v, e := strconv.ParseInt(cursor, 10, 64)
-		if e != nil || v < 0 {
-			return 400, nil
-		}
-		n := collab.Int64(v)
-		before = &n
-	}
 	id, d, snap, err := g.resolvePage(ctx, before)
 	if err != nil {
 		return 403, nil
@@ -393,7 +401,7 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 		if deps, ok := fields["dependencies"].([]map[string]string); field == "dependencies" && ok {
 			view["dependencyCount"] = len(deps)
 		}
-		if d.NextBefore != nil {
+		if d.NextBefore != nil && field != "dependencies" {
 			view["nextBefore"] = strconv.FormatInt(int64(*d.NextBefore), 10)
 		}
 		if field == "attachments" {

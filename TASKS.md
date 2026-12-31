@@ -788,3 +788,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2026-12-30 14:28 · COLLAB-WS · 本地实现和定向验证完成。未重启日常实例，未连接真实协同项目或模型。
 2026-12-31 09:44 · COLLAB-ALL · 修复默认全部工具时原生协同未装配，保留手选限制，验证桌面发送及双后端。
 2026-12-31 09:48 · COLLAB-ALL · 本地修复和定向验证完成，准备独立测试安装包，不操作日常实例。
+2026-12-31 11:43 · COLLAB-CURSOR · 核查 CollabRead 刷新依赖时的拒绝，修正首页游标并验证授权隔离。
+2026-12-31 11:45 · COLLAB-CURSOR · 本地修复与定向回归完成，真实节点数据未核查。
