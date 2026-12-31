@@ -656,10 +656,6 @@ func (v centerControls) history(a *App, t centerTeam) {
 	}
 	d := s.draft(t)
 	if s.view.Resources {
-		if d.text != s.resources.lastText {
-			s.resources.lastText = d.text
-			a.centerPickerChanged(s, t, d.text)
-		}
 		a.centerBotPanel(c, p, s, t)
 		a.centerUploadUI(c, p, s, t)
 		a.centerPickerUI(c, p, s, t)
@@ -706,6 +702,9 @@ func (v centerControls) history(a *App, t centerTeam) {
 		field := ui.TextAreaBase(c.Key("message"), &d.text)
 		key := a.composerSendKey()
 		composerTextField(field, p, text, false, 9.8).Label(text).FillWidth().OnTextKey(func(k ui.TextKey) bool {
+			if !k.Composing() && a.centerCompletionKey(s, t, k) {
+				return true
+			}
 			if k.Composing() || kbSFormat(k.Mods, k.Key) != key {
 				return false
 			}
@@ -713,13 +712,19 @@ func (v centerControls) history(a *App, t centerTeam) {
 			return true
 		})
 		w3Field(field)
+		if s.view.Resources {
+			a.centerCompletionUI(c, p, s, t, form, field)
+		}
 		a.composerToolbar(c).Children(func() {
 			if s.view.Resources {
 				if mgBtn(c.Key("local"), p, btnOpt{V: btnGhost, Sm: true, Icon: cpIcPlus, IconOnly: true, Label: centerL("localFiles", "Add files")}).Clicked() {
 					a.centerPickLocal(s, t, false)
 				}
 				if centerButton(c, p, "mention", centerL("mentionTeam", "@ Mention"), btnGhost, false) {
-					a.centerOpenPicker(s, t, "@", "")
+					s.insertCenterTrigger(t, field, "@")
+				}
+				if centerButton(c, p, "forge", centerL("quickGitea", "# Gitea"), btnGhost, false) {
+					s.insertCenterTrigger(t, field, "#")
 				}
 				if centerButton(c, p, "references", centerL("projectRefs", "Project references"), btnGhost, false) {
 					a.centerOpenPicker(s, t, "project", "")
@@ -737,7 +742,8 @@ func (v centerControls) history(a *App, t centerTeam) {
 func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botIMRow) {
 	c, p, s := v.c, v.p, v.s
 	seq := strconv.FormatInt(m.Seq, 10)
-	a.botIMRowFrame(c, p, row, seq, botIMMaxPct, false, nil, func() {
+	menus := v.messageMenus(a, t, m, seq, row.head && !row.s.self)
+	a.botIMRowFrame(c, p, row, t.ID+":"+t.Generation+":"+seq, botIMMaxPct, false, menus, nil, func() {
 		if row.head {
 			ui.Text(c, centerTime(m.At)).FontSize(textXs).TextColor(p.MutedForeground).AlignSelf(botIMBubbleAlign(row.s.self))
 		}
@@ -750,6 +756,10 @@ func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botI
 		}
 		if m.Text != "" {
 			bubble, fg := botIMBubbleFrame(c, p, row)
+			if menus.body != nil {
+				// The selectable bubble otherwise offers only its editing menu.
+				bubble.ContextMenu(menus.body)
+			}
 			bubble.Children(func() { a.botIMText(c, p, m.Text, fg, row.s.self) })
 		}
 		if m.UnavailableRefs > 0 {

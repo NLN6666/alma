@@ -495,7 +495,7 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 	if !r.s.self {
 		widgets = botIMWidgets(r.msg)
 	}
-	a.botIMRowFrame(c, p, r, r.msg.ID, botIMBodyPct(r), herdrChats || len(widgets) > 0, func(hovered bool) {
+	a.botIMRowFrame(c, p, r, r.msg.ID, botIMBodyPct(r), herdrChats || len(widgets) > 0, botIMRowMenus{}, func(hovered bool) {
 		a.botIMActions(c, p, ts, r, hovered)
 	}, func() {
 		if botIMHasBubble(r.msg) {
@@ -534,8 +534,12 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 	})
 }
 
-// Only local thread rows own message actions and executable content.
-func (a *App) botIMRowFrame(c *ui.Context, p *theme.Palette, r *botIMRow, id string, width float32, cards bool, actions func(bool), body func()) {
+type botIMRowMenus struct {
+	avatar, body func(*ui.Menu)
+}
+
+// The caller supplies any context menus; this frame only lays out the row.
+func (a *App) botIMRowFrame(c *ui.Context, p *theme.Palette, r *botIMRow, id string, width float32, cards bool, menus botIMRowMenus, actions func(bool), body func()) {
 	ui.Column(c.Key("im-row-" + id)).Shrink(0).Children(func() {
 		if r.sep != "" {
 			ui.Row(c.Key("im-sep")).Padding(6.5, 0, 6.5, 0).Justify(ui.Center).Children(func() {
@@ -556,6 +560,9 @@ func (a *App) botIMRowFrame(c *ui.Context, p *theme.Palette, r *botIMRow, id str
 				// its column on the group's head only.
 				slot := ui.Box(c.Key("im-av")).Width(botIMAvatar).Shrink(0)
 				if r.head {
+					if menus.avatar != nil {
+						slot.ContextMenu(menus.avatar)
+					}
 					a.botPicNeed(r.s.avatar)
 					slot.Children(func() {
 						botAvatar(c.Key("av"), p, r.s.avatar, r.s.color, botIMSeed(r.s), botIMAvatar, false)
@@ -563,6 +570,9 @@ func (a *App) botIMRowFrame(c *ui.Context, p *theme.Palette, r *botIMRow, id str
 				}
 			}
 			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(width)
+			if menus.body != nil {
+				col.ContextMenu(menus.body)
+			}
 			named := r.head && !r.s.self && !r.dm && r.s.name != ""
 			if cards || named && r.s.ran != "" {
 				col.AlignItems(ui.Start) // the cards' or the name's width doesn't stretch a short bubble

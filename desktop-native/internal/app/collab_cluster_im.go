@@ -139,7 +139,7 @@ func (a *App) sharedRoomIM(c *ui.Context, p *theme.Palette, g *projectCluster, s
 			if e.reply != nil && botIMTableRe.MatchString(e.text) {
 				width = 100
 			}
-			a.botIMRowFrame(c, p, row, e.id, width, false, nil, func() {
+			a.botIMRowFrame(c, p, row, e.id, width, false, botIMRowMenus{}, nil, func() {
 				if r := e.reply; r != nil && r.Status != "done" {
 					status := swarmLabels[r.Status]
 					expired := g.view.Now.Sub(row.t) >= 5*time.Minute

@@ -46,14 +46,16 @@ type centerReader struct {
 	proof                    centerCommand
 }
 type centerResources struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	picker   centerPicker
-	upload   centerUpload
-	bots     centerBots
-	detail   *centerDetail
-	bindings bool
-	lastText string
+	ctx            context.Context
+	cancel         context.CancelFunc
+	picker         centerPicker
+	upload         centerUpload
+	bots           centerBots
+	detail         *centerDetail
+	bindings       bool
+	lastText       string
+	caretAfterEdit int
+	restoreCaret   bool
 }
 
 func (u *centerResources) reset() {
@@ -190,7 +192,11 @@ func (r centerReader) resolve(ctx context.Context, ref centerRef, ai bool) (cent
 			title := b.Title
 			b.Title = ""
 			if b == ref {
-				return centerResource{Ref: b, Title: title}, nil
+				out := centerResource{Ref: b, Title: title}
+				if !ai && b.Kind == "member" {
+					out.Body = r.memberInfo(b)
+				}
+				return out, nil
 			}
 		}
 		return empty, errCenterResource

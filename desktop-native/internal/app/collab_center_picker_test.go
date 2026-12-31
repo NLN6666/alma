@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/collab"
@@ -67,16 +68,13 @@ func centerPickerClick(t *testing.T, view *ui.Tester, label string) {
 func TestCollabCenterPickerNativeMentions(t *testing.T) {
 	a, s, team, posts := centerPickerFixture(t)
 	draft := s.draft(team)
-	p := theme.Light()
+	p := theme.Dark()
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			if ui.TextInputBase(c.Key("picker-test-compose"), &draft.text).Label("Compose").Height(34).FillWidth().Changed() {
-				a.centerPickerChanged(s, team, draft.text)
-			}
-			a.centerPickerUI(c, p, s, team)
+		ui.Column(c).Fill().Background(p.Background).Children(func() {
+			a.centerConversation(c, p, s, team, func(q centerCommand) { t.Fatalf("unexpected dispatch %s", q.Op) })
 		})
 	}, 700, 460)
-	centerPickerClick(t, tt, "Compose")
+	centerPickerClick(t, tt, "Message")
 	tt.Type("Please review @every")
 	tt.Frame()
 	tt.Frame()
@@ -87,7 +85,7 @@ func TestCollabCenterPickerNativeMentions(t *testing.T) {
 	if len(draft.refs) != 1 || draft.refs[0].Kind != "everyone" || draft.refs[0].Project != s.project || draft.text != "Please review " {
 		t.Fatalf("mention must attach a team-scoped ref without rewriting the prose: %+v", draft)
 	}
-	if _, ok := tt.Find("Close picker"); ok {
+	if _, ok := tt.Find("Add @everyone"); ok {
 		t.Fatal("picker stayed open after a resolved mention")
 	}
 }
@@ -264,7 +262,8 @@ func TestCollabCenterPickerGitLinkAndRange(t *testing.T) {
 	if got := centerPickerGitLink("https://gitea.test/mo/demo/settings https://user:secret@gitea.test/mo/demo/pulls/4"); got != "" {
 		t.Fatalf("unstructured/credential-bearing link produced a suggestion: %q", got)
 	}
-	if got := centerPickerMention("mail somebody@example.test"); got != "" {
+	const email = "mail somebody@example.test"
+	if got := centerCompletionAt(email, utf8.RuneCountInString(email)).token; got != "" {
 		t.Fatalf("email address became a typed mention: %q", got)
 	}
 	code := centerRef{Kind: "code", Project: "linked", Repo: "mo/demo", Version: "commit", Anchor: "binding", Path: "main.go"}

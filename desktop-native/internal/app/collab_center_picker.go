@@ -6,8 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -22,8 +20,8 @@ type centerPicker struct {
 	open, automatic, attaching bool
 	project, kind, query       string
 	provider                   string
-	lastMention, lastLink      string
-	mentionToken               string
+	lastLink                   string
+	quick                      centerCompletion
 	parent, rangeFile          centerRef
 	firstLine, lastLine        string
 	results, parentRows        []centerRef
@@ -53,7 +51,7 @@ func (p *centerPicker) openFor(project, kind, query string) {
 	p.cancel()
 	p.open, p.automatic = true, false
 	p.project, p.kind, p.query = project, kind, query
-	p.provider, p.mentionToken = "", ""
+	p.provider, p.quick = "", centerCompletion{}
 	p.resetResults()
 }
 
@@ -66,7 +64,7 @@ func (p *centerPicker) resetResults() {
 func (p *centerPicker) close() {
 	p.cancel()
 	p.resetResults()
-	p.open, p.automatic, p.mentionToken = false, false, ""
+	p.open, p.automatic, p.quick = false, false, centerCompletion{}
 }
 
 func (a *App) centerPickerQueue(s *centerState, t centerTeam, delay time.Duration, read func(context.Context) (centerResource, error), apply func(centerResource, error)) {
@@ -145,9 +143,6 @@ func (a *App) centerOpenPicker(s *centerState, t centerTeam, kind, query string)
 	}
 	if kind == "" {
 		kind = "project"
-	}
-	if kind == "@" {
-		kind = "mention"
 	}
 	project := t.defaultProject(s.project)
 	if centerPickerHomeKind(kind) {
@@ -243,6 +238,15 @@ func (a *App) centerPickerResolve(s *centerState, t centerTeam, ref centerRef, b
 			return
 		}
 		resolved := centerPickerResolved(out)
+		if p.quick.token != "" {
+			if s.draft(t).text != p.quick.text {
+				p.close()
+				return
+			}
+			if ref.Kind == "member" && ref.Title != "" {
+				resolved.Title = ref.Title
+			}
+		}
 		if browse {
 			p.parent, p.rangeFile = resolved, centerRef{}
 			p.query = ""
@@ -253,13 +257,8 @@ func (a *App) centerPickerResolve(s *centerState, t centerTeam, ref centerRef, b
 			p.status = "add"
 			return
 		}
-		if p.mentionToken != "" {
-			// Names and titles belong to the chip, not the transmitted prose.
-			d := s.draft(t)
-			if centerPickerMention(d.text) == p.mentionToken {
-				d.text = strings.TrimSuffix(d.text, p.mentionToken)
-			}
-			p.lastMention = ""
+		if p.quick.token != "" {
+			s.replaceCompletion(t, "")
 		}
 		p.close()
 	})
@@ -286,25 +285,6 @@ func centerPickerLineRef(ref centerRef, first, last string) (centerRef, bool) {
 	}
 	ref.Kind, ref.Start, ref.End = "lines", start, end
 	return ref, true
-}
-
-func centerPickerMention(text string) string {
-	i := strings.LastIndexByte(text, '@')
-	if i < 0 || len(text)-i > 128 {
-		return ""
-	}
-	if i > 0 {
-		r, _ := utf8.DecodeLastRuneInString(text[:i])
-		if !unicode.IsSpace(r) && !strings.ContainsRune("([{,;:，；：、（【", r) {
-			return ""
-		}
-	}
-	for _, r := range text[i+1:] {
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) && !strings.ContainsRune("_.-", r) {
-			return ""
-		}
-	}
-	return text[i:]
 }
 
 var centerPickerURL = regexp.MustCompile(`https://[^\s<>"'` + "`" + `\x{3000}\x{3002}\x{ff0c}\x{ff09}\x{3011}]+`)
@@ -357,25 +337,26 @@ urls:
 	return last
 }
 
-func (a *App) centerPickerChanged(s *centerState, t centerTeam, text string) {
+func (a *App) centerPickerChanged(s *centerState, t centerTeam, text string, caret int) {
 	if !a.centerCurrent(s, t) {
 		return
 	}
 	p := &s.resources.picker
-	mention, link := centerPickerMention(text), centerPickerGitLink(text)
-	newMention, newLink := mention != p.lastMention, link != p.lastLink
-	p.lastMention, p.lastLink = mention, link
+	link := centerPickerGitLink(text)
+	newLink := link != p.lastLink
+	p.lastLink = link
 	if p.open && !p.automatic {
 		return
 	}
+	if q := centerCompletionAt(text, caret); q.token != "" {
+		a.startCenterCompletion(s, t, q)
+		return
+	}
 	switch {
-	case newMention && mention != "":
-		p.openFor(s.project, "mention", mention[1:])
-		p.automatic, p.mentionToken = true, mention
 	case newLink && link != "":
 		p.openFor(t.defaultProject(s.project), "link", link)
 		p.automatic = true
-	case p.open && p.automatic && (p.kind == "mention" && newMention || p.kind == "link" && newLink):
+	case p.open && p.automatic && (p.quick.token != "" || newLink):
 		p.close()
 		return
 	default:

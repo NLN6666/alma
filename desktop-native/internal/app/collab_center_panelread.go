@@ -95,9 +95,16 @@ func (r centerReader) panelKnowledge(ctx context.Context, project, cursor string
 }
 
 func (r centerReader) panelWalkKnowledge(ctx context.Context, project string, ai bool, visit func(collab.KnowledgeFile) bool) error {
+	return r.panelWalkKnowledgePages(ctx, project, ai, 0, visit)
+}
+
+func (r centerReader) panelWalkKnowledgePages(ctx context.Context, project string, ai bool, limit int, visit func(collab.KnowledgeFile) bool) error {
 	var cursor string
 	seen := make(map[string]struct{})
-	for ctx.Err() == nil {
+	for n := 0; ctx.Err() == nil; n++ {
+		if limit > 0 && n == limit {
+			return nil
+		}
 		page, err := r.panelKnowledge(ctx, project, cursor, ai)
 		if err != nil {
 			return errCenterResource
@@ -117,6 +124,30 @@ func (r centerReader) panelWalkKnowledge(ctx context.Context, project string, ai
 		seen[cursor] = struct{}{}
 	}
 	return errCenterResource
+}
+
+func (r centerReader) panelWalkProjectAttachments(ctx context.Context, project string, visit func(collab.AttachmentView) bool) error {
+	desc, err := r.panelDescription(ctx, project, false)
+	if err != nil {
+		return errCenterResource
+	}
+	announcements, err := r.client.ProjectAnnouncements(ctx, project)
+	if err != nil {
+		return errCenterResource
+	}
+	for _, file := range desc.Attachments {
+		if centerPanelID(file.FileID) && !visit(file) {
+			return nil
+		}
+	}
+	for _, announcement := range announcements.Items {
+		for _, file := range announcement.Attachments {
+			if centerPanelID(file.FileID) && !visit(file) {
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 func (r centerReader) panelCatalog(ctx context.Context, project, kind, query string) ([]centerRef, error) {
@@ -165,24 +196,10 @@ func (r centerReader) panelCatalog(ctx context.Context, project, kind, query str
 		}
 	case "file", "knowledge":
 		if kind == "file" {
-			desc, err := r.panelDescription(ctx, project, false)
-			if err != nil {
+			if err := r.panelWalkProjectAttachments(ctx, project, func(file collab.AttachmentView) bool {
+				return add(centerRef{Kind: kind, Project: project, ID: file.FileID, Title: file.Name})
+			}); err != nil {
 				return nil, errCenterResource
-			}
-			announcements, err := r.client.ProjectAnnouncements(ctx, project)
-			if err != nil {
-				return nil, errCenterResource
-			}
-			addFiles := func(files []collab.AttachmentView) {
-				for _, file := range files {
-					if centerPanelID(file.FileID) && !add(centerRef{Kind: kind, Project: project, ID: file.FileID, Title: file.Name}) {
-						break
-					}
-				}
-			}
-			addFiles(desc.Attachments)
-			for _, announcement := range announcements.Items {
-				addFiles(announcement.Attachments)
 			}
 		}
 		if len(refs) < centerPanelCatalogLimit {

@@ -126,7 +126,7 @@ func centerPickerSelect(c *ui.Context, p *theme.Palette, value *string, choices 
 
 func (a *App) centerPickerUI(c *ui.Context, p *theme.Palette, s *centerState, t centerTeam) {
 	picker := &s.resources.picker
-	if !picker.open || !s.view.Resources || !a.centerCurrent(s, t) {
+	if !picker.open || picker.quick.token != "" || !s.view.Resources || !a.centerCurrent(s, t) {
 		return
 	}
 	if !t.bound(s.project, picker.project) {
@@ -146,7 +146,7 @@ func (a *App) centerPickerUI(c *ui.Context, p *theme.Palette, s *centerState, t 
 		ui.Row(c.Key("filters")).FillWidth().Gap(6).Children(func() {
 			wasKind := picker.kind
 			if centerPickerSelect(c.Key("kind"), p, &picker.kind, centerPickerKinds[:], centerL("pickerType", "Reference type"), centerPickerKindName) {
-				picker.automatic, picker.mentionToken = false, ""
+				picker.automatic = false
 				if centerPickerHomeKind(picker.kind) {
 					picker.project = s.project
 				} else if centerPickerHomeKind(wasKind) {
