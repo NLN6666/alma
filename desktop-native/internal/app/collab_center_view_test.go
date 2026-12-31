@@ -3,6 +3,7 @@
 package app
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -57,7 +58,7 @@ func TestCollabCenterMyGo(t *testing.T) {
 	}
 	command := func(want centerCommand) {
 		t.Helper()
-		if len(commands) != 1 || commands[0] != want {
+		if len(commands) != 1 || !reflect.DeepEqual(commands[0], want) {
 			t.Fatalf("want action %v, got %v", want, commands)
 		}
 		commands = commands[:0]
@@ -92,7 +93,8 @@ func TestCollabCenterMyGo(t *testing.T) {
 	s.bound, s.connected = true, true
 	s.discoverable = true
 	s.view = centerView{
-		User: "my-user", Device: "desk", AlmaID: "alma-id", Now: now,
+		Resources: true,
+		User:      "my-user", Device: "desk", AlmaID: "alma-id", Now: now,
 		Devices: []centerDevice{
 			{User: "my-user", Device: "desk", Name: "Desk", Online: true, Until: now.Add(time.Minute)},
 			{User: "other-user", Device: "laptop", Name: "Laptop", Online: true, Discoverable: true, Until: now.Add(time.Minute)},
@@ -188,20 +190,19 @@ func TestCollabCenterMyGo(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	frame()
 	command(centerCommand{Op: "send", Team: "team", Text: "Keyboard send"})
-	click("Project file ID (optional)")
-	click("Project file ID (optional)")
-	tt.Type(file)
+	b := centerRefBatch{{Kind: "file", Project: s.project, ID: file}}
+	s.draft(s.view.Teams[0]).refs = []centerRef{b[0]}
 	saved := s.view.Teams[0]
 	s.view.Teams[0] = centerTeam{ID: "second", Generation: "other", Name: "Another team"}
 	s.selected = "second"
 	frame()
-	if *s.draft(s.view.Teams[0]) != (centerDraft{}) {
+	if !reflect.DeepEqual(*s.draft(s.view.Teams[0]), centerDraft{}) {
 		t.Fatal("draft crossed teams")
 	}
 	s.view.Teams[0], s.selected = saved, saved.ID
 	frame()
 	click("Send to team")
-	command(centerCommand{Op: "send", Team: "team", Text: "Keyboard send", Attachment: file})
+	command(centerCommand{Op: "send", Team: "team", Text: "Keyboard send", Refs: &b})
 
 	for seq := int64(3); seq <= 50; seq++ {
 		s.messages = append(s.messages, centerMessage{Seq: seq, Device: "laptop", Text: "Earlier messages", At: now})
@@ -398,10 +399,10 @@ func TestCollabCenterDraftLifetime(t *testing.T) {
 	if s.draft(a).text != "" || s.draft(b).text != "other" {
 		t.Fatal("wrong draft removed on leave")
 	}
-	s.draft(a).attachment = "old reference"
+	s.draft(a).refs = []centerRef{{Kind: "file", ID: "old"}}
 	a.Generation = "rejoined"
 	s.pruneDrafts(centerView{Teams: []centerTeam{a, b}})
-	if s.draft(a).attachment != "" {
+	if len(s.draft(a).refs) != 0 {
 		t.Fatal("attachment crossed membership")
 	}
 	s.disconnect()

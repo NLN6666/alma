@@ -36,8 +36,11 @@ describe('collabCodeContract', () => {
         }
     });
 
-    it('keeps GitHub strictly scoped to read-only PR kinds and rejects host/repo traversal', () => {
-        for (const kind of ['branches', 'tree', 'blob', 'commits', 'commit', 'issues', 'issue', 'reviews', 'push']) {
+    it('allows pinned repository reads but rejects unsupported operations and host/repo traversal', () => {
+        for (const kind of ['commits', 'commit', 'issues', 'issue', 'reviews', 'center_tree', 'center_blob', 'center_revision']) {
+            expect(githubCodeQuerySchema.safeParse({host: 'https://github.test', repo: 'team/demo', repository: '202', kind}).success).toBe(true);
+        }
+        for (const kind of ['branches', 'tree', 'blob', 'push', 'merge', 'review_create']) {
             expect(
                 githubCodeQuerySchema.safeParse({
                     host: 'https://github.test',

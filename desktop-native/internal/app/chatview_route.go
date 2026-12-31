@@ -79,6 +79,11 @@ func (a *App) cvRoute() string {
 
 // cvEnter shows a route without recording history.
 func (a *App) cvEnter(route string) {
+	if strings.HasPrefix(a.cv.page, centerChatPrefix) && route != a.cv.page {
+		for _, s := range a.collab.centers {
+			s.resources.reset()
+		}
+	}
 	a.cvTeamRoute(route) // chatview_team.go: open/close the /ws/team socket
 	if strings.HasPrefix(route, "/") {
 		a.openThread("")

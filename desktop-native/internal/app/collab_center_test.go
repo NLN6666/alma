@@ -117,11 +117,16 @@ func TestCollabCenterPanel(t *testing.T) {
 	}
 	do(b, centerCommand{Op: "accept", Invite: b.v.Invites[0].ID})
 	do(a, centerCommand{Op: "offline"})
-	send := centerCommand{Op: "send", Team: team, Text: "组织者离线", ClientMessageID: qwPaUUID()}
+	seat, _ := b.v.team(team)
+	if !b.v.Resources || seat.defaultProject(cfg.Project) != cfg.Project {
+		t.Fatal("missing Center team resources")
+	}
+	refs := centerRefBatch{{Kind: "project", Project: cfg.Project}, {Kind: "member", Project: cfg.Project, ID: a.v.User, Device: a.v.Device}}
+	send := centerCommand{Op: "send", Team: team, Text: "组织者离线", ClientMessageID: qwPaUUID(), Refs: &refs, Revision: &seat.Revision}
 	do(b, send)
 	do(b, send)
 	do(b, centerCommand{Op: "sync", Team: team})
-	if len(b.v.Messages) != 1 || b.v.Messages[0].Text != send.Text || !b.v.Messages[0].CanRetract {
+	if len(b.v.Messages) != 1 || b.v.Messages[0].Text != send.Text || len(b.v.Messages[0].Refs) != 2 || b.v.Messages[0].Refs[1] != refs[1] || !b.v.Messages[0].CanRetract {
 		t.Fatal("idempotent send or receipt failed")
 	}
 	for _, op := range []string{"delivered", "read", "retract"} {
@@ -200,7 +205,7 @@ func TestCollabCenterNativeLifecycle(t *testing.T) {
 	i, _, _ := swarmFixture(t)
 	var profile, firstSend string
 	team := centerTeam{ID: qwPaUUID(), Name: "A", Generation: qwPaUUID()}
-	v := centerView{User: i.User, Project: i.Project, AlmaID: qwPaUUID(), Device: qwPaUUID(), Presence: qwPaUUID(), Now: time.Now()}
+	v := centerView{Resources: true, User: i.User, Project: i.Project, AlmaID: qwPaUUID(), Device: qwPaUUID(), Presence: qwPaUUID(), Now: time.Now()}
 	v.Until = v.Now.Add(45 * time.Second)
 	team.Members = []centerMember{{User: i.User, Device: v.Device}}
 	v.Devices = []centerDevice{{User: i.User, Device: v.Device, Name: "A", Online: true}}
@@ -232,6 +237,9 @@ func TestCollabCenterNativeLifecycle(t *testing.T) {
 				}
 				profile = q.Profile
 			case "send":
+				if q.Revision == nil || *q.Revision != 0 || q.Refs == nil || len(*q.Refs) != 1 || (*q.Refs)[0].Kind != "project" {
+					t.Error("lost pinned reference or revision on retry")
+				}
 				if q.Generation != team.Generation || q.ClientMessageID == "" {
 					t.Error("missing scoped send identity")
 				}
@@ -343,7 +351,15 @@ func TestCollabCenterNativeLifecycle(t *testing.T) {
 	}
 	do(s.registration())
 	do(centerCommand{Op: "select", Team: team.ID})
-	do(centerCommand{Op: "send", Team: team.ID, Text: "private"})
+	s.view.Resources = false
+	batch := centerRefBatch{{Kind: "project", Project: i.Project}}
+	send := centerCommand{Op: "send", Team: team.ID, Text: "private", Refs: &batch}
+	do(send)
+	if s.status != centerUpgrade() || s.pending != nil {
+		t.Fatal("old server accepted structured send")
+	}
+	s.view.Resources = true
+	do(send)
 	if s.connected || s.pending == nil || len(s.messages) != 0 {
 		t.Fatal("unacknowledged write shown as received")
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -70,9 +71,19 @@ func (a *App) centerChatPage(c *ui.Context, p *theme.Palette) {
 }
 
 func (a *App) centerConversation(c *ui.Context, p *theme.Palette, s *centerState, t centerTeam, dispatch func(centerCommand)) {
+	if s.selected == t.ID && s.resources.ctx == nil && s.ctx != nil {
+		s.resources.ctx, s.resources.cancel = context.WithCancel(s.ctx)
+	}
 	ui.Row(c.Key("header")).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 16).Children(func() {
 		ui.Text(c, t.Name).FontWeight(600).TextColor(p.Foreground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		d6Xs(c, p, a.roomProjectName(s.project)).MaxLines(1).Ellipsis("…")
+		if s.view.Resources {
+			if centerButton(c, p, "projects", a.roomProjectName(t.defaultProject(s.project))+" ▾", btnOutline, s.selected != t.ID) {
+				s.resources.bindings = !s.resources.bindings
+				s.resources.detail = nil
+			}
+		} else {
+			d6Xs(c, p, a.roomProjectName(s.project)).MaxLines(1).Ellipsis("…")
+		}
 		if centerButton(c, p, "refresh", centerL("refresh", "Refresh center"), btnGhost, s.busy) {
 			dispatch(centerCommand{Op: "pulse"})
 		}
@@ -80,7 +91,7 @@ func (a *App) centerConversation(c *ui.Context, p *theme.Palette, s *centerState
 	if s.status != "" {
 		centerHint(c, p, s.status)
 	}
-	if s.pending != nil && s.pending.Team == t.ID && s.pending.Op == "send" && centerButton(c, p, "retry", centerL("retry", "Retry the same request"), btnOutline, s.busy) {
+	if s.pending != nil && s.pending.Team == t.ID && centerButton(c, p, "retry", centerL("retry", "Retry the same request"), btnOutline, s.busy) {
 		dispatch(centerCommand{Op: "retry"})
 	}
 	if s.selected != t.ID {
@@ -95,7 +106,28 @@ func (a *App) centerConversation(c *ui.Context, p *theme.Palette, s *centerState
 	for _, d := range s.view.Devices {
 		v.devices[d.Device] = d
 	}
-	col := ui.Column(c.Key("conversation")).Grow(1).MinHeight(0).Gap(6).Padding(0, 0, 10, 0)
-	cmpInColumnW(col, cgListPadR, a.ccwMaxW(), a.paneComposerW(col, false))
-	col.Children(func() { v.history(a, t) })
+	host := ui.Row(c.Key("team-workspace")).Grow(1).FillWidth().MinHeight(0)
+	host.Children(func() {
+		side := s.resources.detail != nil || s.resources.bindings
+		narrow := host.Bounds().W > 0 && host.Bounds().W < 760
+		if !side || !narrow {
+			col := ui.Column(c.Key("conversation")).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Gap(6).Padding(0, 0, 10, 0)
+			cmpInColumnW(col, cgListPadR, a.ccwMaxW(), a.paneComposerW(col, side))
+			if !webBuild && s.view.Resources {
+				if paths := col.DroppedFiles(); len(paths) > 0 {
+					a.centerDrop(s, t, paths)
+				}
+			}
+			col.Children(func() { v.history(a, t) })
+		}
+		if side {
+			pane := ui.Scroll(c.Key("team-detail")).FillHeight().MinHeight(0).Border(1, p.Border).Padding(12).Gap(8)
+			if narrow {
+				pane.FillWidth()
+			} else {
+				pane.Width(340).Shrink(0)
+			}
+			pane.Children(func() { v.resourcePanel(a, t) })
+		}
+	})
 }

@@ -59,4 +59,26 @@ describe('Gitea code via a pinned, read-only CLI', () => {
     it.each([[429, 'limit'], [403, 'denied'], [404, 'denied'], [401, 'login'], [500, 'offline']])('classifies HTTP %s without copying stderr', async (status, error) => {
         expect(await readGitea(target, new AbortController().signal, async () => ({ code: 1, stderr: `HTTP ${status} private`, stdout: 'private' }))).toEqual({ error });
     });
+    it('does not request reviews or disclose draft reviews without a public repository', async () => {
+        const denied = reader(k => k === '' ? { ...metadata, private: true } : undefined);
+        expect(await denied.read({ kind: 'reviews', publicOnly: true, head, base })).toEqual({ error: 'denied' });
+        expect(denied.calls).not.toContain('/pulls/4');
+        const r = reader(k => k === '' ? { ...metadata, private: false } :
+            k.startsWith('/pulls/4/reviews?') ? [
+                { user: { login: 'reviewer' }, state: 'PENDING', body: 'draft', commit_id: head, stale: false },
+                { user: { login: 'reviewer' }, state: 'COMMENT', body: 'published', commit_id: head, stale: false },
+            ] : undefined);
+        expect(await r.read({ kind: 'reviews', publicOnly: true, head, base }))
+            .toMatchObject({ rows: [{ note: `${head}\npublished` }] });
+    });
+    it('resolves an exact tree entry after the first page without using a forge path from the query', async () => {
+        const endpoint = `/git/trees/${head}`;
+        const first = Array.from({ length: 50 }, (_, i) => ({ path: `file-${i}`, type: 'blob', mode: '100644', sha: base }));
+        const r = reader(k => k === `${endpoint}?per_page=50&page=1` ? { sha: head, total_count: 51, truncated: true, tree: first } :
+            k === `${endpoint}?per_page=50&page=2` ? { sha: head, total_count: 51, tree: [{ path: 'wanted', type: 'blob', mode: '100644', sha: base }] } :
+                undefined);
+        expect(await r.read({ kind: 'center_tree', ref: head, entry: 'wanted' }))
+            .toMatchObject({ rows: [{ label: 'wanted', ref: base, kind: 'center_blob' }] });
+        expect(r.calls).toContain(`${endpoint}?per_page=50&page=2`);
+    });
 });

@@ -13,29 +13,34 @@ import (
 // Profile proves possession of a local binding. Neither Profile nor Presence
 // is a directory address; both stay out of the UI and invitations.
 type centerCommand struct {
-	User             string           `json:"user"`
-	Op               string           `json:"op"`
-	Profile          string           `json:"profile"`
-	Device           string           `json:"device,omitempty"`
-	Presence         string           `json:"presence,omitempty"`
-	Name             string           `json:"name,omitempty"`
-	Discoverable     bool             `json:"discoverable"`
-	Team             string           `json:"team,omitempty"`
-	Target           string           `json:"target,omitempty"`
-	Invite           string           `json:"invite,omitempty"`
-	Text             string           `json:"text,omitempty"`
-	ClientMessageID  string           `json:"clientMessageId,omitempty"`
-	After            int64            `json:"after,string,omitempty"`
-	Seq              int64            `json:"seq,string,omitempty"`
-	Attachment       string           `json:"attachment,omitempty"`
-	Generation       string           `json:"generation,omitempty"`
-	TargetGeneration string           `json:"targetGeneration,omitempty"`
-	Migration        *centerMigration `json:"migration,omitempty"`
+	User             string                       `json:"user"`
+	Op               string                       `json:"op"`
+	Profile          string                       `json:"profile"`
+	Device           string                       `json:"device,omitempty"`
+	Presence         string                       `json:"presence,omitempty"`
+	Name             string                       `json:"name,omitempty"`
+	Discoverable     bool                         `json:"discoverable"`
+	Team             string                       `json:"team,omitempty"`
+	Target           string                       `json:"target,omitempty"`
+	Invite           string                       `json:"invite,omitempty"`
+	Text             string                       `json:"text,omitempty"`
+	ClientMessageID  string                       `json:"clientMessageId,omitempty"`
+	After            int64                        `json:"after,string,omitempty"`
+	Seq              int64                        `json:"seq,string,omitempty"`
+	Attachment       string                       `json:"attachment,omitempty"`
+	DerivedFrom      int64                        `json:"derivedFrom,string,omitempty"`
+	Generation       string                       `json:"generation,omitempty"`
+	TargetGeneration string                       `json:"targetGeneration,omitempty"`
+	Migration        *centerMigration             `json:"migration,omitempty"`
+	Refs             *centerRefBatch              `json:"refs,omitempty"`
+	Revision         *int64                       `json:"revision,string,omitempty"`
+	Guard            *func(context.Context) error `json:"-"`
 }
 
 type centerView struct {
 	User, Project, AlmaID, Device, Presence, Gateway string
 	Live                                             bool
+	Resources                                        bool
 	Now, Until                                       time.Time
 	Devices                                          []centerDevice
 	Teams                                            []centerTeam
@@ -58,6 +63,8 @@ type centerTeam struct {
 	Revision                    int64 `json:"revision,string"`
 	Imported                    int64 `json:"imported,string"`
 	Members                     []centerMember
+	Projects                    []string
+	DefaultProject              string
 }
 
 type centerMember struct {
@@ -76,9 +83,12 @@ type centerInvite struct {
 type centerMessage struct {
 	Seq                                       int64 `json:"seq,string"`
 	Device, Text, ClientMessageID, Attachment string
+	DerivedFrom                               int64 `json:"derivedFrom,string,omitempty"`
 	At                                        time.Time
 	Retracted, CanRetract                     bool
 	Source                                    string
+	Refs                                      []centerRef
+	UnavailableRefs                           int
 }
 
 func (v centerView) team(id string) (centerTeam, bool) {
@@ -115,7 +125,7 @@ func centerExchange(ctx context.Context, c *collab.Client, project string, q cen
 		cursor := q.After
 		for _, m := range v.Messages {
 			cursor++
-			if m.Seq != cursor || m.Seq > t.Last || (m.Retracted && (m.Text != "" || m.Attachment != "")) {
+			if m.Seq != cursor || m.Seq > t.Last || len(m.Refs)+m.UnavailableRefs > 16 || m.UnavailableRefs < 0 || (m.Retracted && (len(m.Refs)+m.UnavailableRefs > 0 || m.Text != "" || m.Attachment != "")) {
 				return centerView{}, errCenterView
 			}
 		}

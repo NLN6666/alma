@@ -80,4 +80,34 @@ describe('manual GitHub PR reads', () => {
         const f = fixture(k => { if (k === '/pulls/4') c.abort(); });
         expect(await f.read({}, c.signal)).toEqual({ error: 'cancelled' });
     });
+    it('never returns repository content when public verification is absent or changes', async () => {
+        for (const visibility of ['private', 'internal', undefined]) {
+            const f = fixture(k => k === '' ? { ...metadata, private: visibility === 'private', visibility } : undefined);
+            expect(await f.read({ publicOnly: true })).toEqual({ error: 'denied' });
+            expect(f.calls).not.toContain('/pulls/4');
+        }
+        const f = fixture((k, n) => k === '' ? { ...metadata, private: n > 0, visibility: n > 0 ? 'private' : 'public' } : undefined);
+        expect(await f.read({ publicOnly: true, kind: 'diff', head, base })).toEqual({ error: 'denied' });
+        expect(f.calls).toContain('/pulls/4');
+    });
+    it('pins an actual repository tree and excludes symlinks and submodule entries', async () => {
+        const tree = 'c'.repeat(40), blob = 'd'.repeat(40);
+        const objects: Record<string, unknown> = {
+            '': { ...metadata, default_branch: 'main', private: false, visibility: 'public' },
+            '/commits': [{ sha: head, commit: { message: 'commit body', tree: { sha: tree } } }],
+            [`/git/trees/${tree}`]: { sha: tree, tree: [
+                { path: 'readme', sha: blob, mode: '100644', type: 'blob' },
+                { path: 'alias', sha: base, mode: '120000', type: 'blob' },
+                { path: 'submodule', sha: base, mode: '160000', type: 'commit' },
+            ] },
+            [`/git/blobs/${blob}`]: { sha: blob, size: 3, content: 'YWJj', encoding: 'base64' },
+        };
+        const f = fixture(k => objects[k]);
+        expect(await f.read({ publicOnly: true, kind: 'center_revision', number: undefined }))
+            .toMatchObject({ ref: head, rows: [{ ref: tree }] });
+        expect(await f.read({ publicOnly: true, kind: 'center_tree', number: undefined, ref: tree }))
+            .toMatchObject({ rows: [{ label: 'readme', kind: 'center_blob', ref: blob }] });
+        expect(await f.read({ publicOnly: true, kind: 'center_blob', number: undefined, ref: blob }))
+            .toMatchObject({ text: 'abc', ref: blob });
+    });
 });

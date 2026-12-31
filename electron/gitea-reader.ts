@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runCli, type CliRunner } from './board/issues';
 import { parse, readerCli, ReadError } from './collab-code-cli';
+import { readCenterRepo } from './collab-center-repo';
 
 import {
     codeGiteaShaSchema as sha,
@@ -15,7 +16,11 @@ const commit = z.object({ sha, commit: z.object({ message: z.string(), tree: z.o
 const ticket = z.object({ number: id, title: z.string(), state: z.string(), body: z.string().nullish(), html_url: z.string() });
 const pull = ticket.extend({ head: z.object({ sha }), base: z.object({ sha }) });
 const login = z.object({ host: z.string(), user: name, credential_available: z.boolean() });
-type Page = { rows?: Row[]; more?: boolean; text?: string; head?: string; base?: string; ci?: string; empty?: boolean };
+const repository = z.object({
+    id, full_name: z.string(), html_url: z.string(), empty: z.boolean(), default_branch: z.string().optional(),
+    private: z.boolean().optional(), internal: z.boolean().optional(), owner: z.object({ visibility: z.string().optional() }).optional(),
+});
+type Page = { rows?: Row[]; more?: boolean; text?: string; head?: string; base?: string; ci?: string; empty?: boolean; ref?: string };
 function requireValue<T>(value: T | undefined): T {
     if (value === undefined) throw new ReadError('invalid');
     return value;
@@ -45,12 +50,15 @@ export async function readGitea(input: unknown, signal: AbortSignal, run: CliRun
         if (!q.account || !q.user) throw new ReadError('account');
         const root = `repos/${q.repo}`;
         const verify = async () => {
-            const repo = z.object({ id, full_name: z.string(), html_url: z.string(), empty: z.boolean() }).parse(parse(await get(root)));
+            const repo = repository.parse(parse(await get(root)));
             if (repo.id !== q.repository || repo.full_name !== q.repo || repo.html_url !== `${q.host}/${q.repo}`) throw new ReadError('repository');
+            if (q.publicOnly && (repo.private !== false || repo.internal === true
+                || (repo.owner?.visibility && repo.owner.visibility !== 'public'))) throw new ReadError('denied');
             return repo;
         };
         const repo = await verify();
-        const page = repo.empty && !['issues', 'issue'].includes(q.kind) ? { empty: true } : await readPage(q, path => get(root + path));
+        const page = repo.empty && !['issues', 'issue'].includes(q.kind) ? { empty: true }
+            : await readPage(q, path => get(root + path), repo.default_branch);
         await verify();
         if (await active() !== user || await who() !== account) throw new ReadError('account');
         return { provider: 'gitea' as const, host: q.host, repo: q.repo, repository: q.repository, ...page, account, user, at: new Date().toISOString() };
@@ -62,11 +70,13 @@ export async function readGitea(input: unknown, signal: AbortSignal, run: CliRun
     }
 }
 
-async function readPage(q: Query, get: (path: string) => Promise<string>): Promise<Page> {
+async function readPage(q: Query, get: (path: string) => Promise<string>, defaultBranch: string | undefined): Promise<Page> {
     const json = async (path: string) => parse(await get(path));
     const paging = `limit=${pageSize}&page=${q.page}`;
     const list = (rows: Row[]) => ({ rows, more: rows.length === pageSize });
     switch (q.kind) {
+        case 'center_revision': case 'center_tree': case 'center_blob':
+            return readCenterRepo('gitea', q, defaultBranch, json);
         case 'branches': {
             const rows = z.object({ name: z.string(), commit: z.object({ id: sha }) }).array().parse(await json(`/branches?${paging}`));
             return list(rows.map(b => ({ kind: 'tree', label: b.name, ref: b.commit.id })));
@@ -139,7 +149,8 @@ async function readPull(q: Query, get: (path: string) => Promise<string>): Promi
         result.rows = files.map(f => ({ label: f.filename, note: `${f.status} +${f.additions} −${f.deletions}` }));
     } else {
         const reviews = z.object({ user: z.object({ login: z.string() }), state: z.string(), body: z.string().nullish(), commit_id: z.string(), stale: z.boolean() }).array().parse(parse(await get(`${path}/reviews?${paging}`)));
-        result.rows = reviews.map(r => ({ label: `${r.user.login} · ${r.state} ${r.stale ? '（已过期）' : ''}`, note: `${r.commit_id}\n${r.body ?? ''}` }));
+        result.rows = reviews.filter(r => !q.publicOnly || r.state.toUpperCase() !== 'PENDING')
+            .map(r => ({ label: `${r.user.login} · ${r.state} ${r.stale ? '（已过期）' : ''}`, note: `${r.commit_id}\n${r.body ?? ''}` }));
     }
     result.more = result.rows?.length === pageSize;
     const after = await detail();

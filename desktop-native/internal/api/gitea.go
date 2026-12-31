@@ -28,14 +28,17 @@ type CodeQuery struct {
 	Ref        string `json:"ref,omitempty"`
 	Head       string `json:"head,omitempty"`
 	Base       string `json:"base,omitempty"`
+	Revision   string `json:"revision,omitempty"`
+	Entry      string `json:"entry,omitempty"`
+	PublicOnly bool   `json:"publicOnly,omitempty"`
 }
 
 type CodeRow struct{ Label, Note, Kind, Number, Ref string }
 type CodePage struct {
-	User, Account, At, Error, CI, Head, Base, Text string
-	Provider, Host, Repo, Repository               string
-	Rows                                           []CodeRow
-	More, Empty                                    bool
+	User, Account, At, Error, CI, Head, Base, Text, Ref string
+	Provider, Host, Repo, Repository                    string
+	Rows                                                []CodeRow
+	More, Empty                                         bool
 }
 
 func (c *Client) ReadGitHub(ctx context.Context, q CodeQuery) (CodePage, error) {

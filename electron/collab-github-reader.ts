@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runCli, type CliRunner } from './board/issues';
 import { parse, readerCli, ReadError } from './collab-code-cli';
+import { readCenterRepo } from './collab-center-repo';
 
 import {
     codeGitHubShaSchema as sha,
@@ -10,9 +11,16 @@ import {
     type GitHubCodeQuery as Query,
 } from '../shared/lib/collabCodeContract';
 const count = z.string().regex(/^\d+$/);
-const repo = z.object({ id, full_name: z.string(), html_url: z.string() });
+const repo = z.object({
+    id, full_name: z.string(), html_url: z.string(), default_branch: z.string().optional(),
+    private: z.boolean().optional(), visibility: z.string().optional(),
+});
 const user = z.object({ id, login, html_url: z.string() });
 const ticket = z.object({ number: id, title: z.string(), state: z.string(), html_url: z.string() });
+const issue = ticket.extend({ body: z.string().nullish(), pull_request: z.unknown().optional() });
+const reviews = z.object({
+    user: z.object({ login: z.string() }).nullable(), state: z.string(), body: z.string().nullish(), commit_id: z.string().nullable(),
+}).array();
 const pull = ticket.extend({ body: z.string().nullish(), head: z.object({ sha }), base: z.object({ sha, repo }) });
 const files = z.object({ filename: z.string(), status: z.string(), additions: count, deletions: count }).array();
 const statuses = z.object({ sha, total_count: count, statuses: z.object({ context: z.string(), state: z.string() }).array() });
@@ -55,7 +63,7 @@ async function readChecks(get: Get, head: string, page: number) {
     return { rows, more, ci };
 }
 
-async function readPage(q: Query, repository: string, get: Get, diff: (path: string) => Promise<string>) {
+async function readPage(q: Query, repository: string, get: Get, diff: (path: string) => Promise<string>, defaultBranch?: string) {
     const web = `${q.host}/${q.repo}/pull/`;
     const paging = `per_page=${pageSize}&page=${q.page}`;
     if (q.kind === 'pulls') {
@@ -65,6 +73,23 @@ async function readPage(q: Query, repository: string, get: Get, diff: (path: str
             return { kind: 'pull', number: p.number, label: `#${p.number} ${p.title}`, note: p.state };
         });
         return { rows, more: rows.length === pageSize };
+    }
+    if (q.kind === 'issues' || q.kind === 'issue') {
+        const web = `${q.host}/${q.repo}/issues/`;
+        if (q.kind === 'issues') {
+            const list = issue.array().parse(await get(`/issues?state=all&${paging}`));
+            return {
+                rows: list.filter(i => !i.pull_request && i.html_url === web + i.number)
+                    .map(i => ({ kind: 'issue', number: i.number, label: `#${i.number} ${i.title}`, note: i.state })),
+                more: list.length === pageSize,
+            };
+        }
+        const i = issue.parse(await get(`/issues/${q.number}`));
+        if (i.pull_request || i.number !== q.number || i.html_url !== web + q.number) throw new ReadError('changed');
+        return { text: `#${i.number} ${i.title} · ${i.state}\n${i.body ?? ''}` };
+    }
+    if (q.kind.startsWith('center_') || q.kind === 'commits' || q.kind === 'commit') {
+        return readCenterRepo('github', q, defaultBranch, get);
     }
     const path = `/pulls/${q.number}`;
     const detail = async () => {
@@ -87,6 +112,14 @@ async function readPage(q: Query, repository: string, get: Get, diff: (path: str
             const list = files.parse(await get(`${path}/files?${paging}`));
             return { rows: list.map(f => ({ label: f.filename, note: `${f.status} +${f.additions} −${f.deletions}` })), more: list.length === pageSize };
         }
+        if (q.kind === 'reviews') {
+            const list = reviews.parse(await get(`${path}/reviews?${paging}`));
+            return {
+                rows: list.filter(r => r.state !== 'PENDING')
+                    .map(r => ({ label: `${r.user?.login ?? ''} · ${r.state}`, note: `${r.commit_id ?? ''}\n${r.body ?? ''}` })),
+                more: list.length === pageSize,
+            };
+        }
         const results = await readChecks(get, head, q.page);
         if (q.kind === 'checks') return results;
         return { text: `#${p.number} ${p.title} · ${p.state}\n${p.body ?? ''}`, ci: results.ci };
@@ -105,7 +138,7 @@ export async function readCollabGitHub(input: unknown, signal: AbortSignal, run:
         if (!process.env.ALMA_COLLAB_GITHUB_HOSTS?.split(',').some(h => h.trim() === host)) throw new ReadError('disabled');
         if (q.kind !== 'identity' && (!q.user || !q.account)) throw new ReadError('account');
         if (q.kind !== 'identity' && (q.kind !== 'pulls' || q.page > 1) && !q.repository) throw new ReadError('repository');
-        if (q.kind !== 'identity' && q.kind !== 'pulls' && !q.number) throw new ReadError('invalid');
+        if (['pull', 'files', 'diff', 'reviews', 'checks', 'issue'].includes(q.kind) && !q.number) throw new ReadError('invalid');
         const invoke = readerCli('gh', signal, run);
         const api = (path: string, accept = 'application/vnd.github+json') => invoke(['api', '--hostname', host, '-X', 'GET', '-H', `Accept: ${accept}`, path]);
         const who = async () => {
@@ -120,10 +153,12 @@ export async function readCollabGitHub(input: unknown, signal: AbortSignal, run:
         const verify = async (expected: string) => {
             const r = repo.parse(await get(''));
             if ((expected && r.id !== expected) || r.full_name !== q.repo || r.html_url !== `${q.host}/${q.repo}`) throw new ReadError('repository');
-            return r.id;
+            if (q.publicOnly && (r.private !== false || r.visibility !== 'public')) throw new ReadError('denied');
+            return r;
         };
-        const repository = await verify(q.repository);
-        const page = await readPage(q, repository, get, path => api(root + path, 'application/vnd.github.diff'));
+        const r = await verify(q.repository);
+        const repository = r.id;
+        const page = await readPage(q, repository, get, path => api(root + path, 'application/vnd.github.diff'), r.default_branch);
         await verify(repository);
         await who();
         return { ...identity, ...page, repository, at: new Date().toISOString() };

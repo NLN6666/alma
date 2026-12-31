@@ -24,6 +24,7 @@ type centerState struct {
 	messages                             []centerMessage
 	ui                                   centerUI
 	drafts                               map[centerSeat]*centerDraft
+	resources                            centerResources
 	migration                            centerMigrationDraft
 	pending                              *centerCommand
 	binding                              centerBinding
@@ -69,6 +70,7 @@ func (a *App) newCenter(project string) *centerState {
 }
 
 func (s *centerState) disconnect() {
+	s.resources.reset()
 	s.nextPulse = time.Time{}
 	if s.timer != nil {
 		s.timer.Stop()
@@ -217,6 +219,7 @@ func (a *App) centerDo(s *centerState, q centerCommand) {
 		}()
 		return
 	case "close":
+		s.resources.reset()
 		s.selected, s.messages, s.view.More = "", nil, false
 		return
 	case "select":
@@ -224,6 +227,7 @@ func (a *App) centerDo(s *centerState, q centerCommand) {
 		if !ok {
 			return
 		}
+		s.resources.reset()
 		s.selected, s.messages, s.view.More = t.ID, nil, false
 		q = centerCommand{Op: "sync", Team: t.ID, After: t.Start}
 	case "retry":
@@ -277,6 +281,15 @@ func (a *App) centerDo(s *centerState, q centerCommand) {
 			return
 		}
 		q.Generation = t.Generation
+		if q.Refs != nil || q.Op == "bindProject" || q.Op == "defaultProject" || q.Op == "unbindProject" {
+			if !s.view.Resources {
+				s.status = centerUpgrade()
+				return
+			}
+			if q.Revision == nil {
+				q.Revision = &t.Revision
+			}
+		}
 	}
 	if q.Op == "sync" && q.Team != s.selected {
 		return
@@ -306,9 +319,19 @@ func (a *App) centerDispatch(s *centerState, st *collab.SessionState, q centerCo
 	s.busy = true
 	client := st.Client
 	go func() {
-		ctx, cancel := context.WithTimeout(s.ctx, 9*time.Second)
-		defer cancel()
-		v, err := centerExchange(ctx, client, s.project, q)
+		var v centerView
+		var err error
+		if q.Guard != nil {
+			guardCtx, stop := context.WithTimeout(s.ctx, 40*time.Second)
+			err = (*q.Guard)(guardCtx)
+			stop()
+		}
+		stale := err != nil
+		if !stale {
+			exchangeCtx, stop := context.WithTimeout(s.ctx, 9*time.Second)
+			v, err = centerExchange(exchangeCtx, client, s.project, q)
+			stop()
+		}
 		a.update(func() {
 			if a.collab.centers[s.project] != s || st != a.collab.native.session || s.ctx.Err() != nil {
 				return
@@ -323,6 +346,14 @@ func (a *App) centerDispatch(s *centerState, st *collab.SessionState, q centerCo
 				return
 			}
 			if err != nil {
+				if stale {
+					if s.pending != nil && *s.pending == q {
+						s.pending = nil
+					}
+					s.status = centerUnavailable()
+					a.centerSchedule(s)
+					return
+				}
 				a.centerFailure(s, q, err)
 				return
 			}
@@ -361,6 +392,7 @@ func (a *App) centerSchedule(s *centerState) {
 }
 
 func (a *App) centerFailure(s *centerState, q centerCommand, err error) {
+	s.resources.reset()
 	if collab.IsUnauthorized(err) {
 		a.collabNativeRevoked()
 		return
@@ -398,7 +430,7 @@ func (a *App) centerFailure(s *centerState, q centerCommand, err error) {
 	s.connected = false
 	s.status = i18n.T("center.failed", "Center unavailable. Status unknown.")
 	switch q.Op {
-	case "create", "send", "invite", "accept", "decline", "remove", "leave", "retract", "cancel", "visibility", "revoke", "revokeAll",
+	case "bindProject", "defaultProject", "unbindProject", "create", "send", "invite", "accept", "decline", "remove", "leave", "retract", "cancel", "visibility", "revoke", "revokeAll",
 		"migrate", "confirmMigration", "finishMigration", "cancelMigration", "declineMigration":
 		if q.Op == "finishMigration" || q.Op == "confirmMigration" {
 			q.Migration = nil
@@ -485,6 +517,9 @@ func (a *App) centerApply(s *centerState, q centerCommand, v centerView) {
 	a.centerWatch(s, v)
 	old, _ := s.view.team(s.selected)
 	t, ok := v.team(s.selected)
+	if !ok || !sameCenterScope(old, t) || v.Resources != s.view.Resources {
+		s.resources.reset()
+	}
 	if !ok || t.Generation != old.Generation {
 		if s.selected != "" {
 			s.ui = centerUI{}

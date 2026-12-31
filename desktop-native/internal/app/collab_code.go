@@ -17,6 +17,7 @@ type codeLocation struct {
 	page                                             int
 }
 type codeBrowser struct {
+	teamPull                  *centerRef
 	github                    *githubTarget
 	nativeSurface             *giteaNativeSurface
 	loginChecked              bool
@@ -143,6 +144,7 @@ func (s *collabState) invalidateCodeSelection() {
 	b := f.code
 	s.links.flow = &linkFlow{target: f.target, directFromTask: f.directFromTask, code: &codeBrowser{
 		url: b.url, login: b.login, loginChecked: b.loginChecked, user: b.user, account: b.account, here: b.here, history: b.history,
+		teamPull: b.teamPull,
 	}}
 }
 
@@ -191,6 +193,12 @@ func (a *App) applyCodeResolved(f *linkFlow, i linkIdentity, login string, valid
 		b.url = i.URL
 	}
 	start, ok := codeTarget(s.gitea, i.URL, b.url)
+	if x := b.teamPull; x != nil {
+		host := centerRepoBase(s.gitea)
+		repo := strings.TrimPrefix(centerRepoBase(i.URL), host+"/")
+		ok = ok && start.kind == "pull" && start.number == x.ID && repo == x.Repo && x.Anchor == linkDigest("gitea", host, repo, i.Repository, i.Binding)
+		start.head, start.base = x.Version, x.Base
+	}
 	if !valid || !ok || !validLinkID.MatchString(i.Binding) || !linkNumber(i.Repository) || i.Repository == "0" || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Version != f.target.Version || f.target.Binding != "" && i != f.target || b.loginChecked && b.login != login {
 		s.dropFlow()
 		s.status = "账号、任务或仓库绑定已变化，或没有访问权限。请从协作页面重新打开。"

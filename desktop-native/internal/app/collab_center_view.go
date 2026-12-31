@@ -1,7 +1,7 @@
 package app
 
 import (
-	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,8 +14,6 @@ import (
 )
 
 const centerHistoryPage = 50
-
-var centerFileID = regexp.MustCompile("^" + collabID + "$")
 
 type centerUI struct {
 	tab, deviceName, teamName, inviteDevice string
@@ -34,8 +32,8 @@ type centerUI struct {
 
 type centerSeat struct{ team, generation string }
 type centerDraft struct {
-	text, attachment string
-	showFile         bool
+	text string
+	refs []centerRef
 }
 
 func (s *centerState) draft(t centerTeam) *centerDraft {
@@ -67,7 +65,7 @@ func (s *centerState) centerConfirmed(q centerCommand) {
 	case "send":
 		// Keep an edited draft, including changes made while resolving a lost reply.
 		d := s.drafts[centerSeat{q.Team, q.Generation}]
-		if d != nil && q.Text == strings.TrimSpace(d.text) && q.Attachment == strings.TrimSpace(d.attachment) {
+		if d != nil && d.matches(q) {
 			*d = centerDraft{}
 		}
 	}
@@ -656,29 +654,48 @@ func (v centerControls) history(a *App, t centerTeam) {
 	if s.pending != nil && s.pending.Op == "send" && s.pending.Team == t.ID {
 		centerHint(c, p, centerL("sendPending", "Message pending. The center has not confirmed receipt."))
 	}
-	ref := centerL("attachment", "Project file ID (optional)")
 	d := s.draft(t)
-	if d.showFile || d.attachment != "" {
-		g5Input(c.Key("attachment"), p, &d.attachment, ref).Label(ref).FillWidth()
+	if s.view.Resources {
+		if d.text != s.resources.lastText {
+			s.resources.lastText = d.text
+			a.centerPickerChanged(s, t, d.text)
+		}
+		a.centerBotPanel(c, p, s, t)
+		a.centerUploadUI(c, p, s, t)
+		a.centerPickerUI(c, p, s, t)
+		if len(d.refs) > 0 {
+			ui.ScrollHorizontal(c.Key("refs")).Height(36).FillWidth().Children(func() {
+				ui.Row(c).Gap(5).Children(func() {
+					for i, x := range d.refs {
+						if centerButton(c, p, "chip-"+strconv.Itoa(i), centerRefName(x)+" ×", btnOutline, false) {
+							d.refs = slices.Delete(d.refs, i, i+1)
+							break
+						}
+					}
+				})
+			})
+		}
+	} else {
+		centerHint(c, p, centerUpgrade())
 	}
-	body, attachment := strings.TrimSpace(d.text), strings.TrimSpace(d.attachment)
-	valid := attachment == "" || centerFileID.MatchString(attachment)
-	if attachment != "" {
-		if valid {
-			centerHint(c, p, centerL("attachmentHelp", "Only a project file reference is shared. Opening the file still requires project access."))
-		} else {
-			centerHint(c, p, centerL("attachmentInvalid", "Enter a project file ID in UUID format."))
+	body := strings.TrimSpace(d.text)
+	valid := len(d.refs) == 0 || s.view.Resources
+	for _, x := range d.refs {
+		if !t.bound(s.project, x.Project) {
+			valid = false
+			centerHint(c, p, centerUnavailable())
+			break
 		}
 	}
 	tooLong := centerTextLength(body) > 16000
 	if tooLong {
 		centerHint(c, p, centerL("messageLimit", "Use no more than 16,000 characters."))
 	}
-	blocked := !s.connected || s.busy || s.pending != nil || !valid
+	blocked := !s.connected || s.busy || s.pending != nil || !valid || s.resources.picker.attaching || s.resources.upload.draft != nil
 	send := func(text string) {
 		text = strings.TrimSpace(text)
-		if !blocked && (text != "" || attachment != "") && centerTextLength(text) <= 16000 {
-			v.do(centerCommand{Op: "send", Team: t.ID, Text: text, Attachment: attachment})
+		if !blocked && (text != "" || len(d.refs) > 0) && centerTextLength(text) <= 16000 {
+			v.do(centerCommand{Op: "send", Team: t.ID, Text: text, Refs: d.batch()})
 		}
 	}
 	form, _ := a.composerFrame(c, p, false)
@@ -697,13 +714,22 @@ func (v centerControls) history(a *App, t centerTeam) {
 		})
 		w3Field(field)
 		a.composerToolbar(c).Children(func() {
-			if ui.ButtonBase(c.Key("file")).Label(ref).Padding(5).Children(func() {
-				ui.Icon(c, artXIPaperclip).Size(16, 16).TextColor(p.MutedForeground)
-			}).Clicked() {
-				d.showFile = !d.showFile
+			if s.view.Resources {
+				if mgBtn(c.Key("local"), p, btnOpt{V: btnGhost, Sm: true, Icon: cpIcPlus, IconOnly: true, Label: centerL("localFiles", "Add files")}).Clicked() {
+					a.centerPickLocal(s, t, false)
+				}
+				if centerButton(c, p, "mention", centerL("mentionTeam", "@ Mention"), btnGhost, false) {
+					a.centerOpenPicker(s, t, "@", "")
+				}
+				if centerButton(c, p, "references", centerL("projectRefs", "Project references"), btnGhost, false) {
+					a.centerOpenPicker(s, t, "project", "")
+				}
+				if centerButton(c, p, "code", centerL("codeRefs", "Code"), btnGhost, false) {
+					a.centerOpenPicker(s, t, "code", "")
+				}
 			}
 			d6Xs(c, p, t.Name).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-			a.cmpSubmitButton(c, p, "ready", blocked || tooLong || (body == "" && attachment == ""), centerL("send", "Send to team"), func() { send(d.text) })
+			a.cmpSubmitButton(c, p, "ready", blocked || tooLong || (body == "" && len(d.refs) == 0), centerL("send", "Send to team"), func() { send(d.text) })
 		})
 	})
 }
@@ -726,8 +752,17 @@ func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botI
 			bubble, fg := botIMBubbleFrame(c, p, row)
 			bubble.Children(func() { a.botIMText(c, p, m.Text, fg, row.s.self) })
 		}
+		if m.UnavailableRefs > 0 {
+			centerHint(c, p, centerUnavailable())
+		}
+		for i, ref := range m.Refs {
+			v.resourceCard(a, t, ref, seq+"-"+strconv.Itoa(i))
+		}
+		if s.view.Resources {
+			a.centerBotActions(c, p, s, t, m)
+		}
 		if m.Attachment != "" {
-			centerHint(c, p, centerL("fileReference", "Project file: {{id}}", "id", m.Attachment))
+			v.resourceCard(a, t, centerRef{Kind: "file", ID: m.Attachment, Project: s.project}, seq+"-legacy")
 			if centerButton(c, p, "copy-file", centerL("copyFile", "Copy project file ID"), btnGhost, false) {
 				c.WriteClipboard(m.Attachment)
 			}

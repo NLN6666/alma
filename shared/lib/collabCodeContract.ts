@@ -40,6 +40,12 @@ export const codeGitHubRepoSchema = z
     .regex(/^[\w-]{1,100}\/[\w.-]{1,100}$/)
     .refine(v => !/^\.+$/.test(v.split('/')[1]));
 
+const centerRevision = z.string().max(255).regex(/^[\w][\w./-]*$/)
+    .refine(v => !v.includes('..') && v.split('/').every(p => p !== '' && p !== '.'));
+const centerTreeEntry = z.string().min(1).max(512)
+    .refine(v => !/[\\/:%]/.test(v) && !/[\x00-\x1f\x7f]/.test(v) && !['.', '..', '.git'].includes(v.toLowerCase()));
+const centerKinds = ['center_revision', 'center_tree', 'center_blob'] as const;
+
 export const giteaCodeKinds = [
     'identity',
     'branches',
@@ -54,10 +60,12 @@ export const giteaCodeKinds = [
     'files',
     'reviews',
     'diff',
+    ...centerKinds,
 ] as const;
 export type GiteaCodeKind = (typeof giteaCodeKinds)[number];
 
-export const githubCodeKinds = ['identity', 'pulls', 'pull', 'files', 'diff', 'checks'] as const;
+export const githubCodeKinds = ['identity', 'pulls', 'pull', 'files', 'diff', 'checks', 'reviews',
+    'issues', 'issue', 'commits', 'commit', ...centerKinds] as const;
 export type GitHubCodeKind = (typeof githubCodeKinds)[number];
 
 export const giteaCodeQuerySchema = z.strictObject({
@@ -72,6 +80,9 @@ export const giteaCodeQuerySchema = z.strictObject({
     ref: codeGiteaShaSchema.optional(),
     head: codeGiteaShaSchema.optional(),
     base: codeGiteaShaSchema.optional(),
+    revision: centerRevision.optional(),
+    entry: centerTreeEntry.optional(),
+    publicOnly: z.boolean().optional(),
 });
 export type GiteaCodeQuery = z.infer<typeof giteaCodeQuerySchema>;
 
@@ -86,6 +97,10 @@ export const githubCodeQuerySchema = z.strictObject({
     number: codeNumericIdSchema.optional(),
     head: codeGitHubShaSchema.optional(),
     base: codeGitHubShaSchema.optional(),
+    ref: codeGitHubShaSchema.optional(),
+    revision: centerRevision.optional(),
+    entry: centerTreeEntry.optional(),
+    publicOnly: z.boolean().optional(),
 });
 export type GitHubCodeQuery = z.infer<typeof githubCodeQuerySchema>;
 
@@ -113,6 +128,7 @@ export interface CollabCodePage {
     head?: string;
     base?: string;
     ci?: string;
+    ref?: string;
 }
 
 export interface CollabCodeScope {
