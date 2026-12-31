@@ -6,6 +6,7 @@ import { isTokenLimitError, toPublicGenerationError } from './generation-error';
 import { generationId } from './generation-registry';
 import { estimateTokensFromText } from './token-counter';
 import { bashCallEnv } from './tools/bashCallEnv';
+import { ALL_BUILT_IN_TOOL_KEYS } from './clientToolSelection';
 import {
     GoTurnBridge,
     type GoRetryHost,
@@ -187,6 +188,17 @@ afterEach(() => {
 });
 
 describe('GoTurnBridge', () => {
+    it('keeps the complete picker selection across the bridge after ToolSearch is stripped', async () => {
+        for (const keys of [[...ALL_BUILT_IN_TOOL_KEYS, 'files__list'], ['Read', 'Bash'], []]) {
+            const h = makeHarness({ tools: echoTools() });
+            h.turn.panelForeground = true;
+            h.turn.opts = { toolKeys: keys };
+            const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage, opts: h.turn.opts });
+            expect(prep.status).toBe(200);
+            expect((prep.body as any).panelAllTools === true).toBe(keys.includes('files__list'));
+        }
+    });
+
     it('runs a prepare -> tool -> finish round trip', async () => {
         const h = makeHarness({ tools: echoTools() });
         const prep = await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage, opts: { source: 'test', sourceClient: { bogus: true } } });

@@ -400,6 +400,7 @@ type TurnPrepareResponse struct {
 	AdvisorInput *TurnAdvisorInput `json:"advisorInput,omitempty"`
 	// PanelForeground marks a human app send when Node owns preparation.
 	PanelForeground bool `json:"panelForeground,omitempty"`
+	PanelAllTools   bool `json:"panelAllTools,omitempty"`
 	// PanelNativeOnly disables CLI fallback even if desktop discovery failed
 	// or the turn's native grant was later revoked.
 	PanelNativeOnly bool `json:"-"`
@@ -1202,6 +1203,7 @@ type TurnEnteredFacts struct {
 	AdvisorInput *TurnAdvisorInput
 	// PanelForeground is captured from the current Go ingress, not history.
 	PanelForeground bool
+	PanelAllTools   bool
 }
 
 // TurnAfterTurn is the finish's afterTurn: the steps due and the message

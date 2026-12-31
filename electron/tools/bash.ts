@@ -280,6 +280,11 @@ export const bashTool = tagNativeTool(
         inputSchema: zodSchema(bashInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
         execute: async ({ command, description, timeout_ms, run_in_background = false }, options) => {
+            // Redirect direct CLI attempts (including help and PowerShell subexpressions)
+            // before approval or spawn. The authenticated bridge enforces access separately.
+            if (/(?:^|[;&|()\n])\s*alma(?:\.cmd|\.exe)?\s+collab(?:\s|$|[;&|()])/i.test(command) && productionPanelNativeOnly()) {
+                throw new Error('Native collaboration only. Use CollabSearch and CollabReadWorkspace for a workspace or CollabRead for a linked task. If unavailable, stop and report the limitation.');
+            }
             // Foreground keeps the 120s default; a BACKGROUND shell exists precisely
             // because the work is long, so it gets no implicit deadline — the old
             // shared default marked every >120s background task timedOut/failed even

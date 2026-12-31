@@ -81,7 +81,7 @@ type turnGrant struct {
 	account, workspace string
 	revision           [32]byte
 	collab             collabAgentSettings
-	autoTools          bool
+	panelTools         bool
 	invalid            bool
 }
 
@@ -105,7 +105,7 @@ func (s *Server) turnGrant(ctx context.Context, p *nodebridge.TurnPrepareRespons
 		g.invalid = true
 		return g
 	}
-	g.autoTools = persistedAutoTools(fields[1])
+	g.panelTools = persistedPanelTools(fields[1])
 	raw, _ := json.Marshal(fields)
 	g.revision = sha256.Sum256(raw)
 	return g
@@ -194,15 +194,18 @@ func (s *Server) prepareTurnTools(ctx context.Context, p *nodebridge.TurnPrepare
 	p.Tools = filtered
 	auto := !grant.invalid && tools == nil && p.InitialActiveTools != nil && slices.Contains(*p.InitialActiveTools, "ToolSearch")
 	autoPanel := auto && !p.BgResume && !p.IsAcpProvider && slices.Contains(defaults, "ToolSearch")
-	foreground := p.PanelForeground
+	foreground, all := p.PanelForeground, p.PanelAllTools
 	if p.GoEntered != nil {
-		foreground = p.GoEntered.PanelForeground
+		foreground, all = p.GoEntered.PanelForeground, p.GoEntered.PanelAllTools
 	}
-	productionPanel := autoPanel && foreground && grant.autoTools
+	// The picked-tool gate strips ToolSearch even for the complete list.
+	// Never restore it or turn a partial selection into an unrestricted one.
+	allPanel := all && !grant.invalid && tools == nil && !p.BgResume && !p.IsAcpProvider && p.InitialActiveTools != nil && len(defaults) > 0
+	productionPanel := (autoPanel || allPanel) && foreground && grant.panelTools && grant.collab.NativeEnabled && !s.isLeadThread(p.ThreadID)
 	if (s.Iab == nil || !s.Iab.Connected()) && (auto && paneltools.Enabled() || productionPanel && p.PanelNativeOnly) {
 		p.PanelInstructions = "Collab requires the connected desktop. Do not use alternate channels."
 	}
-	if autoPanel && s.Iab != nil && (!p.PanelNativeOnly || productionPanel) {
+	if s.Iab != nil && (productionPanel || autoPanel && !p.PanelNativeOnly) {
 		if b := s.discoverPanel(ctx, p, *grant, current); b != nil {
 			p.PanelInstructions = b.Instructions()
 			if s.MCP != nil && b.Endpoint != "" && b.Account != "" {
@@ -224,7 +227,7 @@ func (s *Server) prepareTurnTools(ctx context.Context, p *nodebridge.TurnPrepare
 			for _, name := range b.Tools {
 				spec := paneltools.Specs[name]
 				p.Tools = append(p.Tools, nodebridge.TurnTool{Name: name, Description: spec.Description, Type: "function", InputSchema: spec.InputSchema, Panel: b})
-				if b.InitiallyActive(name) && (b.IsProduction() || s.admittedTool(name)) {
+				if allPanel && b.IsProduction() || b.InitiallyActive(name) && (b.IsProduction() || s.admittedTool(name)) {
 					*p.InitialActiveTools = append(*p.InitialActiveTools, name)
 				}
 			}

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/paneltools"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 const codexPluginProvider = "plugin:openai-codex-auth:openai-codex"
@@ -70,7 +71,20 @@ func (s *Server) readCollabAgent(ctx context.Context) collabAgentSettings {
 	return result
 }
 
-func persistedAutoTools(raw any) bool {
+func allPanelTools(value any) bool {
+	keys, ok := value.([]any)
+	if !ok || len(keys) < len(turnprep.AllBuiltInToolKeys) {
+		return false
+	}
+	for _, key := range turnprep.AllBuiltInToolKeys {
+		if !slices.Contains(keys, any(key)) {
+			return false
+		}
+	}
+	return true
+}
+
+func persistedPanelTools(raw any) bool {
 	var encoded []byte
 	switch v := raw.(type) {
 	case nil:
@@ -87,7 +101,7 @@ func persistedAutoTools(raw any) bool {
 		return false
 	}
 	if list, ok := value.([]any); ok {
-		return len(list) == 1 && list[0] == "__auto__"
+		return len(list) == 1 && list[0] == "__auto__" || allPanelTools(list)
 	}
 	return value == nil || value == "__auto__"
 }
@@ -97,7 +111,7 @@ func (s *Server) discoverPanel(ctx context.Context, p *nodebridge.TurnPrepareRes
 	if !grant.collab.NativeEnabled {
 		return paneltools.Discover(ctx, s.Iab, p.ThreadID, grant.workspace, model)
 	}
-	if !grant.autoTools || p.ProviderID == "" || p.ModelID == "" || grant.workspace == "" || s.Workspaces == nil {
+	if !grant.panelTools || p.ProviderID == "" || p.ModelID == "" || grant.workspace == "" || s.Workspaces == nil {
 		return nil
 	}
 	_, allowed, err := s.Workspaces.ModelsBoundary(ctx, p.ThreadID)

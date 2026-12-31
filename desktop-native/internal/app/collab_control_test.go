@@ -653,6 +653,8 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	if production {
 		a.current = "other"
 		a.sb.workspaces = []api.Workspace{{ID: workspace, Path: root}}
+		// Existing workspace thread with tools=NULL and the user's "all" default.
+		a.settingsTree["chat"] = map[string]any{"defaultToolSelection": "all"}
 		for i := range 2 {
 			restricted.Store(i == 1)
 			a.cmpSend("other", "generate_response", "当前项目有哪些节点？", nil, nil)
@@ -660,6 +662,11 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 				t.Fatal("missing workspace send")
 			}
 			data := wire.sent("generate_response", "other")[i]
+			keys, _ := json.Marshal(data["tools"])
+			var sent []string
+			if json.Unmarshal(keys, &sent) != nil || !allPanelTools(sent) {
+				t.Fatal("composer did not exercise the all-tools selection", sent)
+			}
 			hint, _ := data["ephemeralContext"].(string)
 			if !strings.HasPrefix(hint, "[协同面板") || !strings.Contains(hint, "CollabReadWorkspace") || !strings.Contains(hint, "原生协同") {
 				t.Fatal("workspace tool guidance missing", hint)
@@ -707,6 +714,7 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 			a.generating["other"] = false
 		}
 		restricted.Store(false)
+		delete(a.settingsTree, "chat")
 		a.current = "bound"
 	}
 	if os.Getenv("G2_WRITE") == "1" {

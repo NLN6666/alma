@@ -55,3 +55,5 @@
 2026-12-30 12:53 · ADVISOR-WATCH · 补齐非 Herdr ACP 普通会话与 Bot。外部智能体自行管理工具，顾问意见署名附在原回复中，不再次驱动 ACP。Go 模拟 ACP Bot 单回合与拒绝、异常路径通过；Node 三文件 164 项通过，包含 Herdr 排除与提及转义。
 2026-12-30 14:28 · COLLAB-WS · 工作区对话按策略附带绑定项目节点索引，原生工具可翻页和读详情。Go、Node 按授权范围提供首轮读工具，原生模式拒绝旧 CLI 凭据。工作树及交给 AI 的后台命令不创建 Windows 控制台。桌面发送、撤权、MyGo 交付、无控制台探针、Go 后端定向测试及 Node 22 项通过；未打包或调用真实模型。
 2026-12-30 14:33 · COLLAB-WS · 补齐前台人工发送识别与空项目列表兼容，工作区上下文纳入自动顾问隔离。桌面和 Go 服务端定向补测通过；Node 最后一次定向运行通过 26 项，未选中 3 项。
+2026-12-31 09:48 · COLLAB-ALL · 补齐桌面、Node 到 Go 桥接、Go 入口和两端工具选择的全选路径，不恢复通用 ToolSearch。原生模式下常见协作 CLI 调用在 Bash 启动前拒绝。桌面、Go server/turns 定向测试及 Node 22 项通过，未调用真实模型。
+2026-12-31 09:57 · COLLAB-ALL · Go 按 Lead 身份在发现前排除指挥对话，保留全选普通对话的节点读取。TestProductionCollabTurnPolicy、TestG222LeadBash 通过；不使用 b60c65c5cf 旧包。

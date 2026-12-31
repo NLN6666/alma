@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -16,11 +17,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/collabcaller"
 	"github.com/yetone/alma/server-go/internal/iabhost"
+	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/paneltools"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/toolpolicy"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -39,6 +42,7 @@ func productionCollabEnv(t *testing.T) {
 
 func TestProductionCollabTurnPolicy(t *testing.T) {
 	productionCollabEnv(t)
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
 	const pluginModel = codexPluginProvider + ":main"
 	const advisorModel = "byok:review:v2"
 	const evidence = `{"diff":"private synthetic evidence"}`
@@ -313,6 +317,52 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	if get(p, "CollabRead") != nil {
 		t.Fatal("Workspace grant advertised linked-task authority")
 	}
+	// The desktop's complete picker is a list, not __auto__. Node removes
+	// ToolSearch before the Codex plugin turn reaches the Go policy.
+	all, _ := json.Marshal(append([]string{"files__read"}, turnprep.AllBuiltInToolKeys...))
+	t.Run("lead cannot regain tools after picker gating", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "leads.json")
+		if err := os.WriteFile(file, []byte(`{"version":2,"leads":{"alma:thread":{"ref":"alma:thread","active":true,"children":[]}}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s.leads = lead.New(lead.Options{File: file})
+		defer func() { s.leads = nil }()
+		before := catalogCalls.Load()
+		var ingress enteredSends
+		ingress.note("thread", []byte(`{"data":{"userMessage":{"role":"user"},"tools":`+string(all)+`}}`), true)
+		send, ok := ingress.take("thread")
+		if !ok || !send.Facts.PanelAllTools || !send.Facts.PanelForeground {
+			t.Fatal("missing all-tools foreground ingress")
+		}
+		leadTurn := newPrepare(codexPluginProvider, "Bash")
+		leadTurn.GoEntered = &send.Facts
+		leadTurn.Tools = []nodebridge.TurnTool{{Name: "Bash"}}
+		s.preparePolicy(ctx, leadTurn, nil)
+		if catalogCalls.Load() != before || len(leadTurn.Tools) != 1 || leadTurn.Tools[0].Name != "Bash" || leadTurn.PanelInstructions != "" {
+			t.Fatal("Lead picker restriction bypassed by native discovery")
+		}
+	})
+	for _, saved := range []any{nil, string(all)} {
+		mustExec(t, db, `UPDATE chat_threads SET tools=?`, saved)
+		p = newPrepare(codexPluginProvider, "Read", "Bash")
+		p.Tools = []nodebridge.TurnTool{{Name: "Read"}, {Name: "Bash"}}
+		if saved == nil {
+			if err := json.Unmarshal([]byte(`{"panelForeground":true,"panelAllTools":true}`), p); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			var ingress enteredSends
+			ingress.note("thread", []byte(`{"data":{"userMessage":{"role":"user"},"tools":`+string(all)+`}}`), true)
+			send, _ := ingress.take("thread")
+			p.GoEntered = &send.Facts
+		}
+		session = s.preparePolicy(ctx, p, nil)
+		checkInitialRead("CollabReadWorkspace", map[string]string{"project": "project", "task": "task"})
+		if slices.Contains(*p.InitialActiveTools, "ToolSearch") || !slices.Contains(*p.InitialActiveTools, "CollabSearch") {
+			t.Fatal("complete picker lost project search or enabled general tool discovery")
+		}
+	}
+	mustExec(t, db, `UPDATE chat_threads SET tools=NULL`)
 	scope.Store("node")
 	nodeInitial.Store("summary")
 	p, session = prepare(codexPluginProvider, "ToolSearch")

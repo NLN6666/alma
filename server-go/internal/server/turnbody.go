@@ -137,6 +137,8 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	botID, _ := raw(f.Data.BotID).(string)
 	roomThreadID, _ := raw(f.Data.RoomThreadID).(string)
 	source, sourceIsString := facts.Source.(string)
+	keys := raw(f.Data.Tools)
+	facts.PanelAllTools = allPanelTools(keys)
 	facts.PanelForeground = userSend && raw(f.Data.NoTools) != true && raw(f.Data.ReadOnly) != true && !automated && botID == "" && roomThreadID == "" &&
 		!facts.HasCronRunID && !facts.HasCronAttemptID && retryOf == "" && !regenerate &&
 		(facts.Source == nil || sourceIsString && (source == "" || source == "app"))
@@ -156,7 +158,7 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 			facts.AdvisorInput = &nodebridge.TurnAdvisorInput{Question: question, Source: source}
 		}
 	}
-	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
+	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: keys,
 		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
 		RetryOf: retryOf, Replace: replace, Regenerate: regenerate, NoUser: !jsonx.Truthy(user),
 		Ephemeral: eph, FastMode: raw(f.Data.FastMode), BotID: botID, RoomThreadID: roomThreadID}, at: now}

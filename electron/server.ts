@@ -933,7 +933,7 @@ import {
     startRecoveryTurn,
 } from './startupRecovery';
 import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
-import { isPickerlessSend, resolveClientToolSelection } from './clientToolSelection';
+import { includesAllBuiltIns, isPickerlessSend, resolveClientToolSelection } from './clientToolSelection';
 import { resumedRunWakesParent, type SubagentResumeTrigger } from './tools/subagentResumeMode';
 import {
     setBackgroundResumeHandler,
@@ -29932,18 +29932,22 @@ ${memoryList}`;
                 delete catalog.run_script;
                 this.injectPtcExecutor(catalog);
             }
-            if (!attempt.goDriven && !chosenToolKeys && !headlessRun && !opts?.readOnly && !isLeadThread(threadId) && catalog.ToolSearch) {
+            const allPanelTools = includesAllBuiltIns(chosenToolKeys);
+            const autoPanelTools = !chosenToolKeys && !!catalog.ToolSearch;
+            if (!attempt.goDriven && (autoPanelTools || allPanelTools) && !headlessRun && !opts?.readOnly && !isLeadThread(threadId)) {
                 const signal = turn.abortController.signal;
                 const prod = !!currentThread?.workspaceId && !currentThread.isIncognito &&
-                    initialActiveTools?.includes('ToolSearch') && !getProjectBoundary(threadId)?.restricted.tools?.length &&
+                    (allPanelTools || initialActiveTools?.includes('ToolSearch')) && !getProjectBoundary(threadId)?.restricted.tools?.length &&
                     turn.panelForeground && productionPanelEnabled();
-                if (prod || panelEnabled()) {
+                if (prod || (autoPanelTools && panelEnabled())) {
                     if (!iabNativeHost.isConnected()) systemPrompt += '\nCollab requires the connected desktop. Do not use alternate channels.\n';
                     else {
                         const production = prod ? { advisorAllowed: (key: string) => !checkModelAgainstBoundary(threadId, key) } : undefined;
                         const panel = await discoverPanel(iabNativeHost, threadId, currentThread?.workspaceId ?? '', model, signal, catalog, initialActiveTools, production);
-                        Object.assign(catalog, filterToolsByProjectBoundary(panel, threadId));
-                        initialActiveTools = [...(initialActiveTools ?? []), ...initialPanelReads(catalog)];
+                        const granted = filterToolsByProjectBoundary(panel, threadId);
+                        Object.assign(catalog, granted);
+                        // Select all has no ToolSearch. Activate only the host-granted tools.
+                        initialActiveTools = [...(initialActiveTools ?? []), ...(allPanelTools ? Object.keys(granted ?? {}) : initialPanelReads(catalog))];
                         const nativeInstructions = nativePanelInstructions(catalog);
                         if (nativeInstructions) systemPrompt += `\n${nativeInstructions}\n`;
                     }

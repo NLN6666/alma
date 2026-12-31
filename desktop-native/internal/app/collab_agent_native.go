@@ -42,6 +42,34 @@ func autoPanelTools(value any) bool {
 	return false
 }
 
+// Select all is serialized as the complete built-in list plus any pinned
+// MCP tools. A partial selection must not gain capabilities from the panel.
+func (g *panelGrant) allowsPanelTools(value any) bool {
+	if autoPanelTools(value) {
+		return true
+	}
+	if !g.agent.native {
+		return false
+	}
+	keys, ok := value.([]string)
+	if !ok {
+		raw, ok := value.(json.RawMessage)
+		if !ok || json.Unmarshal(raw, &keys) != nil {
+			return false
+		}
+	}
+	return allPanelTools(keys)
+}
+
+func allPanelTools(keys []string) bool {
+	for _, key := range cmpAllToolKeys {
+		if !slices.Contains(keys, key) {
+			return false
+		}
+	}
+	return true
+}
+
 // Discover a read definition from this send's text only. Neither historical
 // messages nor the (untrusted) contents of the panel influence activation.
 var detailIntent = regexp.MustCompile(`(?i)\b(attachments?|files?|dependenc(y|ies)|blockers?|comments?|feedback|checklists?|submissions?|deliveries|description|evidence)\b|附件|文件|依赖|前置|阻塞|卡在哪|评论|意见|清单|交付记录|任务说明|证据`)
@@ -178,9 +206,10 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 		ok := false
 		return a.brIabPeek(func() {
 			thread := a.threadByID(g.thread)
-			ok = thread != nil && autoPanelTools(thread.Tools) && a.panelGrantFor(g.thread) == g && g.live(t)
+			ok = thread != nil && g.allowsPanelTools(thread.Tools) && a.panelGrantFor(g.thread) == g && g.live(t)
 			if ok && g.agent.native {
-				ok = !thread.IsIncognito && thread.WorkspaceID != nil && *thread.WorkspaceID == g.edge.Workspace && a.cmpTools(g.thread).auto
+				sel := a.cmpTools(g.thread)
+				ok = !thread.IsIncognito && thread.WorkspaceID != nil && *thread.WorkspaceID == g.edge.Workspace && (sel.auto || allPanelTools(sel.ids))
 			}
 		}) && ok && ctx.Err() == nil
 	}

@@ -7,6 +7,21 @@ import (
 	"testing"
 )
 
+func TestCollabProductionToolSelection(t *testing.T) {
+	g := &panelGrant{agent: panelAgentConfig{native: true}}
+	for _, keys := range [][]string{cmpAllToolKeys, append([]string{"files__read"}, cmpAllToolKeys...), cmpAllToolKeys[1:], {}, {"Bash", "ToolSearch"}} {
+		raw, _ := json.Marshal(keys)
+		want := len(keys) >= len(cmpAllToolKeys)
+		if g.allowsPanelTools(keys) != want || g.allowsPanelTools(json.RawMessage(raw)) != want {
+			t.Fatal("live and saved selections disagree", keys)
+		}
+	}
+	g.agent.native = false
+	if g.allowsPanelTools(cmpAllToolKeys) {
+		t.Fatal("non-native grant widened")
+	}
+}
+
 func TestCollabProductionForeground(t *testing.T) {
 	for _, key := range []string{"ALMA_COLLAB_NATIVE", "ALMA_G3_ROOT", "ALMA_G1_GATE_EVIDENCE"} {
 		t.Setenv(key, "")

@@ -55,6 +55,7 @@
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets, model messages and provider options are `any`-typed upstream */
 import crypto from 'node:crypto';
+import { includesAllBuiltIns } from './clientToolSelection';
 import {unversionedTools} from './mcp-turn';
 import { compareGoFinishState, compareGoStepState, goFinishStateFromWire } from './go-prepare';
 import { hashSystemPrompt } from './thinkingBinding';
@@ -1577,6 +1578,7 @@ export class GoTurnBridge {
                 savedUserMessageId: turn.savedUserMessageId ?? null,
                 ...(turn.advisorInput ? { advisorInput: turn.advisorInput } : {}),
                 ...(turn.panelForeground ? { panelForeground: true } : {}),
+                ...(turn.panelForeground && includesAllBuiltIns(turn.opts?.toolKeys) ? { panelAllTools: true } : {}),
                 messageStorageId: started.messageStorageId,
                 uiMessageId: started.uiMessageId,
                 // G4b: a plain generate_response does not fold into a background-resume turn.

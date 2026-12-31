@@ -48,6 +48,10 @@ type BashBridge interface {
 	TurnBash(ctx context.Context, req nodebridge.TurnBashRequest) (*nodebridge.TurnBashResponse, error)
 }
 
+// Avoid launching the compatibility CLI (including help) when native tools
+// own this turn. The bridge checks authorization independently of shell syntax.
+var panelCLICommand = lazyre.New(`(?i)(?:^|[;&|()\n])\s*alma(?:\.cmd|\.exe)?\s+collab(?:\s|$|[;&|()])`)
+
 func mainCollabProof(thread string) string {
 	if os.Getenv("ALMA_COLLAB_CLI") == "off" || paneltools.Enabled() {
 		return ""
@@ -1447,6 +1451,9 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		spawn = func(command string, _ map[string]string) bashSpawn { return remote(command) }
 	}
 	command := in.GetString("command")
+	if t.p.PanelNativeOnly && panelCLICommand.MatchString(command) {
+		return nil, &nativeToolError{Msg: "Native collaboration only. Use CollabSearch and CollabReadWorkspace for a workspace or CollabRead for a linked task. If unavailable, stop and report the limitation."}
+	}
 	description := in.GetString("description")
 	var explicit float64
 	if v, ok := in.Get("timeout_ms"); ok {

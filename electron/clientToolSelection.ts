@@ -39,6 +39,10 @@ export const ALL_BUILT_IN_TOOL_KEYS = [
     'ToolSearch',
 ] as const;
 
+export function includesAllBuiltIns(keys: readonly string[] | null | undefined): boolean {
+    return Array.isArray(keys) && ALL_BUILT_IN_TOOL_KEYS.every(key => keys.includes(key));
+}
+
 export type ClientToolSelectionInput = {
     tools: unknown;
     enabledMCPServerIds: unknown;

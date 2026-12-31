@@ -18,20 +18,21 @@ func leadBashInGo() bool { return os.Getenv("ALMA_NODE_LEAD_BASH") != "1" }
 // leadBash is turns.Runner.LeadBash: isLeadThread (the leads Go keeps,
 // else their store), then leadBashDenial(leadBashRefusal(command)).
 func (s *Server) leadBash(threadID, command string) string {
-	if threadID == "" {
-		return ""
-	}
-	isLead := false
-	if s.leads != nil {
-		isLead = s.leads.IsLeadThread(threadID)
-	} else {
-		isLead = leadThread(threadID)
-	}
-	if !isLead {
+	if !s.isLeadThread(threadID) {
 		return ""
 	}
 	if why := lead.BashRefusal(command); why != "" {
 		return lead.BashDenial(why)
 	}
 	return ""
+}
+
+func (s *Server) isLeadThread(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	if s.leads != nil {
+		return s.leads.IsLeadThread(threadID)
+	}
+	return leadThread(threadID)
 }

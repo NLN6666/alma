@@ -136,7 +136,7 @@ func (a *App) panelGrantFor(thread string) *panelGrant {
 // the user's persisted parts or reuse a stale badge if authorization fails.
 func (a *App) panelTurnContext(ctx context.Context, g *panelGrant, payload map[string]any) {
 	g.clearTurn()
-	if !autoPanelTools(payload["tools"]) || !autoPanelTools(payload["toolKeys"]) || payload["noTools"] == true {
+	if !g.allowsPanelTools(payload["tools"]) || !g.allowsPanelTools(payload["toolKeys"]) || payload["noTools"] == true {
 		return
 	}
 	if payload["model"] != g.model || payload["threadId"] != g.thread {
@@ -287,7 +287,7 @@ func (g *panelGrant) resolveCurrentBinding(ctx context.Context, task string, req
 	}
 	threads, err := g.client.Threads(ctx, false)
 	if err != nil || !slices.ContainsFunc(threads, func(t api.Thread) bool {
-		return t.ID == g.thread && !t.IsIncognito && t.WorkspaceID != nil && *t.WorkspaceID == g.edge.Workspace && (!requireAuto || autoPanelTools(t.Tools) && t.Model == g.model)
+		return t.ID == g.thread && !t.IsIncognito && t.WorkspaceID != nil && *t.WorkspaceID == g.edge.Workspace && (!requireAuto || g.allowsPanelTools(t.Tools) && t.Model == g.model)
 	}) {
 		return id, "", denied
 	}

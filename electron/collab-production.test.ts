@@ -234,6 +234,14 @@ async function parentTurn(host: ReturnType<typeof desktop>['host'], advisorAllow
 }
 
 describe('production native parent toolbox', () => {
+    it('redirects CLI help and nested project reads before a Node shell can start', async () => {
+        const { bashTool } = await import('./tools/bash');
+        for (const command of ['alma collab --help', '$p=(alma collab project ID); $t=(alma collab task P T)', 'cd .; Alma.cmd collab read']) {
+            await expect(bashTool.execute!({ command, description: 'read', run_in_background: false },
+                { toolCallId: 'panel', messages: [] })).rejects.toThrow('CollabReadWorkspace');
+        }
+    });
+
     it('only grants discovery to a current user send from the app', () => {
         expect(foregroundCollabTurn('user', { source: 'app' })).toBe(true);
         expect(foregroundCollabTurn('user')).toBe(true);

@@ -255,7 +255,7 @@ func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[s
 		if typ != "stop_generation" && payload["noTools"] != true {
 			grant = a.panelGrantFor(key)
 			if grant != nil {
-				if t := a.threadByID(key); t == nil || !autoPanelTools(t.Tools) {
+				if t := a.threadByID(key); t == nil || !grant.allowsPanelTools(t.Tools) {
 					grant = nil
 				}
 			}
