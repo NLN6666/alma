@@ -762,7 +762,13 @@
                 "comment": "發表留言",
                 "check": "更新檢查清單",
                 "submit": "提交交付成果",
-                "accessHint": "僅限此對話連結的任務。登入帳號須具備對應權限，專案的 AI 資料政策須設為公開。切換對話或登出後，授權失效。"
+                "noAccess": "禁止 Agent 存取",
+                "blockChatAccess": "禁止此對話的 Agent 存取",
+                "allowChatAccess": "恢復此工作區對話的 Agent 存取",
+                "allowChatRead": "允許此對話的 Agent 唯讀存取",
+                "linkAccessSummary": "預設允許 Agent 讀取此任務，但不能修改。只開啟連結的對話不會傳送訊息。",
+                "accessChanged": "連結已變更，請重新開啟任務操作權限後再試一次。",
+                "accessHint": "權限儲存在這台裝置上，僅適用於目前帳號和此任務對話。每次傳送時，Alma 都會確認帳號權限和專案的 AI 資料政策。"
             },
             "groups": {
                 "workspace": "專案與檔案",

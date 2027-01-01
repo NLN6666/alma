@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -23,19 +24,23 @@ func (a *App) linkReturn(c *ui.Context, p *theme.Palette) {
 	book, err := readLinks(key)
 	binding := book.Roots[root.ID]
 	edge := book.Chats[chat.ID]
-	if err == nil && binding.Project != "" && !chat.IsIncognito {
-		blocked := book.NoAgent[chat.ID]
-		label := "禁止此对话的 Agent 访问"
+	if err == nil && binding.Project != "" && !chat.IsIncognito && (edge.Task == "" || edge.Root == root.ID && edge.Workspace == *chat.WorkspaceID) {
+		blocked := book.panelReadBlocked(chat.ID)
+		label := i18n.T("chat.tools.collab.blockChatAccess", "Disable agent access for this chat")
 		if blocked {
-			label = "允许此对话的 Agent 访问"
+			if edge.Task == "" {
+				label = i18n.T("chat.tools.collab.allowChatAccess", "Restore agent access for this workspace chat")
+			} else {
+				label = i18n.T("chat.tools.collab.allowChatRead", "Allow read-only agent access for this chat")
+			}
 		}
 		if sButton(c.Key("collab-grant-stop"), p, btnGhost, label, false).Clicked() {
 			book.setPanelRead(chat.ID, blocked)
 			if book.save(key) {
-				s.grant = nil
-				s.workspaceApproval = nil
+				s.invalidatePanelAccess()
+				a.cmp.capsLinks = cmpCapsLinkCache{}
 			} else {
-				a.showToast("关联已变化，请重新核对访问权限。")
+				a.showToast(i18n.T("chat.tools.collab.accessChanged", "The link has changed. Reopen task permissions and try again."))
 			}
 			return
 		}
@@ -216,6 +221,9 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 			}
 			if f.confirm != "" {
 				cpCard(c, cp, "links-confirm", cp.cardPad(), func() {
+					if f.action == "new" || f.action == "attach" {
+						f.access.view(c, cp)
+					}
 					cpBanner(c, cp, "links-confirm-box", "warn", "请确认此操作", f.confirm, func() {
 						if mgBtn(c.Key("back"), cp.pal, btnOpt{Label: "返回选择", V: btnGhost, Sm: true}).Clicked() {
 							f.confirm = ""
@@ -441,7 +449,6 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 
 			// Linked conversations card
 			cpCard(c, cp, "links-chats", cp.cardPad(), func() {
-				f.access.view(c, cp, i.Archived, f.busy)
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 					ui.Column(c).Grow(1).Gap(2).Children(func() {
 						ui.Text(c, "关联任务对话").FontSize(15.5).FontWeight(640).TextColor(cp.ink)
@@ -450,6 +457,7 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 						}
 					})
 					if !i.Archived && mgBtn(c.Key("new"), cp.pal, btnOpt{Label: "新建并关联对话", V: btnPrimary, Icon: cpIcPlus, Sm: true}).Clicked() {
+						f.prepareTaskAccess("")
 						f.action = "new"
 						f.confirm = "在 " + t.Path + " 新建空白对话，不发送消息。"
 					}
@@ -478,19 +486,8 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							ui.Text(c, cpShortID(ch.ID)).FontSize(11.5).TextColor(cp.muted)
 						})
 						if same {
-							blocked := f.book.NoAgent[ch.ID]
-							label := "停止 Agent 访问"
-							if blocked {
-								label = "允许 Agent 访问"
-							}
-							if mgBtn(c.Key("access:"+ch.ID), cp.pal, btnOpt{Label: label, V: btnOutline, Sm: true, Disabled: f.busy}).Clicked() {
-								book, err := readLinks(f.key)
-								if err != nil || f.book.Revision != book.Revision {
-									f.notice = "关联已变化，请重新打开。"
-									return
-								}
-								book.setPanelRead(ch.ID, blocked)
-								a.finishLink(f, book, nil)
+							if mgBtn(c.Key("access:"+ch.ID), cp.pal, btnOpt{Label: i18n.T("chat.tools.collab.taskPermissions", "Task permissions"), V: btnOutline, Sm: true}).Clicked() {
+								f.accessChat, f.accessEdit = ch.ID, f.book.panelTaskAccess(ch.ID)
 								return
 							}
 							if !i.Archived && mgBtn(c.Key("work:"+ch.ID), cp.pal, btnOpt{
@@ -516,6 +513,7 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 								f.confirm = "解除关联，保留对话和历史消息。"
 							}
 						} else if mgBtn(c.Key("attach:"+ch.ID), cp.pal, btnOpt{Label: "关联此对话", V: btnOutline, Sm: true}).Clicked() {
+							f.prepareTaskAccess(ch.ID)
 							f.chat = ch.ID
 							f.action = "attach"
 							f.confirm = "关联对话 " + ch.ID + "，不移动历史消息。"
@@ -524,6 +522,19 @@ func (a *App) linkView(c *ui.Context, p *theme.Palette, f *linkFlow) {
 							}
 						}
 					})
+					if same && f.accessChat == ch.ID {
+						ui.Column(c.Key("access-edit:"+ch.ID)).FillWidth().Gap(6).Children(func() {
+							f.accessEdit.choices(c, cp.pal, i.Archived)
+							next, save, close := panelAccessActions(c, cp.pal, f.accessEdit, i.Archived)
+							if close {
+								f.accessChat = ""
+							}
+							if save {
+								f.accessEdit, f.chat = next, ch.ID
+								a.loadLink(f, t.Workspace, "permissions")
+							}
+						})
+					}
 				}
 				if chatCount == 0 {
 					cpEmptyState(c, cp, cpIcInbox, "当前工作树暂无可用对话", "点击右上角“新建并关联对话”开始协作。", nil)

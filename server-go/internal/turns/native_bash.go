@@ -1452,7 +1452,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 	command := in.GetString("command")
 	if t.p.PanelNativeOnly && panelCLICommand.MatchString(command) {
-		return nil, &nativeToolError{Msg: "Native collaboration only. Use CollabSearch and CollabReadWorkspace for a workspace or CollabRead for a linked task. If unavailable, stop and report the limitation."}
+		return nil, &nativeToolError{Msg: "Native collaboration only. Use CollabRead for the linked task, or CollabSearch and CollabReadWorkspace for visible tasks in an authorized project. If unavailable, stop and report the limitation."}
 	}
 	description := in.GetString("description")
 	var explicit float64

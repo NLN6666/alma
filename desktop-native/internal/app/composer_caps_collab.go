@@ -52,7 +52,7 @@ type cmpCollabPicker struct {
 	hint          string
 	signIn        bool
 	taskAccess    bool
-	grant         *panelGrant
+	access        panelAccess
 	catalog, sent []string
 	sentKnown     bool
 }
@@ -92,10 +92,14 @@ func (a *App) cmpCollabPickerStatus(key string, sel cmpSel) cmpCollabPicker {
 		res.hint = i18n.T("chat.tools.collab.local", "Native collaboration requires a local desktop connection.")
 	case res.scope == cmpCollabUnlinked:
 		res.hint = i18n.T("chat.tools.collab.unlinked", "Link this chat to a task or its workspace to a project.")
-	case cache.book.NoAgent[key]:
+	case cache.book.panelReadBlocked(key):
+		res.taskAccess = res.scope == cmpCollabTask && a.current == key
 		res.hint = i18n.T("chat.tools.collab.linkOnly", "This chat is linked without agent access.")
 	default:
 		res.taskAccess = res.scope == cmpCollabTask && a.current == key
+		if res.taskAccess {
+			res.access = cache.book.panelTaskAccess(key)
+		}
 		automatic := sel.auto || allPanelTools(sel.ids)
 		res.hint = i18n.T("chat.tools.collab.automatic", "Alma checks access and chooses tools when you send.")
 		if !automatic {
@@ -108,7 +112,6 @@ func (a *App) cmpCollabPickerStatus(key string, sel cmpSel) cmpCollabPicker {
 			g.panel == s.panel && g.gitea == s.gitea && g.agent == agent &&
 			g.revision == cache.book.Revision && g.edge == edge && g.binding == binding &&
 			g.model == a.pickModelFor(key) && g.productionPanel() {
-			res.grant = g
 			if turn := g.turn.Load(); automatic && g.live(turn) {
 				res.catalog = turn.tools
 			}
@@ -128,18 +131,18 @@ type cmpCollabTool struct {
 var cmpCollabExamples = [...]cmpCollabTool{
 	{"CollabContext", cmpCollabUnlinked}, // shared across scopes
 	{"CollabRead", cmpCollabTask},
-	{"CollabSearch", cmpCollabWorkspace},
-	{"CollabReadWorkspace", cmpCollabWorkspace},
+	{"CollabSearch", cmpCollabUnlinked},
+	{"CollabReadWorkspace", cmpCollabUnlinked},
 }
 
 var cmpCollabTaskWrites = [...]struct {
 	name     string
-	selected func(*panelGrant) bool
+	selected func(panelAccess) bool
 }{
-	{"CollabStartTask", func(g *panelGrant) bool { return g.start }},
-	{"CollabComment", func(g *panelGrant) bool { return g.comment }},
-	{"CollabChecklist", func(g *panelGrant) bool { return g.check }},
-	{"CollabSubmit", func(g *panelGrant) bool { return g.submit }},
+	{"CollabStartTask", func(g panelAccess) bool { return g.start }},
+	{"CollabComment", func(g panelAccess) bool { return g.comment }},
+	{"CollabChecklist", func(g panelAccess) bool { return g.check }},
+	{"CollabSubmit", func(g panelAccess) bool { return g.submit }},
 }
 
 func (s cmpCollabScope) label() string {
@@ -156,6 +159,9 @@ func (s cmpCollabScope) label() string {
 func (r cmpCollabPicker) eachTool(visit func(string, cmpCollabScope)) {
 	for _, t := range cmpCollabExamples {
 		if r.scope == cmpCollabUnlinked || t.scope == cmpCollabUnlinked || t.scope == r.scope {
+			if len(r.catalog) > 0 && !slices.Contains(r.catalog, t.name) {
+				continue
+			}
 			scope := t.scope
 			if r.scope != cmpCollabUnlinked {
 				scope = r.scope
@@ -173,9 +179,9 @@ func (r cmpCollabPicker) eachTool(visit func(string, cmpCollabScope)) {
 	}
 	extra(r.catalog, nil)
 	extra(r.sent, r.catalog)
-	if r.scope == cmpCollabTask && r.grant != nil && len(r.catalog) == 0 && !r.sentKnown {
+	if r.taskAccess && len(r.catalog) == 0 && !r.sentKnown {
 		for _, tool := range cmpCollabTaskWrites {
-			if tool.selected(r.grant) {
+			if tool.selected(r.access) {
 				visit(tool.name, r.scope)
 			}
 		}

@@ -377,6 +377,35 @@ describe('production native parent toolbox', () => {
         expect(await bound[name].execute(args)).toEqual({ untrusted_data: { title: 'Authorized node' } });
     });
 
+    it('searches and reads only the linked project in ordinary task turns', async () => {
+        const project = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        const elsewhere = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+        const signal = new AbortController().signal;
+        const search = { query: 'QA', assignedToMe: true };
+        const detail = { project, task: 'sibling' };
+        const request = vi.fn(async (_op: string, raw: unknown) => {
+            const { tool, args } = raw as { tool: string; args: unknown };
+            if (tool === 'catalog') return { status: 200, body: {
+                production: true, scope: 'node', project, task: 'linked', initial: 'summary',
+                ref: 'turn-ref', account: 'account', endpoint: 'endpoint',
+                tools: ['CollabContext', 'CollabRead', 'CollabSearch', 'CollabReadWorkspace'],
+            } };
+            expect(args).toEqual(tool === 'CollabSearch' ? search : detail);
+            return { status: 200, body: { untrusted_data: { title: 'QA sibling' } } };
+        });
+        const tools = await discoverPanel({ isConnected: () => true, request }, 'thread', 'workspace', byok, signal, {}, [], { advisorAllowed: () => false });
+        const active = initialPanelReads(tools);
+        expect(active).toEqual(['CollabRead', 'CollabSearch', 'CollabReadWorkspace']);
+        expect(nativePanelInstructions(tools)).toContain('assignedToMe');
+        const parent = mainScope(tools, 'thread', 'workspace', [], [], () => true, async () => false);
+        const { catalog } = bindCatalog(tools, parent, new Set(active));
+        expect(await catalog.CollabSearch.execute(search)).toEqual({ untrusted_data: { title: 'QA sibling' } });
+        expect(await catalog.CollabReadWorkspace.execute(detail)).toEqual({ untrusted_data: { title: 'QA sibling' } });
+        expect(await catalog.CollabSearch.execute({ ...search, project: elsewhere })).toBe('SCOPE_DENIED');
+        expect(await catalog.CollabReadWorkspace.execute({ ...detail, project: elsewhere })).toBe('SCOPE_DENIED');
+        expect(request).toHaveBeenCalledTimes(3);
+    });
+
     it('never forwards old CLI proofs when native mode is on or unreadable', async () => {
         const request = vi.spyOn(iabNativeHost, 'request').mockResolvedValue({ status: 200, body: { result: 'CLI compatibility' } });
         try {

@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -1218,14 +1219,16 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	}
 	a.sb.workspaces = []api.Workspace{{ID: workspace, Path: root}}
 	controls := ui.NewTester(func(c *ui.Context) { a.linkReturn(c, theme.Light()) }, 420, 200)
-	for _, label := range []string{"禁止此对话的 Agent 访问", "允许此对话的 Agent 访问"} {
+	block := i18n.T("chat.tools.collab.blockChatAccess", "Disable agent access for this chat")
+	allow := i18n.T("chat.tools.collab.allowChatAccess", "Restore agent access for this workspace chat")
+	for _, label := range []string{block, allow} {
 		controls.Frame()
 		if err := controls.Click(label); err != nil {
 			t.Fatal(err)
 		}
 		controls.Frame()
 		book, err = readLinks(key)
-		if err != nil || !book.NoAgent["bound"] || book.NoAgent["other"] != (label == "禁止此对话的 Agent 访问") {
+		if err != nil || !book.panelReadBlocked("bound") || book.panelReadBlocked("other") != (label == block) {
 			t.Fatal("access must persist independently for each conversation")
 		}
 	}
@@ -1377,8 +1380,8 @@ func savedEdgeTurn(t *testing.T, authority *reviewAuthority, inspect func(*App, 
 	call("other", "read", 403)
 	a.collab.native.session.Session.UserID = uid
 	book.bind(workspace, localBinding{})
-	if !book.NoAgent["bound"] {
-		t.Fatal("unbinding must not remove the chat-level opt-out")
+	if book.panelReadBlocked("bound") {
+		t.Fatal("unbinding must remove the old task's access preference")
 	}
 	if !book.save(key) {
 		t.Fatal("unbind")
@@ -1398,4 +1401,233 @@ func (f fixtureProjection) Read(context.Context, linkIdentity, *collab.Int64) (p
 		<-f.finish
 	}
 	return f.p, f.err
+}
+
+func TestCollabTaskProjectReads(t *testing.T) {
+	t.Setenv("ALMA_DATA_DIR", t.TempDir())
+	const uid = "11111111-1111-4111-8111-111111111111"
+	const project = "22222222-2222-4222-8222-222222222222"
+	const linked = "33333333-3333-4333-8333-333333333333"
+	const sibling = "44444444-4444-4444-8444-444444444444"
+	const foreign = "55555555-5555-4555-8555-555555555555"
+	const colleague = "66666666-6666-4666-8666-666666666666"
+	const other = "77777777-7777-4777-8777-777777777777"
+	const version = "2"
+	const model = "test:m"
+	const thread = "bound"
+	workspace := "workspace"
+	primary := collab.ProjectTaskView{ID: linked, Title: "T31 current", Description: "linked task instructions",
+		AssigneeIDs: []string{uid}, State: "InProgress", Version: 2}
+	mine := collab.ProjectTaskView{ID: sibling, Title: "T42 QA release", Description: "other task instructions",
+		AssigneeIDs: []string{uid}, State: "Ready", Version: 1}
+	notMine := collab.ProjectTaskView{ID: other, Title: "T43 QA staging", AssigneeIDs: []string{colleague}, State: "Ready", Version: 1}
+	graph := collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{ProjectID: project, Name: "Course",
+		GraphRevision: 1, Seq: 1, Nodes: []collab.ProjectTaskView{primary, mine, notMine}}, BaselineProof: "hidden-baseline"}
+	var workspaceCalls atomic.Int32
+	var revoked, policyRestricted, modelRestricted, localModels atomic.Bool
+	panel := panelTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		out := json.NewEncoder(w)
+		switch r.URL.Path {
+		case "/auth/providers":
+			_ = out.Encode(collab.AuthProviders{})
+		case "/auth/csrf":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Csrf", Value: "csrf", Secure: true, HttpOnly: true, Path: "/"})
+			_ = out.Encode(map[string]string{"token": "csrf"})
+		case "/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "__Host-CollabPanel.Session", Value: "session", Secure: true, HttpOnly: true, Path: "/"})
+			w.WriteHeader(204)
+		case "/api/session":
+			_ = out.Encode(collab.SessionView{UserID: uid})
+		case "/api/projects/" + project + "/association":
+			if revoked.Load() || r.URL.Query().Get("task") != linked {
+				w.WriteHeader(403)
+				return
+			}
+			task, v := linked, version
+			_ = out.Encode(collab.ProjectAssociation{UserID: uid, ProjectID: project, TaskID: &task, TaskVersion: &v})
+		case "/api/projects/" + project + "/tasks/" + linked:
+			_ = out.Encode(collab.ProjectTaskDetail{ProjectID: project, Task: primary})
+		case "/api/projects/" + project + "/learning":
+			_ = out.Encode([]learningSnapshot{{User: uid, Project: project, Task: linked, Version: version,
+				Policy: learningPolicy{Revision: 1, Level: "public", LocalOnly: modelRestricted.Load()}}})
+		case "/api/snapshot":
+			_ = out.Encode(graph)
+		case "/api/workspace-agent":
+			workspaceCalls.Add(1)
+			var q struct {
+				Op, User, Project, Task string
+				LocalOnly               bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Project != project || q.User != uid ||
+				q.LocalOnly != localModels.Load() || (q.Op != "project" && (q.Op != "task" || q.Task != sibling)) {
+				t.Errorf("request escaped the linked project or session: %+v %v", q, err)
+				w.WriteHeader(403)
+				return
+			}
+			if policyRestricted.Load() || modelRestricted.Load() && !q.LocalOnly {
+				w.WriteHeader(403)
+				return
+			}
+			if q.Op == "project" {
+				_ = out.Encode(graph)
+			} else {
+				_ = out.Encode(map[string]any{"projectId": project, "task": mine,
+					"review": map[string]string{"body": "hidden-review"}, "leads": []string{"hidden-lead"}})
+			}
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer panel.Close()
+	session, err := collab.LoginPassword(t.Context(), panel.URL, "", "alice", "pw", collab.ClientOptions{Transport: panel.Client().Transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerCollabNativeClient(session.Base, uid, session.Client)
+	defer unregisterCollabNativeClient(session.Base, uid, session.Client)
+	defer session.Client.Close()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	threads := []api.Thread{{ID: thread, WorkspaceID: &workspace, Model: model}}
+	wire := &ux34AgentRig{}
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/workspaces":
+			_ = json.NewEncoder(w).Encode([]api.Workspace{{ID: workspace, Path: root}})
+		case "/api/threads":
+			_ = json.NewEncoder(w).Encode(threads)
+		case "/api/threads/" + thread:
+			_ = json.NewEncoder(w).Encode(api.ThreadWithMessages{Thread: threads[0], Messages: []api.Message{}})
+		case "/api/collab/model-policy":
+			_ = json.NewEncoder(w).Encode(map[string]bool{"localOnly": localModels.Load()})
+		case "/ws/threads":
+			wire.serve(w, r)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer backend.Close()
+	a, _, wait := newP9Harness(t)
+	a.client = api.NewClient(backend.URL)
+	a.threads, a.current = threads, thread
+	a.collab.shown = false
+	a.settingsTree = map[string]any{"collabAgent": map[string]any{"nativeEnabled": true}}
+	a.collab.panel, a.collab.native.connected, a.collab.native.session = session.Base, true, session
+	a.socket = &api.Socket{URL: a.client.WSURL("/ws/threads")}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go a.socket.Run(ctx)
+	defer a.socket.Close()
+	if !wait(func() bool { return a.socket.Session() != 0 }) {
+		t.Fatal("no conversation socket")
+	}
+	book := linkBook{}
+	tree := linkTree{Root: workspace, RootPath: root, Path: root}
+	book.bind(workspace, tree.binding(linkIdentity{Project: project}, ""))
+	book.attach(workspace, workspace, thread, linked, linkDigest(root))
+	if !book.save(a.linkKey()) {
+		t.Fatal("could not save task association")
+	}
+	a.cmpInit()
+	a.cmpSend(thread, "generate_response", "本项目里 QA 任务有哪些是给我的？", nil, nil)
+	if !wait(func() bool { return len(wire.sent("generate_response", thread)) == 1 }) {
+		t.Fatal("no task conversation send")
+	}
+	data := wire.sent("generate_response", thread)[0]
+	hint, _ := data["ephemeralContext"].(string)
+	if !strings.Contains(hint, `"projectId":"`+project+`"`) || !strings.Contains(hint, "CollabSearch") ||
+		!strings.Contains(hint, "CollabReadWorkspace") || !strings.Contains(hint, "assignedToMe") || strings.Contains(hint, mine.Title) {
+		t.Fatal("missing same-project guidance or unrelated task injected before a read", hint)
+	}
+
+	ref := ""
+	invoke := func(tool string, args map[string]any, want int) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"action": "native", "thread": thread, "workspaceId": workspace, "model": model,
+			"tool": tool, "args": args, "ref": ref})
+		type result struct {
+			status int
+			out    any
+		}
+		done := make(chan result, 1)
+		go func() {
+			status, out := a.panelControlContext(ctx, raw)
+			done <- result{status, out}
+		}()
+		if !wait(func() bool { return len(done) != 0 }) {
+			t.Fatalf("%s did not finish", tool)
+		}
+		got := <-done
+		if got.status != want {
+			t.Fatalf("%s returned %d, want %d: %v", tool, got.status, want, got.out)
+		}
+		out, _ := got.out.(map[string]any)
+		return out
+	}
+	catalog := invoke("catalog", nil, 200)
+	ref = catalog["ref"].(string)
+	tools := fmt.Sprint(catalog["tools"])
+	if !strings.Contains(tools, "CollabReadWorkspace") || !strings.Contains(tools, "CollabSearch") ||
+		strings.Contains(tools, "CollabUpload") || strings.Contains(tools, "CollabWorkspaceComment") {
+		t.Fatal("wrong task-turn tools", tools)
+	}
+	search := map[string]any{"query": " qA ", "assignedToMe": true}
+	index := fmt.Sprint(invoke("CollabSearch", search, 200))
+	if !strings.Contains(index, mine.Title) || strings.Contains(index, notMine.Title) || strings.Contains(index, primary.Title) ||
+		strings.Contains(index, mine.Description) || strings.Contains(index, uid) || strings.Contains(index, "hidden-baseline") {
+		t.Fatal("search did not return only the signed-in user's matching visible nodes", index)
+	}
+	detailArgs := map[string]any{"project": project, "task": sibling, "before": "0"}
+	detail := fmt.Sprint(invoke("CollabReadWorkspace", detailArgs, 200))
+	if !strings.Contains(detail, mine.Description) || strings.Contains(detail, "hidden-review") || strings.Contains(detail, "hidden-lead") {
+		t.Fatal("incorrect sibling disclosure", detail)
+	}
+	if got := fmt.Sprint(invoke("CollabRead", map[string]any{"field": "description"}, 200)); !strings.Contains(got, primary.Description) {
+		t.Fatal("linked task read was replaced", got)
+	}
+	before := workspaceCalls.Load()
+	invoke("CollabSearch", map[string]any{"project": foreign, "query": "QA"}, 403)
+	invoke("CollabSearch", map[string]any{"query": "QA", "assignee": colleague}, 403)
+	invoke("CollabReadWorkspace", map[string]any{"project": foreign, "task": sibling}, 403)
+	invoke("CollabWorkspaceComment", map[string]any{"project": project, "task": sibling, "text": "not allowed"}, 403)
+	revoked.Store(true)
+	invoke("CollabSearch", search, 403)
+	if workspaceCalls.Load() != before {
+		t.Fatal("cross-project, write or revoked-link request reached workspace endpoint")
+	}
+	revoked.Store(false)
+	policyRestricted.Store(true)
+	invoke("CollabSearch", search, 403)
+	invoke("CollabReadWorkspace", detailArgs, 403)
+	policyRestricted.Store(false)
+	modelRestricted.Store(true)
+	invoke("CollabSearch", search, 403)
+	localModels.Store(true)
+	invoke("CollabSearch", search, 200)
+	if workspaceCalls.Load() != before+4 {
+		t.Fatal("a current policy change did not trigger a recheck")
+	}
+	a.leadSetInfo(leadAlmaRef(thread), &api.LeadInfo{Active: true})
+	invoke("CollabSearch", search, 403)
+	if workspaceCalls.Load() != before+4 {
+		t.Fatal("lead chat used the existing reference")
+	}
+	a.leadSetInfo(leadAlmaRef(thread), &api.LeadInfo{Active: false})
+	a.generating[thread] = false
+	a.cmpSend(thread, "generate_response", "请让 Advisor 审核当前 PR", nil, nil)
+	if !wait(func() bool { return len(wire.sent("generate_response", thread)) == 2 }) {
+		t.Fatal("no Advisor conversation send")
+	}
+	data = wire.sent("generate_response", thread)[1]
+	hint, _ = data["ephemeralContext"].(string)
+	if !strings.Contains(hint, "Advisor is unavailable") || strings.Contains(hint, "CollabSearch") {
+		t.Fatal("project guidance leaked to a review request", hint)
+	}
+	ref = ""
+	catalog = invoke("catalog", nil, 200)
+	ref = catalog["ref"].(string)
+	invoke("CollabSearch", search, 403)
 }

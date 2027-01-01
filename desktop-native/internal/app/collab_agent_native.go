@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
@@ -144,6 +145,9 @@ func (g *panelGrant) startBoundTurn(parent context.Context, summary map[string]a
 		if initial == "CollabReview" {
 			names = append(names, initial)
 		} else {
+			if g.agent.native && initial != "review-unavailable" {
+				names = append(names, "CollabSearch", "CollabReadWorkspace")
+			}
 			if g.start {
 				names = append(names, "CollabStartTask")
 			}
@@ -183,7 +187,7 @@ func (r nativeRequest) fields(keys ...string) bool {
 		if !slices.Contains(keys, k) || string(v) == "null" {
 			return false
 		}
-		if k == "refresh" || k == "checked" || k == "localOnly" {
+		if k == "refresh" || k == "checked" || k == "localOnly" || k == "assignedToMe" {
 			if string(v) != "true" && string(v) != "false" {
 				return false
 			}
@@ -226,7 +230,7 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 			ok = thread != nil && g.allowsPanelTools(thread.Tools) && a.panelGrantFor(g.thread) == g && g.live(t)
 			if ok && g.agent.native {
 				sel := a.cmpTools(g.thread)
-				ok = !thread.IsIncognito && thread.WorkspaceID != nil && *thread.WorkspaceID == g.edge.Workspace && (sel.auto || allPanelTools(sel.ids))
+				ok = !thread.IsIncognito && thread.WorkspaceID != nil && *thread.WorkspaceID == g.edge.Workspace && !a.leadActive(leadAlmaRef(g.thread)) && (sel.auto || allPanelTools(sel.ids))
 			}
 		}) && ok && ctx.Err() == nil
 	}
@@ -341,13 +345,25 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 	if r.ResultFor != "" {
 		return 502, nil
 	}
-	if g.edge.Task == "" && r.Tool != "CollabContext" {
-		visible, ok := workspaceProjection(result, r.str("project"), r.str("task"))
+	if (g.edge.Task == "" && r.Tool != "CollabContext") || panelProjectRead(r.Tool) {
+		project := r.str("project")
+		if g.edge.Task != "" {
+			project = g.binding.Project
+		}
+		visible, ok := workspaceProjection(result, project, r.str("task"))
 		if !ok {
 			if !panelReadTool(r.Tool) {
 				return 502, nil
 			}
 			return 403, nil
+		}
+		if g.edge.Task != "" && r.Tool == "CollabReadWorkspace" {
+			wrapper, _ := visible.(map[string]any)
+			detail, _ := wrapper["untrusted_data"].(map[string]any)
+			task, _ := detail["task"].(map[string]any)
+			if detail["projectId"] != project || task["id"] != r.str("task") {
+				return 403, nil
+			}
 		}
 		result = visible
 	}
@@ -358,7 +374,11 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 	return 200, map[string]any{"source": "CollabPanel", "untrusted_data": result, "truncated": false}
 }
 func panelReadTool(n string) bool {
-	return n == "CollabRead" || n == "CollabContext" || n == "CollabSearch" || n == "CollabReadWorkspace"
+	return n == "CollabRead" || n == "CollabContext" || panelProjectRead(n)
+}
+
+func panelProjectRead(name string) bool {
+	return name == "CollabSearch" || name == "CollabReadWorkspace"
 }
 
 func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r nativeRequest) (int, any) {
@@ -387,8 +407,18 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 		return a.runPanelCommand(ctx, g, panelCommand{Thread: g.thread, Action: "open", Tab: r.str("tab")}, t)
 	case "CollabSearch", "CollabReadWorkspace":
 		op := workspaceOperation{Project: r.str("project"), Task: r.str("task"), Cursor: r.str("cursor"), Before: cursor, turn: t}
+		if g.edge.Task != "" {
+			if (op.Project != "" && op.Project != g.binding.Project) || !validLinkID.MatchString(g.binding.Project) || g.binding.Project == swarmZero {
+				return 403, nil
+			}
+			op.Project = g.binding.Project
+		}
 		if r.Tool == "CollabSearch" {
-			if !r.fields("project", "cursor", "refresh") {
+			query := r.str("query")
+			op.query = strings.TrimSpace(query)
+			op.assignedToMe = string(r.Args["assignedToMe"]) == "true"
+			if !r.fields("project", "cursor", "query", "assignedToMe", "refresh") || query != "" && (op.query == "" || utf8.RuneCountInString(query) > 128) ||
+				len(op.Cursor) > 128 || op.Project == "" && (op.query != "" || op.assignedToMe) {
 				return 403, nil
 			}
 			op.Op = "projects"
@@ -397,10 +427,19 @@ func (a *App) nativeBusiness(ctx context.Context, g *panelGrant, t *panelTurn, r
 				op.index = true
 			}
 		} else {
-			if !r.fields("project", "task", "before", "refresh") || !validLinkID.MatchString(op.Task) {
+			if !r.fields("project", "task", "before", "refresh") || r.str("project") == "" || !validLinkID.MatchString(op.Task) || op.Task == swarmZero {
 				return 403, nil
 			}
 			op.Op = "task"
+		}
+		if g.edge.Task != "" {
+			id, directory, err := g.resolveCurrentBinding(ctx, g.edge.Task, true)
+			if err != nil || id.Project != op.Project {
+				return 403, nil
+			}
+			// The workspace-agent endpoint rechecks current membership, task
+			// visibility and public/local-only policy before disclosing anything.
+			return a.workspaceAgentBound(ctx, g, op, "", id, directory)
 		}
 		return a.workspaceAgentCall(ctx, g, op, "")
 	case "CollabContext":

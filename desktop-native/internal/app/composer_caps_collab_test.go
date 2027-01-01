@@ -83,6 +83,21 @@ func TestCmpCollabPickerStatus(t *testing.T) {
 	check(all, cmpCollabTask, automatic)
 	check(cmpSel{ids: []string{"Bash"}}, cmpCollabTask, "Use Auto or Select all to include collaboration on your next send.")
 
+	book.setPanelRead(key, false)
+	if !book.save(a.linkKey()) {
+		t.Fatal("disable task access")
+	}
+	a.cmp.capsLinks = cmpCapsLinkCache{}
+	check(auto, cmpCollabTask, "This chat is linked without agent access.")
+	if !a.cmpCollabPickerStatus(key, auto).taskAccess {
+		t.Fatal("disabled task cannot be re-enabled from its picker")
+	}
+	book.setPanelRead(key, true)
+	if !book.save(a.linkKey()) {
+		t.Fatal("restore task access")
+	}
+	a.cmp.capsLinks = cmpCapsLinkCache{}
+	check(auto, cmpCollabTask, automatic)
 	delete(book.Chats, key)
 	if !book.save(a.linkKey()) {
 		t.Fatal("detach fixture task")
@@ -116,13 +131,14 @@ func TestCmpCollabPickerRendered(t *testing.T) {
 			key := a.current
 			a.cmp.capsP.open, a.cmp.capsP.owner, a.cmp.capsPinned = true, key, true
 			a.cmp.compactView = map[string]*bool{key: &dark}
+			if !book.setPanelTaskAccess(key, panelAccess{comment: true}) || !book.save(a.linkKey()) {
+				t.Fatal("save task permissions")
+			}
 			a.cmpRefreshCapsLinks(key)
-			edge := book.Chats[key]
-			g := &panelGrant{agent: a.panelAgentConfig(), client: a.client, service: a.collab.native.session.Client,
-				thread: key, model: a.pickModelFor(key), key: a.linkKey(), panel: a.collab.panel,
-				revision: book.Revision, edge: edge, binding: book.Roots[edge.Root]}
-			g.comment = true
-			a.collab.grant = g
+			g := a.panelGrantFor(key)
+			if g == nil || !g.comment {
+				t.Fatal("saved comment permission missing")
+			}
 			g.startBoundTurn(t.Context(), nil, "CollabRead")
 			t.Cleanup(g.clearTurn)
 
@@ -157,7 +173,8 @@ func TestCmpCollabPickerRendered(t *testing.T) {
 			wantText("Native collaboration", true)
 			wantText("Turn catalog, not confirmed sent:", true)
 			wantText("CollabRead", true)
-			wantText("CollabReadWorkspace", false)
+			wantText("CollabSearch", true)
+			wantText("CollabReadWorkspace", true)
 			wantText("CollabComment", true)
 			wantText("CollabSubmit", false)
 			wantText("Tool status in the latest Codex request:", false)
@@ -214,6 +231,8 @@ func TestCmpCollabPickerRendered(t *testing.T) {
 			draw()
 			wantText("CollabReview", true)
 			wantText("CollabComment", false)
+			wantText("CollabSearch", false)
+			wantText("CollabReadWorkspace", false)
 			click("Task permissions")
 			for _, label := range []string{"Start task", "Post comment", "Update checklist", "Submit work", "Confirm permissions", "Read only"} {
 				wantText(label, true)
@@ -222,17 +241,17 @@ func TestCmpCollabPickerRendered(t *testing.T) {
 			click("Start task")
 			shot("-permissions")
 			click("Confirm permissions")
-			writable := a.collab.grant
+			wantText("CollabStartTask", true)
+			wantText("CollabComment", true)
+			writable := a.panelGrantFor(key)
 			if writable == nil || writable == g || g.turn.Load() != nil ||
 				!writable.start || !writable.comment || writable.check || writable.submit {
 				t.Fatal("confirm did not replace the read grant and clear its turn with only the selected write permissions")
 			}
-			wantText("CollabStartTask", true)
-			wantText("CollabComment", true)
 			wantText("Tool status in the latest Codex request:", false)
 			click("Task permissions")
 			click("Read only")
-			if readOnly := a.collab.grant; readOnly == nil || readOnly == writable || readOnly.writes() {
+			if readOnly := a.panelGrantFor(key); readOnly == nil || readOnly == writable || readOnly.writes() {
 				t.Fatal("Read only did not replace the grant and remove write permissions")
 			}
 			wantText("CollabStartTask", false)

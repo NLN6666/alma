@@ -77,5 +77,13 @@ func (b *Binding) Valid(name string, args any) bool {
 	data, err := json.Marshal(args)
 	var fields field
 	var input any
-	return err == nil && len(data) <= 65536 && json.Unmarshal(Specs[name].InputSchema, &fields) == nil && json.Unmarshal(data, &input) == nil && fields.valid(input)
+	if err != nil || len(data) > 65536 || json.Unmarshal(Specs[name].InputSchema, &fields) != nil || json.Unmarshal(data, &input) != nil || !fields.valid(input) {
+		return false
+	}
+	if b.Scope == "node" && projectRead(name) {
+		project, _ := input.(map[string]any)["project"].(string)
+		return b.IsProduction() && b.Initial != "CollabReview" && !b.reviewUnavailable &&
+			(project == b.Project || name == "CollabSearch" && project == "")
+	}
+	return true
 }

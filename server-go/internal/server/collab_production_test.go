@@ -46,6 +46,8 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	const pluginModel = codexPluginProvider + ":main"
 	const advisorModel = "byok:review:v2"
 	const evidence = `{"diff":"private synthetic evidence"}`
+	const project = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	const elsewhere = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	db := routetest.DB(t, `
 		CREATE TABLE app_settings(id,settings_data);
 		INSERT INTO app_settings VALUES ('default','{}');
@@ -62,7 +64,7 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	`)
 	s := &Server{db: db}
 	s.Workspaces = &workspaces.Service{DB: s.DB}
-	var catalogCalls, modelCalls atomic.Int32
+	var catalogCalls, modelCalls, projectCalls atomic.Int32
 	var scope atomic.Value
 	scope.Store("node")
 	var nodeInitial atomic.Value
@@ -116,7 +118,7 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 				ID, Op string
 				Body   struct {
 					Tool, Model, WorkspaceID, Ref, Thread, Action string
-					Args                                          map[string]string
+					Args                                          map[string]any
 				}
 			}
 			if json.Unmarshal(frame, &req) != nil || req.Op != "collab" || req.Body.Thread != "thread" || req.Body.WorkspaceID != "workspace" ||
@@ -138,17 +140,28 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 				if scope.Load() == "workspace" {
 					response["initial"], response["tools"] = "CollabSearch", []string{"CollabContext", "CollabSearch", "CollabReadWorkspace"}
 				} else {
-					response["project"], response["task"] = "project", "task"
-					response["initial"], response["tools"] = nodeInitial.Load(), []string{"CollabContext", "CollabRead", "CollabReview", "CollabComment"}
+					response["project"], response["task"] = project, "task"
+					response["initial"], response["tools"] = nodeInitial.Load(), []string{"CollabContext", "CollabRead", "CollabReview", "CollabComment", "CollabSearch", "CollabReadWorkspace"}
 				}
 				reply = response
 			case "CollabRead", "CollabReadWorkspace":
-				want := map[string]string{"field": "description"}
+				want := map[string]any{"field": "description"}
 				if req.Body.Tool == "CollabReadWorkspace" {
-					want = map[string]string{"project": "project", "task": "task"}
+					if scope.Load() == "node" {
+						projectCalls.Add(1)
+						want = map[string]any{"project": project, "task": "sibling"}
+					} else {
+						want = map[string]any{"project": "project", "task": "task"}
+					}
 				}
 				if req.Body.Ref != "private-ref" || !maps.Equal(req.Body.Args, want) {
 					t.Error("Task read lost the grant or sent the wrong target")
+				}
+				reply = map[string]string{"untrusted_data": "Authorized node"}
+			case "CollabSearch":
+				projectCalls.Add(1)
+				if req.Body.Ref != "private-ref" || !maps.Equal(req.Body.Args, map[string]any{"query": "QA", "assignedToMe": true}) {
+					t.Error("Project search lost its query, assignment filter or live reference")
 				}
 				reply = map[string]string{"untrusted_data": "Authorized node"}
 			case "CollabReview":
@@ -299,7 +312,7 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	if get(p, "CollabReview") != nil || !slices.Contains(*p.InitialActiveTools, "CollabSearch") {
 		t.Fatal("Workspace catalog did not preserve project-scoped search")
 	}
-	checkInitialRead := func(name string, args map[string]string) {
+	checkInitialRead := func(name string, args map[string]any) {
 		t.Helper()
 		binding := get(p, name)
 		if binding == nil || !slices.Contains(*p.InitialActiveTools, name) || !strings.Contains(p.PanelInstructions, "Use "+name+" ") {
@@ -313,7 +326,7 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 			t.Fatalf("%s did not return the authorized task: %s", name, raw)
 		}
 	}
-	checkInitialRead("CollabReadWorkspace", map[string]string{"project": "project", "task": "task"})
+	checkInitialRead("CollabReadWorkspace", map[string]any{"project": "project", "task": "task"})
 	if get(p, "CollabRead") != nil {
 		t.Fatal("Workspace grant advertised linked-task authority")
 	}
@@ -357,7 +370,7 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 			p.GoEntered = &send.Facts
 		}
 		session = s.preparePolicy(ctx, p, nil)
-		checkInitialRead("CollabReadWorkspace", map[string]string{"project": "project", "task": "task"})
+		checkInitialRead("CollabReadWorkspace", map[string]any{"project": "project", "task": "task"})
 		if slices.Contains(*p.InitialActiveTools, "ToolSearch") || !slices.Contains(*p.InitialActiveTools, "CollabSearch") {
 			t.Fatal("complete picker lost project search or enabled general tool discovery")
 		}
@@ -366,9 +379,30 @@ func TestProductionCollabTurnPolicy(t *testing.T) {
 	scope.Store("node")
 	nodeInitial.Store("summary")
 	p, session = prepare(codexPluginProvider, "ToolSearch")
-	checkInitialRead("CollabRead", map[string]string{"field": "description"})
-	if get(p, "CollabReadWorkspace") != nil || get(p, "CollabReview") != nil {
-		t.Fatal("Linked-task grant widened to workspace access or Advisor")
+	checkInitialRead("CollabRead", map[string]any{"field": "description"})
+	checkInitialRead("CollabSearch", map[string]any{"query": "QA", "assignedToMe": true})
+	checkInitialRead("CollabReadWorkspace", map[string]any{"project": project, "task": "sibling"})
+	if get(p, "CollabUpload") != nil || get(p, "CollabWorkspaceComment") != nil || get(p, "CollabReview") != nil {
+		t.Fatal("Linked-task grant widened to workspace writes or Advisor")
+	}
+	for _, name := range []string{"CollabSearch", "CollabReadWorkspace"} {
+		args := map[string]any{"project": elsewhere}
+		if name == "CollabReadWorkspace" {
+			args["task"] = "sibling"
+		}
+		if binding := get(p, name); binding.Valid(name, args) || binding.Invoke(ctx, s.Iab, name, args) != "SCOPE_DENIED" {
+			t.Fatalf("%s accepted another project", name)
+		}
+	}
+	if projectCalls.Load() != 2 {
+		t.Fatal("cross-project request reached the desktop")
+	}
+	for _, review := range []string{"CollabReview", "review-unavailable"} {
+		nodeInitial.Store(review)
+		p, _ = prepare(codexPluginProvider, "ToolSearch")
+		if get(p, "CollabSearch") != nil || get(p, "CollabReadWorkspace") != nil {
+			t.Fatal("review turn retained the project tools")
+		}
 	}
 	scope.Store("workspace")
 	before := catalogCalls.Load()

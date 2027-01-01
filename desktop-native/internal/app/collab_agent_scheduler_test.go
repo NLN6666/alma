@@ -15,25 +15,59 @@ func TestPanelWorkspaceNodePages(t *testing.T) {
 		nodes = append(nodes, fmt.Sprintf(`{"id":"aaaaaaaa-aaaa-4aaa-8aaa-%012d","title":"node-%02d","version":9007199254740993}`, i, i))
 	}
 	raw := json.RawMessage(`{"projectId":"P","graphRevision":42,"nodes":[` + strings.Join(nodes, ",") + `]}`)
-	code, first := workspaceNodePage(raw, "P", "")
+	code, first := workspaceNodePage(raw, "P", "", workspaceNodeFilter{})
 	if code != 200 || strings.Contains(fmt.Sprint(first), "node-33") {
 		t.Fatal(code, first)
 	}
 	cursor := first.(map[string]any)["nextCursor"].(string)
-	code, last := workspaceNodePage(raw, "P", cursor)
+	code, last := workspaceNodePage(raw, "P", cursor, workspaceNodeFilter{})
 	body, _ := json.Marshal(last)
 	if code != 200 || !strings.Contains(string(body), "node-33") || strings.Contains(string(body), "node-32") || !strings.Contains(string(body), `"version":"9007199254740993"`) {
 		t.Fatal(code, string(body))
 	}
 	for _, bad := range []string{"41:32", "42:-1", "42:33"} {
-		if code, _ := workspaceNodePage(raw, "P", bad); code != 409 {
+		if code, _ := workspaceNodePage(raw, "P", bad, workspaceNodeFilter{}); code != 409 {
 			t.Fatal("accepted stale or invalid cursor", bad)
 		}
 	}
 	for _, bad := range []string{`{"projectId":"Q","nodes":[]}`, `{"projectId":"P","isPublic":false,"nodes":[]}`, `{"projectId":"P","nodes":[{"id":"aaaaaaaa-aaaa-4aaa-8aaa-123456789012","isPrivate":true}]}`} {
-		if code, _ := workspaceNodePage([]byte(bad), "P", ""); code != 403 {
+		if code, _ := workspaceNodePage([]byte(bad), "P", "", workspaceNodeFilter{}); code != 403 {
 			t.Fatal("disclosed unauthorized graph", bad)
 		}
+	}
+}
+
+func TestPanelWorkspaceFilteredNodePages(t *testing.T) {
+	var nodes []string
+	for i := 1; i <= 70; i++ {
+		actor := "signed-in"
+		if i%2 != 0 {
+			actor = "other-member"
+		}
+		nodes = append(nodes, fmt.Sprintf(`{"id":"aaaaaaaa-aaaa-4aaa-8aaa-%012d","title":"QA task %02d","assigneeIds":[%q]}`, i, i, actor))
+	}
+	raw := fmt.Sprintf(`{"projectId":"P","graphRevision":42,"seq":7,"nodes":[%s]}`, strings.Join(nodes, ","))
+	filter := workspaceNodeFilter{query: "qA", assignee: "signed-in"}
+	code, first := workspaceNodePage([]byte(raw), "P", "", filter)
+	if code != 200 || !strings.Contains(fmt.Sprint(first), "QA task 64") || strings.Contains(fmt.Sprint(first), "QA task 65") ||
+		strings.Contains(fmt.Sprint(first), "QA task 01") || strings.Contains(fmt.Sprint(first), "signed-in") {
+		t.Fatal(code, first)
+	}
+	cursor, _ := first.(map[string]any)["nextCursor"].(string)
+	code, next := workspaceNodePage([]byte(raw), "P", cursor, filter)
+	if cursor == "" || code != 200 || !strings.Contains(fmt.Sprint(next), "QA task 66") || !strings.Contains(fmt.Sprint(next), "QA task 70") || strings.Contains(fmt.Sprint(next), "QA task 64") {
+		t.Fatal(code, next)
+	}
+	for _, f := range []workspaceNodeFilter{{query: "other", assignee: filter.assignee}, {query: filter.query, assignee: "other-member"}, {}} {
+		if code, _ := workspaceNodePage([]byte(raw), "P", cursor, f); code != 409 {
+			t.Fatal("accepted cursor with different filters", f, code)
+		}
+	}
+	if code, _ := workspaceNodePage([]byte(strings.Replace(raw, `"seq":7`, `"seq":8`, 1)), "P", cursor, filter); code != 409 {
+		t.Fatal("accepted cursor after the assignment snapshot changed", code)
+	}
+	if code, _ := workspaceNodePage([]byte(strings.Replace(raw, `,"assigneeIds":["signed-in"]`, "", 1)), "P", "", filter); code != 403 {
+		t.Fatal("inferred assignments without authoritative data", code)
 	}
 }
 

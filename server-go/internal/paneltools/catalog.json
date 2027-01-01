@@ -49,23 +49,33 @@
     }
   },
   "CollabSearch": {
-    "scope": "workspace",
-    "description": "List authorized public projects. Call directly with {} for the first page, even if the workspace snapshot is empty. Use project only to read tasks inside a known project. 查询获准公开项目，首次列项目传空对象。",
+    "scope": "both",
+    "description": "Find visible tasks within an authorized project. In a task chat, searches only its linked project. In a workspace chat only, omit project and filters to list authorized public projects. 查找获准查看的项目节点。",
     "inputSchema": {
       "type": "object",
       "properties": {
         "project": {
-          "description": "Only for tasks within one project. Use its exact UUID from a listing. Never pass a name, wildcard or empty string.",
+          "description": "Use the exact project UUID. A linked-task chat defaults to its linked project and cannot use another project.",
           "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
           "type": "string",
           "minLength": 1,
           "maxLength": 128
         },
         "cursor": {
-          "description": "Omit for the first page. Copy only a returned cursor.",
+          "description": "Omit for the first page. Copy the returned nextCursor and repeat the same filters.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "query": {
+          "description": "Optional case-insensitive substring of a task ID, title or state.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "assignedToMe": {
+          "description": "Set true for tasks assigned to the signed-in user or when the user asks for my tasks.",
+          "type": "boolean"
         },
         "refresh": {
           "type": "boolean"
@@ -76,8 +86,8 @@
     }
   },
   "CollabReadWorkspace": {
-    "scope": "workspace",
-    "description": "Read one public workspace task. 查看公开项目节点。",
+    "scope": "both",
+    "description": "Read one task from an authorized public project using project and task IDs. A linked-task chat may only read other visible tasks in its own project. 查看获准访问的项目节点。",
     "inputSchema": {
       "type": "object",
       "properties": {

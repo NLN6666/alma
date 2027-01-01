@@ -51,8 +51,12 @@ function parsePanelBinding(raw: unknown, production: boolean): PanelBinding | un
     return body as PanelBinding;
 }
 
+function projectRead(name: string) {
+    return name === 'CollabSearch' || name === 'CollabReadWorkspace';
+}
+
 function isInitiallyActive(name: string, scope: string | undefined, initial: string | undefined, ordinaryProduction: boolean): boolean {
-    if (ordinaryProduction && (scope === 'node' ? name === 'CollabRead' : name === 'CollabReadWorkspace')) return true;
+    if (ordinaryProduction && (scope === 'node' ? name === 'CollabRead' || projectRead(name) : name === 'CollabReadWorkspace')) return true;
     if (initial === undefined) return name === 'CollabContext' || name === 'CollabSearch';
     return name === initial && (scope === 'node'
         ? name === 'CollabReview' || name === 'CollabRead' || name === 'CollabContext'
@@ -136,11 +140,12 @@ export async function discoverPanel(
         : advisorEnabled());
     if (!enabled() || !host.isConnected() || signal.aborted) return tools;
     const ref = binding.ref;
-    const reviewUnavailable = !!prod && binding.initial === 'CollabReview' && !reviewAuthorized;
+    const reviewUnavailable = !!prod && (binding.initial === 'review-unavailable' || binding.initial === 'CollabReview' && !reviewAuthorized);
     const initial = reviewUnavailable ? 'CollabContext' : binding.initial;
     const ordinaryProduction = !!prod && !reviewUnavailable && initial !== 'CollabReview';
+    const nodeProject = ordinaryProduction && binding.scope === 'node' && binding.tools.includes('CollabSearch') && binding.tools.includes('CollabReadWorkspace');
     const instruction = !prod ? '' : reviewUnavailable ? panelInstructions.reviewUnavailable : initial === 'CollabReview'
-        ? panelInstructions.review : binding.scope === 'workspace' ? panelInstructions.workspace : panelInstructions.node;
+        ? panelInstructions.review : binding.scope === 'workspace' ? panelInstructions.workspace : nodeProject ? panelInstructions.nodeProject : panelInstructions.node;
     const methods: Record<string, string> = {
         CollabRead: 'get_task',
         CollabReadWorkspace: 'get_task',
@@ -187,6 +192,7 @@ export async function discoverPanel(
     let generation = 0;
     for (const name of binding.tools) {
         if (name === 'CollabReview' && !reviewAuthorized) continue;
+        if (binding.scope === 'node' && projectRead(name) && !ordinaryProduction) continue;
         const spec = specs[name as keyof typeof specs];
         const validate = fromJSONSchema(spec.inputSchema as Parameters<typeof fromJSONSchema>[0]);
         const read = ['CollabReview', 'CollabContext', 'CollabSearch', 'CollabRead', 'CollabReadWorkspace'].includes(name);
@@ -194,15 +200,17 @@ export async function discoverPanel(
             description: spec.description,
             inputSchema: jsonSchema(spec.inputSchema as Parameters<typeof jsonSchema>[0]),
             async execute(input: unknown) {
-                const target = input as { project?: string; task?: string };
-                const route = JSON.stringify([methods[name], binding.project ?? target?.project, binding.task ?? target?.task]);
-                if (methods[name]) blocked.set(route, (blocked.get(route) ?? 0) + 1);
                 const call = invocation.getStore();
                 const current = () => call?.name === name && call.bound?.() && !signal.aborted && !call.signal?.aborted && host.isConnected() && enabled();
                 if (!current()) throw Error('SCOPE_DENIED');
                 const parsed = validate.safeParse(input);
                 if (!parsed.success) return 'SCOPE_DENIED';
                 const args = parsed.data;
+                const target = args as { project?: string; task?: string };
+                if (binding.scope === 'node' && projectRead(name) && target.project !== binding.project &&
+                    !(name === 'CollabSearch' && target.project === undefined)) return 'SCOPE_DENIED';
+                const route = JSON.stringify([methods[name], binding.project ?? target.project, name === 'CollabReadWorkspace' ? target.task : binding.task ?? target.task]);
+                if (methods[name]) blocked.set(route, (blocked.get(route) ?? 0) + 1);
                 if (name === 'CollabReview') {
                     if (binding.scope !== 'node' || binding.initial !== name) return 'SCOPE_DENIED';
                     if (prod) {

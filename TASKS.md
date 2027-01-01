@@ -825,3 +825,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2027-01-01 19:16 · TEAM-READ · 补充处理跨页跳读：按实际可见区间而非最后一条序号计数，旧服务端不跨空缺确认。
 2027-01-01 19:18 · TEAM-READ · 跳读与回看已通过桌面测试及隔离 Center 双网关验证。
 2027-01-01 19:21 · TEAM-READ · 补充：临时网络超时后保留未确认区间，服务端确认后清理；更换席位不继承。已完成。
+2027-01-01 19:34 · PANEL-SCOPE · 修复关联任务聊天的同项目查询和操作授权保存，验证后重启开发版。面板独立交付离线更新包。
+2027-01-01 19:44 · PANEL-SCOPE · 已完成本地实现与重启。CollabPanel 37d1132acc 离线 ZIP 已验 17 层、10 文件和 Compose 合并；Docker 引擎超时，未实跑镜像，用户自行部署。未向真实模型或项目发请求。

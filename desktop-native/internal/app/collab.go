@@ -59,8 +59,8 @@ func collabBase(raw string) string {
 }
 
 func (s *collabState) reset(status string) {
-	s.grant = nil
-	s.workspaceApproval = nil
+	s.invalidatePanelAccess()
+	s.accessDraft = nil
 	s.stopAvatar()
 	s.dropFlow()
 	s.designDrafts = nil

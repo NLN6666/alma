@@ -138,6 +138,9 @@ func discover(ctx context.Context, h Host, thread, workspace, model string, prod
 	}
 	seen := map[string]bool{}
 	for _, name := range response.Tools {
+		if b.Scope == "node" && projectRead(name) && (!b.IsProduction() || b.Initial == "CollabReview" || b.Initial == "review-unavailable") {
+			continue
+		}
 		if name == "CollabReview" {
 			if production == nil {
 				if !AdvisorEnabled() {
@@ -157,7 +160,7 @@ func discover(ctx context.Context, h Host, thread, workspace, model string, prod
 		seen[name] = true
 		b.Tools = append(b.Tools, name)
 	}
-	if b.IsProduction() && b.Initial == "CollabReview" && !seen[b.Initial] {
+	if b.IsProduction() && (b.Initial == "review-unavailable" || b.Initial == "CollabReview" && !seen[b.Initial]) {
 		b.Initial = "CollabContext"
 		b.reviewUnavailable = true
 	}
@@ -171,7 +174,7 @@ func (b Binding) InitiallyActive(name string) bool {
 		return false
 	}
 	if b.IsProduction() && b.Initial != "CollabReview" && !b.reviewUnavailable &&
-		(b.Scope == "node" && name == "CollabRead" || b.Scope == "workspace" && name == "CollabReadWorkspace") {
+		(b.Scope == "node" && (name == "CollabRead" || projectRead(name)) || b.Scope == "workspace" && name == "CollabReadWorkspace") {
 		return true
 	}
 	if b.Initial == "" {
@@ -190,7 +193,14 @@ func (b Binding) Instructions() string {
 	if b.Initial == "CollabReview" {
 		return instructions["review"]
 	}
+	if b.Scope == "node" && slices.Contains(b.Tools, "CollabSearch") && slices.Contains(b.Tools, "CollabReadWorkspace") {
+		return instructions["nodeProject"]
+	}
 	return instructions[b.Scope]
+}
+
+func projectRead(name string) bool {
+	return name == "CollabSearch" || name == "CollabReadWorkspace"
 }
 
 func Read(name string) bool {
@@ -201,6 +211,8 @@ func (b *Binding) Target(name string, args map[string]any) [3]string {
 	project, task := b.Project, b.Task
 	if b.Scope == "workspace" {
 		project, _ = args["project"].(string)
+	}
+	if b.Scope == "workspace" || name == "CollabReadWorkspace" {
 		task, _ = args["task"].(string)
 	}
 	return [3]string{method, project, task}
@@ -233,6 +245,9 @@ func (b Binding) Reconcile(ctx context.Context, h Host, name string, args map[st
 
 func (b Binding) Invoke(ctx context.Context, h Host, name string, args any) any {
 	if !slices.Contains(b.Tools, name) || h == nil || !h.Connected() || !b.enabled(ctx) || ctx.Err() != nil {
+		return "SCOPE_DENIED"
+	}
+	if b.Scope == "node" && projectRead(name) && !b.Valid(name, args) {
 		return "SCOPE_DENIED"
 	}
 	if name == "CollabReview" {

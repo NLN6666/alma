@@ -10,17 +10,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 // The file belongs to the local Alma data directory, not synced settings.
-// Only identifiers and change detectors survive; never session or task content.
+// Only link identifiers, change detectors and explicit local choices survive.
+// Never store sessions, task content or live grants here.
 type linkBook struct {
-	Revision uint64
-	Roots    map[string]localBinding
-	Chats    map[string]localChat
-	NoAgent  map[string]bool `json:",omitempty"`
+	Revision   uint64
+	Roots      map[string]localBinding
+	Chats      map[string]localChat
+	NoAgent    map[string]bool              `json:",omitempty"` // workspace and legacy chat opt-outs
+	TaskAccess map[string]storedPanelAccess `json:",omitempty"`
 }
 type localBinding struct{ Project, Directory, Remote, Repository, Binding, Origin string }
 type localChat struct{ Root, Workspace, Task, Directory string }
@@ -44,10 +47,13 @@ func (b *linkBook) bind(root string, next localBinding) {
 	if b.Roots == nil {
 		b.Roots = map[string]localBinding{}
 	}
-	if prev := b.Roots[root]; prev.Project != next.Project {
+	if prev := b.Roots[root]; prev != next {
 		for id, edge := range b.Chats {
 			if edge.Root == root {
-				delete(b.Chats, id)
+				delete(b.TaskAccess, id)
+				if prev.Project != next.Project {
+					delete(b.Chats, id)
+				}
 			}
 		}
 	}
@@ -61,9 +67,22 @@ func (b *linkBook) attach(root, workspace, id, task, digest string) {
 	if b.Chats == nil {
 		b.Chats = map[string]localChat{}
 	}
-	b.Chats[id] = localChat{root, workspace, task, digest}
+	next := localChat{root, workspace, task, digest}
+	if b.Chats[id] != next {
+		delete(b.TaskAccess, id)
+	}
+	b.Chats[id] = next
 }
+func (b *linkBook) detach(id string) {
+	delete(b.Chats, id)
+	delete(b.TaskAccess, id)
+}
+
+var linkSaveMu sync.Mutex
+
 func (b *linkBook) save(key string) bool {
+	linkSaveMu.Lock()
+	defer linkSaveMu.Unlock()
 	current, err := readLinks(key)
 	if err != nil || current.Revision != b.Revision {
 		return false

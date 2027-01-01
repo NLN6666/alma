@@ -1182,7 +1182,13 @@
                 "comment": "Post comment",
                 "check": "Update checklist",
                 "submit": "Submit work",
-                "accessHint": "Only for this chat and linked task. The signed-in account needs permission and the project’s AI data policy must be public. Switching chats or signing out ends access."
+                "noAccess": "Disable agent access",
+                "blockChatAccess": "Disable agent access for this chat",
+                "allowChatAccess": "Restore agent access for this workspace chat",
+                "allowChatRead": "Allow read-only agent access for this chat",
+                "linkAccessSummary": "By default, the agent can read this task but cannot change it. Opening a linked chat does not send a message.",
+                "accessChanged": "The link has changed. Reopen task permissions and try again.",
+                "accessHint": "Saved on this device for this account and linked task chat. Alma checks your account's permissions and the project's AI data policy on each send."
             },
             "groups": {
                 "workspace": "Project & files",

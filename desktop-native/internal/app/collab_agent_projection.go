@@ -3,8 +3,11 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +60,11 @@ func (g *panelGrant) panelChanged(project string, gap bool) {
 
 // The workspace-agent endpoint, not the user's interactive snapshot, enforces
 // project membership and AI policy. Never forward the full graph or its proofs.
-func workspaceNodePage(raw json.RawMessage, project, cursor string) (int, any) {
+type workspaceNodeFilter struct {
+	query, assignee string
+}
+
+func workspaceNodePage(raw json.RawMessage, project, cursor string, filter workspaceNodeFilter) (int, any) {
 	type visibility struct {
 		ProjectID  string `json:"projectId"`
 		IsPrivate  bool   `json:"isPrivate"`
@@ -71,35 +78,61 @@ func workspaceNodePage(raw json.RawMessage, project, cursor string) (int, any) {
 		visibility
 		Name          string
 		GraphRevision collab.Int64
+		Seq           collab.Int64
 		Nodes         []struct {
 			visibility
 			ID, Title, State string
 			Version          collab.Int64
+			AssigneeIDs      []string
 		}
 	}
 	if json.Unmarshal(raw, &graph) != nil || graph.ProjectID != project || denied(graph.visibility) || graph.Nodes == nil {
 		return 403, nil
 	}
+	query := strings.ToLower(filter.query)
+	revision := strconv.FormatInt(int64(graph.GraphRevision), 10)
+	if query != "" || filter.assignee != "" {
+		// A filtered cursor is valid only for the same query, actor and
+		// snapshot; text and assignments can change without graph edits.
+		revision = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q %q %d %d", project, query, filter.assignee, graph.GraphRevision, graph.Seq)))
+	}
 	start := 0
 	if cursor != "" {
-		revision, offset, ok := strings.Cut(cursor, ":")
+		scope, offset, ok := strings.Cut(cursor, ":")
 		n, err := strconv.Atoi(offset)
-		if !ok || err != nil || revision != strconv.FormatInt(int64(graph.GraphRevision), 10) || n <= 0 || n >= len(graph.Nodes) {
+		if !ok || err != nil || scope != revision || n <= 0 || n >= len(graph.Nodes) {
 			return 409, map[string]string{"error": "STALE_CONTEXT"}
 		}
 		start = n
 	}
-	end := min(start+32, len(graph.Nodes))
-	nodes := make([]map[string]any, 0, end-start)
-	for _, node := range graph.Nodes[start:end] {
+	const pageSize = 32
+	nodes := make([]map[string]any, 0, min(pageSize, len(graph.Nodes)-start))
+	next := 0
+	for i := start; i < len(graph.Nodes); i++ {
+		node := &graph.Nodes[i]
 		if denied(node.visibility) || !validLinkID.MatchString(node.ID) || node.ID == swarmZero {
 			return 403, nil
 		}
+		if query != "" && !strings.Contains(strings.ToLower(node.ID), query) && !strings.Contains(strings.ToLower(node.Title), query) && !strings.Contains(strings.ToLower(node.State), query) {
+			continue
+		}
+		if filter.assignee != "" {
+			if node.AssigneeIDs == nil {
+				return 403, nil
+			}
+			if !slices.Contains(node.AssigneeIDs, filter.assignee) {
+				continue
+			}
+		}
+		if len(nodes) == pageSize {
+			next = i
+			break
+		}
 		nodes = append(nodes, map[string]any{"id": node.ID, "title": truncateRunes(node.Title, 120), "state": node.State, "version": node.Version})
 	}
-	page := map[string]any{"projectId": project, "name": truncateRunes(graph.Name, 120), "nodes": nodes, "hasMore": end < len(graph.Nodes)}
-	if end < len(graph.Nodes) {
-		page["nextCursor"] = strconv.FormatInt(int64(graph.GraphRevision), 10) + ":" + strconv.Itoa(end)
+	page := map[string]any{"projectId": project, "name": truncateRunes(graph.Name, 120), "nodes": nodes, "hasMore": next != 0}
+	if next != 0 {
+		page["nextCursor"] = revision + ":" + strconv.Itoa(next)
 	}
 	return 200, page
 }

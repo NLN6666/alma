@@ -156,7 +156,8 @@ func (s *collabState) dropSession(logoutServer bool) {
 		s.host.collabClearAlerts()
 	}
 	s.stopClusters()
-	s.grant = nil
+	s.invalidatePanelAccess()
+	s.accessDraft = nil
 	s.stopAvatar()
 	n := &s.native
 	n.stopOAuth()

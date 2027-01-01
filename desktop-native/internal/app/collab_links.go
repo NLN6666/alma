@@ -34,6 +34,8 @@ type linkSession struct {
 }
 type linkFlow struct {
 	access                                                         panelAccess
+	accessChat                                                     string
+	accessEdit                                                     panelAccess
 	learning                                                       *learningRoom
 	swarm                                                          *swarmRoom
 	githubHost, githubRepo                                         string
@@ -214,6 +216,11 @@ func (f *linkFlow) thread(id string) *api.Thread {
 	}
 	return nil
 }
+func (f *linkFlow) prepareTaskAccess(thread string) {
+	// A different task uses no choices from a previous task. Still show
+	// the existing chat-wide opt-out before the user confirms the new link.
+	f.access = panelAccess{off: f.book.NoAgent[thread]}
+}
 func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 	s := &a.collab
 	if !ok || i.User != f.target.User || i.Project != f.target.Project || i.Task != f.target.Task || i.Task != "" && !linkNumber(i.Version) || i.Task == "" && i.Version != "" ||
@@ -316,7 +323,7 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 		return
 	}
 	if f.action == "detach" && book.Chats[f.chat].Task == i.Task {
-		delete(book.Chats, f.chat)
+		book.detach(f.chat)
 		a.finishLink(f, book, nil)
 		return
 	}
@@ -354,20 +361,24 @@ func (a *App) applyLinkResolved(f *linkFlow, i linkIdentity, ok bool) {
 	}
 	if f.action == "attach" && !i.Archived {
 		book.attach(t.Root, t.Workspace, f.chat, i.Task, linkDigest(t.Path))
-		book.setPanelRead(f.chat, !f.access.off)
+		book.setPanelTaskAccess(f.chat, f.access)
 		a.finishLink(f, book, chat)
 		return
 	}
-	if f.action == "open" && book.Chats[f.chat] == (localChat{t.Root, t.Workspace, i.Task, linkDigest(t.Path)}) {
-		if f.access.off && !book.NoAgent[chat.ID] {
-			book.setPanelRead(chat.ID, false)
-			a.finishLink(f, book, chat)
-			return
+	if book.Chats[f.chat] == (localChat{t.Root, t.Workspace, i.Task, linkDigest(t.Path)}) {
+		switch f.action {
+		case "permissions":
+			if !i.Archived || !f.accessEdit.writes() {
+				book.setPanelTaskAccess(f.chat, f.accessEdit)
+				a.finishLink(f, book, nil)
+			}
+		case "open":
+			a.enterLinkedChat(chat)
 		}
-		a.enterTaskChat(f, chat)
 	}
 }
 func (a *App) enterLinkedChat(chat *api.Thread) {
+	a.collab.invalidatePanelAccess()
 	a.collab.dropFlow()
 	a.mergeThreadMeta(*chat)
 	a.pushNav(chat.ID)
@@ -379,11 +390,12 @@ func (a *App) finishLink(f *linkFlow, b linkBook, chat *api.Thread) {
 		return
 	}
 	f.book = b
-	a.collab.grant = nil
-	a.collab.workspaceApproval = nil
+	a.collab.invalidatePanelAccess()
+	a.cmp.capsLinks = cmpCapsLinkCache{}
 	f.notice = "本机关联已更新。"
 	f.confirm = ""
+	f.accessChat = ""
 	if chat != nil {
-		a.enterTaskChat(f, chat)
+		a.enterLinkedChat(chat)
 	}
 }

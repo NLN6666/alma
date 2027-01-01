@@ -1181,7 +1181,13 @@
                 "comment": "发表评论",
                 "check": "更新清单",
                 "submit": "提交交付",
-                "accessHint": "仅限此对话关联的任务。登录账号须具备对应权限，项目的 AI 数据策略须设为公开。切换对话或退出登录后，授权失效。"
+                "noAccess": "禁止 Agent 访问",
+                "blockChatAccess": "禁止此对话的 Agent 访问",
+                "allowChatAccess": "恢复此工作区对话的 Agent 访问",
+                "allowChatRead": "允许此对话的 Agent 只读访问",
+                "linkAccessSummary": "默认允许 Agent 读取此任务，但不能修改。仅打开关联对话不会发送消息。",
+                "accessChanged": "关联已变化，请重新打开任务操作权限后重试。",
+                "accessHint": "权限保存在此设备上，仅适用于当前账号和此任务对话。每次发送时，Alma 都会核对账号权限和项目的 AI 数据策略。"
             },
             "groups": {
                 "workspace": "项目与文件",
