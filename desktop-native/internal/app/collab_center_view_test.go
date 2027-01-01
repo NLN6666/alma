@@ -15,6 +15,7 @@ import (
 
 func TestCollabCenterVisibleRead(t *testing.T) {
 	a, s, team, _ := centerPickerFixture(t)
+	s.view.ReadRanges = true
 	team.Last = 51
 	team.Members = []centerMember{{User: s.view.User, Device: s.view.Device}, {User: "other", Device: "phone"}}
 	s.view.Teams[0] = team
@@ -30,7 +31,14 @@ func TestCollabCenterVisibleRead(t *testing.T) {
 					t.Fatal(q)
 				}
 				reads = append(reads, q.Seq)
-				team.Members[0].Read = q.Seq
+				seat := &team.Members[0]
+				if q.After <= seat.Read {
+					seat.Read = q.Seq
+				} else {
+					seen := centerResources{seen: seat.ReadRanges}
+					seen.observe(q.After, q.Seq)
+					seat.ReadRanges = seen.seen
+				}
 			})
 		})
 	}, 720, 420)
@@ -66,8 +74,14 @@ func TestCollabCenterVisibleRead(t *testing.T) {
 		t.Fatal("read overtook an in-flight request")
 	}
 	s.busy, s.background = false, false
+	s.view.ReadRanges = false
 	frame()
-	if len(reads) != 2 || reads[1] != 50 {
+	if len(reads) != 1 {
+		t.Fatal("legacy server received a cumulative ack across skipped messages")
+	}
+	s.view.ReadRanges = true
+	frame()
+	if len(reads) != 2 || reads[1] != 50 || team.Members[0].hasRead(25) || !team.Members[0].hasRead(50) {
 		t.Fatalf("scroll did not advance the read cursor exactly once: %v", reads)
 	}
 	centerPickerClick(t, tt, "Next page")
@@ -78,6 +92,11 @@ func TestCollabCenterVisibleRead(t *testing.T) {
 	centerPickerClick(t, tt, "Earlier page")
 	if len(reads) != 3 {
 		t.Fatalf("receipt replayed on scrollback: %v", reads)
+	}
+	s.ui.list.ScrollTo(24, ui.Center)
+	frame()
+	if len(reads) != 4 || reads[3] < 25 || reads[3] >= 50 || !team.Members[0].hasRead(25) || team.Members[0].hasRead(15) {
+		t.Fatalf("missing receipt for skipped messages: %v", reads)
 	}
 }
 

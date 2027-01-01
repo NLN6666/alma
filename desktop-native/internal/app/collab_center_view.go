@@ -603,7 +603,7 @@ func (u *centerUI) historyPage(msgs []centerMessage, start int64) (from, to, pag
 }
 
 // Visible reports the last laid-out frame, not the extra rows built for measurement.
-// Keep the high-water mark while the delivery acknowledgement is in flight.
+// Preserve disjoint intervals across jumps and in-flight delivery acknowledgements.
 func (v centerControls) readVisible(a *App, t centerTeam, page []centerMessage) {
 	s, c := v.s, v.c
 	r := &s.resources
@@ -618,28 +618,51 @@ func (v centerControls) readVisible(a *App, t centerTeam, page []centerMessage) 
 		c.AnimationFrame()
 		return
 	}
-	for i := min(last, len(page)-1); i >= max(first, 0); i-- {
-		m := page[i]
-		if m.Seq <= r.seenThrough {
-			break
-		}
-		if m.Device != s.view.Device && !m.Retracted {
-			r.seenThrough = m.Seq
-			break
-		}
-	}
-	if s.busy || s.pending != nil || r.seenThrough <= t.Start {
-		return
-	}
 	for _, member := range t.Members {
 		if member.Device != s.view.Device {
 			continue
 		}
-		if member.Read < r.seenThrough && member.Delivered >= r.seenThrough {
-			v.do(centerCommand{Op: "read", Team: t.ID, Generation: t.Generation, Seq: r.seenThrough})
+		last = min(last, len(page)-1)
+		for i := last; i >= max(0, first); i-- {
+			m := page[i]
+			if m.Device != s.view.Device && !m.Retracted && !member.hasRead(m.Seq) {
+				r.observe(page[max(0, first)].Seq-1, page[last].Seq)
+				break
+			}
+		}
+		if s.busy || s.pending != nil {
+			return
+		}
+		for len(r.seen) > 0 {
+			span := r.seen[0]
+			if span.Seq > member.Delivered {
+				return
+			}
+			// A legacy server only understands cumulative acknowledgements.
+			// Wait for the gap to be seen instead of claiming skipped rows.
+			if !s.view.ReadRanges && span.After > max(t.Start, member.Read) {
+				return
+			}
+			r.seen = r.seen[1:]
+			if member.covers(span.After, span.Seq) {
+				continue
+			}
+			v.do(centerCommand{Op: "read", Team: t.ID, Generation: t.Generation, After: span.After, Seq: span.Seq})
+			return
 		}
 		return
 	}
+}
+
+func (r *centerResources) observe(after, seq int64) {
+	i := sort.Search(len(r.seen), func(i int) bool { return r.seen[i].Seq >= after })
+	end := i
+	for end < len(r.seen) && r.seen[end].After <= seq {
+		after = min(after, r.seen[end].After)
+		seq = max(seq, r.seen[end].Seq)
+		end++
+	}
+	r.seen = slices.Replace(r.seen, i, end, centerReadRange{After: after, Seq: seq})
 }
 
 func (v centerControls) history(a *App, t centerTeam) {
@@ -844,7 +867,7 @@ func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botI
 					if member.Delivered >= m.Seq {
 						delivered++
 					}
-					if member.User != s.view.User && member.Read >= m.Seq {
+					if member.User != s.view.User && member.hasRead(m.Seq) {
 						read[member.User] = true
 					}
 				}

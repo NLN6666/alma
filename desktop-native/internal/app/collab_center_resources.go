@@ -54,7 +54,7 @@ type centerResources struct {
 	upload         centerUpload
 	bots           centerBots
 	readFrame      uint64
-	seenThrough    int64
+	seen           []centerReadRange
 	replies        []*centerBotRun
 	detail         *centerDetail
 	bindings       bool

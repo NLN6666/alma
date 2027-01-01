@@ -44,6 +44,7 @@ type centerView struct {
 	Live                                             bool
 	Resources                                        bool
 	BotAuthors                                       bool
+	ReadRanges                                       bool
 	Now, Until                                       time.Time
 	Devices                                          []centerDevice
 	Teams                                            []centerTeam
@@ -75,6 +76,31 @@ type centerMember struct {
 	Start                              int64 `json:"start,string"`
 	Delivered                          int64 `json:"delivered,string"`
 	Read                               int64 `json:"read,string"`
+	ReadRanges                         []centerReadRange
+}
+
+type centerReadRange struct {
+	After int64 `json:"after,string"`
+	Seq   int64 `json:"seq,string"`
+}
+
+func (m centerMember) hasRead(seq int64) bool {
+	return m.covers(seq-1, seq)
+}
+
+func (m centerMember) covers(after, seq int64) bool {
+	if seq <= m.Read {
+		return true
+	}
+	for _, span := range m.ReadRanges {
+		if after < span.After {
+			return false
+		}
+		if seq <= span.Seq {
+			return true
+		}
+	}
+	return false
 }
 
 type centerInvite struct {
