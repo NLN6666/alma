@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -12,6 +13,41 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func TestCollabCenterVisibleReadTimeout(t *testing.T) {
+	a, s, team, _ := centerPickerFixture(t)
+	key := centerSeat{team.ID, team.Generation}
+	q := &centerReceipts{}
+	s.receipts = map[centerSeat]*centerReceipts{key: q}
+	q.observe(40, 50)
+	m := centerMember{Delivered: 50}
+	first, ok := q.next(m, 0, true)
+	if !ok || first.After != 40 || first.Seq != 50 {
+		t.Fatal(first)
+	}
+	a.centerFailure(s, centerCommand{Op: "read", Team: team.ID, Generation: team.Generation, After: 40, Seq: 50}, context.DeadlineExceeded)
+	defer s.stop()
+	s.pruneReceipts(s.view)
+	if s.receipts[key] == nil {
+		t.Fatal("timeout lost unconfirmed receipt")
+	}
+	q.observe(10, 15)
+	m.ReadRanges = []centerReadRange{{After: 10, Seq: 15}}
+	if retry, ok := s.receipts[key].next(m, 0, true); !ok || retry != first {
+		t.Fatal("scrolled-away read lost", retry)
+	}
+	m.ReadRanges = append(m.ReadRanges, first)
+	if _, ok := q.next(m, 0, true); ok {
+		t.Fatal("confirmed receipt replayed")
+	}
+	q.observe(20, 25)
+	newView := s.view
+	newView.Teams = []centerTeam{{ID: team.ID, Generation: "new-seat"}}
+	s.pruneReceipts(newView)
+	if len(s.receipts) != 0 {
+		t.Fatal("receipt crossed seat generations")
+	}
+}
 
 func TestCollabCenterVisibleRead(t *testing.T) {
 	a, s, team, _ := centerPickerFixture(t)
@@ -35,7 +71,7 @@ func TestCollabCenterVisibleRead(t *testing.T) {
 				if q.After <= seat.Read {
 					seat.Read = q.Seq
 				} else {
-					seen := centerResources{seen: seat.ReadRanges}
+					seen := centerReceipts{seen: seat.ReadRanges}
 					seen.observe(q.After, q.Seq)
 					seat.ReadRanges = seen.seen
 				}

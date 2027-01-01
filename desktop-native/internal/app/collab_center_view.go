@@ -623,38 +623,62 @@ func (v centerControls) readVisible(a *App, t centerTeam, page []centerMessage) 
 			continue
 		}
 		last = min(last, len(page)-1)
+		key := centerSeat{t.ID, t.Generation}
+		queue := s.receipts[key]
 		for i := last; i >= max(0, first); i-- {
 			m := page[i]
 			if m.Device != s.view.Device && !m.Retracted && !member.hasRead(m.Seq) {
-				r.observe(page[max(0, first)].Seq-1, page[last].Seq)
+				if queue == nil {
+					if s.receipts == nil {
+						s.receipts = make(map[centerSeat]*centerReceipts)
+					}
+					queue = &centerReceipts{}
+					s.receipts[key] = queue
+				}
+				queue.observe(page[max(0, first)].Seq-1, page[last].Seq)
 				break
 			}
 		}
-		if s.busy || s.pending != nil {
+		if queue == nil || s.busy || s.pending != nil {
 			return
 		}
-		for len(r.seen) > 0 {
-			span := r.seen[0]
-			if span.Seq > member.Delivered {
-				return
-			}
-			// A legacy server only understands cumulative acknowledgements.
-			// Wait for the gap to be seen instead of claiming skipped rows.
-			if !s.view.ReadRanges && span.After > max(t.Start, member.Read) {
-				return
-			}
-			r.seen = r.seen[1:]
-			if member.covers(span.After, span.Seq) {
-				continue
-			}
+		if span, ok := queue.next(member, t.Start, s.view.ReadRanges); ok {
 			v.do(centerCommand{Op: "read", Team: t.ID, Generation: t.Generation, After: span.After, Seq: span.Seq})
-			return
 		}
 		return
 	}
 }
 
-func (r *centerResources) observe(after, seq int64) {
+// A transient failure resets the chat resources, not the seat's unconfirmed reads.
+type centerReceipts struct{ seen []centerReadRange }
+
+func (s *centerState) pruneReceipts(v centerView) {
+	if s.view.Device != v.Device || s.view.User != v.User {
+		s.receipts = nil
+		return
+	}
+	for key := range s.receipts {
+		if t, ok := v.team(key.team); !ok || t.Generation != key.generation {
+			delete(s.receipts, key)
+		}
+	}
+}
+
+func (r *centerReceipts) next(member centerMember, start int64, ranges bool) (centerReadRange, bool) {
+	for len(r.seen) > 0 {
+		span := r.seen[0]
+		span.After = max(start, span.After)
+		if span.Seq <= start || member.covers(span.After, span.Seq) {
+			r.seen = r.seen[1:]
+			continue
+		}
+		// Legacy servers mark through Seq, so never send across a gap.
+		return span, span.Seq <= member.Delivered && (ranges || span.After <= max(start, member.Read))
+	}
+	return centerReadRange{}, false
+}
+
+func (r *centerReceipts) observe(after, seq int64) {
 	i := sort.Search(len(r.seen), func(i int) bool { return r.seen[i].Seq >= after })
 	end := i
 	for end < len(r.seen) && r.seen[end].After <= seq {

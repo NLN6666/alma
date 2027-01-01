@@ -24,6 +24,7 @@ type centerState struct {
 	messages                             []centerMessage
 	ui                                   centerUI
 	drafts                               map[centerSeat]*centerDraft
+	receipts                             map[centerSeat]*centerReceipts
 	resources                            centerResources
 	migration                            centerMigrationDraft
 	pending                              *centerCommand
@@ -84,6 +85,7 @@ func (s *centerState) disconnect() {
 		s.liveCancel = nil
 	}
 	s.connected, s.refresh = false, false
+	s.receipts = nil
 	s.drafts = nil
 	s.migration = centerMigrationDraft{}
 	s.view, s.messages, s.selected, s.ui = centerView{}, nil, "", centerUI{}
@@ -450,6 +452,7 @@ func (a *App) centerFailure(s *centerState, q centerCommand, err error) {
 		}
 		s.selected, s.messages, s.ui = "", nil, centerUI{}
 		if api.Status == 403 {
+			s.receipts = nil
 			s.drafts = nil
 			s.view.Migrations, s.migration = nil, centerMigrationDraft{}
 			s.view.Teams, s.view.Devices, s.view.Invites = nil, nil, nil
@@ -549,6 +552,7 @@ func (a *App) centerApply(s *centerState, q centerCommand, v centerView) {
 	}
 	s.centerConfirmed(q)
 	s.pruneDrafts(v)
+	s.pruneReceipts(v)
 	a.centerWatch(s, v)
 	old, _ := s.view.team(s.selected)
 	t, ok := v.team(s.selected)
