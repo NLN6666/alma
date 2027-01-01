@@ -150,7 +150,6 @@
         "page": "Page {{page}} of {{total}} loaded",
         "nextPage": "Next page",
         "more": "Load more history",
-        "markRead": "Mark through #{{seq}} as read",
         "sendPending": "Message pending. The center has not confirmed receipt.",
         "message": "Message",
         "upgradeResources": "Update Center to share project references.",

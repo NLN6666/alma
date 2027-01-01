@@ -150,7 +150,6 @@
         "page": "已加载 {{total}} 页，当前第 {{page}} 页",
         "nextPage": "下一页",
         "more": "加载更多历史",
-        "markRead": "标记至 #{{seq}} 为已读",
         "sendPending": "消息待确认。中心尚未确认接收。",
         "message": "消息",
         "upgradeResources": "请升级 Center 后再分享项目引用。",

@@ -602,6 +602,46 @@ func (u *centerUI) historyPage(msgs []centerMessage, start int64) (from, to, pag
 	return u.page * centerHistoryPage, min((u.page+1)*centerHistoryPage, len(msgs)), pageCount, tail
 }
 
+// Visible reports the last laid-out frame, not the extra rows built for measurement.
+// Keep the high-water mark while the delivery acknowledgement is in flight.
+func (v centerControls) readVisible(a *App, t centerTeam, page []centerMessage) {
+	s, c := v.s, v.c
+	r := &s.resources
+	if !c.WindowFocused() || !a.centerChatCurrent(s, t) {
+		r.readFrame = 0
+		return
+	}
+	first, last := s.ui.list.Visible()
+	previous := r.readFrame
+	r.readFrame = c.Frame()
+	if previous == 0 || previous+1 != r.readFrame {
+		c.AnimationFrame()
+		return
+	}
+	for i := min(last, len(page)-1); i >= max(first, 0); i-- {
+		m := page[i]
+		if m.Seq <= r.seenThrough {
+			break
+		}
+		if m.Device != s.view.Device && !m.Retracted {
+			r.seenThrough = m.Seq
+			break
+		}
+	}
+	if s.busy || s.pending != nil || r.seenThrough <= t.Start {
+		return
+	}
+	for _, member := range t.Members {
+		if member.Device != s.view.Device {
+			continue
+		}
+		if member.Read < r.seenThrough && member.Delivered >= r.seenThrough {
+			v.do(centerCommand{Op: "read", Team: t.ID, Generation: t.Generation, Seq: r.seenThrough})
+		}
+		return
+	}
+}
+
 func (v centerControls) history(a *App, t centerTeam) {
 	c, p, s := v.c, v.p, v.s
 	u := &s.ui
@@ -635,33 +675,28 @@ func (v centerControls) history(a *App, t centerTeam) {
 		ui.List(c.Key("history-"+strconv.Itoa(u.page)), u.list, len(rows), func(j int) {
 			v.message(a, t, msgs[from+j], &rows[j])
 		}).FillWidth().Grow(1).MinHeight(0).Padding(10, botIMPadX)
+		v.readVisible(a, t, msgs[from:to])
 	}
-	ui.Row(c.Key("history-actions")).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-		if u.page > 0 && centerButton(c, p, "history-previous", centerL("previousPage", "Earlier page"), btnOutline, false) {
-			u.page--
-			u.pageAfter = 0
-		}
-		if pageCount > 1 {
-			ui.Text(c, centerL("page", "Page {{page}} of {{total}} loaded", "page", strconv.Itoa(u.page+1), "total", strconv.Itoa(pageCount))).FontSize(13).TextColor(p.MutedForeground)
-		}
-		if u.page+1 < pageCount {
-			if centerButton(c, p, "history-next", centerL("nextPage", "Next page"), btnOutline, false) {
-				u.page++
+	if pageCount > 1 || s.view.More || tail < t.Last {
+		ui.Row(c.Key("history-actions")).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			if u.page > 0 && centerButton(c, p, "history-previous", centerL("previousPage", "Earlier page"), btnOutline, false) {
+				u.page--
 				u.pageAfter = 0
 			}
-		} else if (s.view.More || tail < t.Last) && v.button("history-more", centerL("more", "Load more history"), btnOutline, false) {
-			u.pageAfter = tail
-			v.do(centerCommand{Op: "sync", Team: t.ID, After: tail})
-		}
-		if to > from {
-			seq := msgs[to-1].Seq
-			for _, m := range t.Members {
-				if m.Device == s.view.Device && m.Read < seq && m.Delivered >= seq && v.button("read", centerL("markRead", "Mark through #{{seq}} as read", "seq", strconv.FormatInt(seq, 10)), btnOutline, false) {
-					v.do(centerCommand{Op: "read", Team: t.ID, Seq: seq})
-				}
+			if pageCount > 1 {
+				ui.Text(c, centerL("page", "Page {{page}} of {{total}} loaded", "page", strconv.Itoa(u.page+1), "total", strconv.Itoa(pageCount))).FontSize(13).TextColor(p.MutedForeground)
 			}
-		}
-	})
+			if u.page+1 < pageCount {
+				if centerButton(c, p, "history-next", centerL("nextPage", "Next page"), btnOutline, false) {
+					u.page++
+					u.pageAfter = 0
+				}
+			} else if (s.view.More || tail < t.Last) && v.button("history-more", centerL("more", "Load more history"), btnOutline, false) {
+				u.pageAfter = tail
+				v.do(centerCommand{Op: "sync", Team: t.ID, After: tail})
+			}
+		})
+	}
 	if s.pending != nil && s.pending.Op == "send" && s.pending.Team == t.ID {
 		centerHint(c, p, centerL("sendPending", "Message pending. The center has not confirmed receipt."))
 	}
@@ -815,7 +850,7 @@ func (v centerControls) message(a *App, t centerTeam, m centerMessage, row *botI
 				}
 				centerHint(c, p, centerL("receipts", "Center received · Devices reached: {{devices}} · Accounts that read it: {{people}}", "devices", delivered, "people", len(read)))
 			}
-			if m.CanRetract {
+			if m.CanRetract && s.ui.confirm == "retract-"+seq {
 				v.confirm("retract-"+seq, centerL("retract", "Withdraw message"), centerL("retractHelp", "The message will be hidden in team history. Copies already saved elsewhere cannot be removed."), centerCommand{Op: "retract", Team: t.ID, Seq: m.Seq})
 			}
 		}

@@ -78,7 +78,9 @@ func TestCollabCenterMessageMenus(t *testing.T) {
 		t.Fatalf("menu must stage only the selected message and verified sender: draft=%+v commands=%+v", draft, commands)
 	}
 
-	open("I'll check them now.")
+	if tt.HasText("Withdraw message") || !slices.Contains(open("I'll check them now."), "Withdraw message") {
+		t.Fatal("withdrawal belongs only in the sender's context menu")
+	}
 	choose("Withdraw message")
 	if len(commands) != 0 {
 		t.Fatal("right-click withdrew a message without confirmation")

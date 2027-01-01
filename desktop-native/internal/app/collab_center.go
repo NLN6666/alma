@@ -187,7 +187,7 @@ func (s *centerState) cursor(t centerTeam) int64 {
 }
 
 func (a *App) centerDo(s *centerState, q centerCommand) {
-	a.centerRequest(s, q, q.Op == "pulse")
+	a.centerRequest(s, q, q.Op == "pulse" || q.Op == "read")
 }
 
 // Serialize requests per seat. A foreground action accepted while a passive

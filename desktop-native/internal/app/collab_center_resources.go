@@ -53,6 +53,8 @@ type centerResources struct {
 	picker         centerPicker
 	upload         centerUpload
 	bots           centerBots
+	readFrame      uint64
+	seenThrough    int64
 	replies        []*centerBotRun
 	detail         *centerDetail
 	bindings       bool
@@ -91,8 +93,11 @@ func sameCenterScope(a, b centerTeam) bool {
 	})
 }
 func (a *App) centerCurrent(s *centerState, t centerTeam) bool {
+	return s.view.Resources && a.centerChatCurrent(s, t)
+}
+func (a *App) centerChatCurrent(s *centerState, t centerTeam) bool {
 	cur, ok := s.view.team(t.ID)
-	return ok && s.connected && s.view.Resources && s.selected == t.ID && s.resources.ctx != nil && s.resources.ctx.Err() == nil && sameCenterScope(cur, t) && a.collab.centers[s.project] == s && a.centerChatAllowed(s) && a.cv.page == s.chatRoute(t) && !a.collab.shown && !a.settingsOpen
+	return ok && s.connected && s.selected == t.ID && s.resources.ctx != nil && s.resources.ctx.Err() == nil && sameCenterScope(cur, t) && a.collab.centers[s.project] == s && a.centerChatAllowed(s) && a.cv.page == s.chatRoute(t) && !a.collab.shown && !a.settingsOpen
 }
 func (a *App) centerReader(s *centerState, t centerTeam) centerReader {
 	r := centerReader{local: a.client, home: s.project, team: t, view: s.view, messages: s.messages, user: s.view.User, proof: centerCommand{User: s.view.User, Device: s.view.Device, Presence: s.view.Presence, Profile: s.binding.Profile, Team: t.ID, Generation: t.Generation}}

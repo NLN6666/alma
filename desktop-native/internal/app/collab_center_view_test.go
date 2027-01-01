@@ -13,6 +13,74 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+func TestCollabCenterVisibleRead(t *testing.T) {
+	a, s, team, _ := centerPickerFixture(t)
+	team.Last = 51
+	team.Members = []centerMember{{User: s.view.User, Device: s.view.Device}, {User: "other", Device: "phone"}}
+	s.view.Teams[0] = team
+	for i := int64(1); i <= team.Last; i++ {
+		s.messages = append(s.messages, centerMessage{Seq: i, Device: "phone", Text: "A team message", At: time.Unix(i, 0)})
+	}
+	p := theme.Light()
+	var reads []int64
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Background(p.Background).Children(func() {
+			a.centerConversation(c, p, s, team, func(q centerCommand) {
+				if q.Op != "read" || q.Team != team.ID || q.Generation != team.Generation {
+					t.Fatal(q)
+				}
+				reads = append(reads, q.Seq)
+				team.Members[0].Read = q.Seq
+			})
+		})
+	}, 720, 420)
+	tt.SetRendering(true)
+	frame := func() { tt.Frame(); tt.Frame() }
+	tt.SetFocused(false)
+	frame()
+	team.Members[0].Delivered = team.Last
+	frame()
+	a.cv.page = "/another-chat"
+	tt.SetFocused(true)
+	frame()
+	a.cv.page = s.chatRoute(team)
+	a.settingsOpen = true
+	frame()
+	a.settingsOpen = false
+	team.Members[0].Delivered = 0
+	frame()
+	if len(reads) != 0 {
+		t.Fatalf("hidden or unacknowledged messages were marked read: %v", reads)
+	}
+	team.Members[0].Delivered = team.Last
+	frame()
+	_, last := s.ui.list.Visible()
+	if last < 0 || last >= 49 || len(reads) != 1 || reads[0] != int64(last+1) {
+		t.Fatalf("visible end %d, receipts %v", last, reads)
+	}
+	overviewShot(t, tt, "center-visible-read")
+	s.busy, s.background = true, true
+	s.ui.list.ScrollTo(49, ui.End)
+	frame()
+	if len(reads) != 1 {
+		t.Fatal("read overtook an in-flight request")
+	}
+	s.busy, s.background = false, false
+	frame()
+	if len(reads) != 2 || reads[1] != 50 {
+		t.Fatalf("scroll did not advance the read cursor exactly once: %v", reads)
+	}
+	centerPickerClick(t, tt, "Next page")
+	frame()
+	if len(reads) != 3 || reads[2] != 51 {
+		t.Fatalf("wrong page receipt: %v", reads)
+	}
+	centerPickerClick(t, tt, "Earlier page")
+	if len(reads) != 3 {
+		t.Fatalf("receipt replayed on scrollback: %v", reads)
+	}
+}
+
 func TestCollabCenterMyGo(t *testing.T) {
 	lang := i18n.Language()
 	i18n.SetLanguage("en")
@@ -161,14 +229,8 @@ func TestCollabCenterMyGo(t *testing.T) {
 	if tt.Clipboard() != file {
 		t.Fatal("copy did not write the project file reference")
 	}
-	click("Mark through #2 as read")
-	command(centerCommand{Op: "read", Team: "team", Seq: 2})
-	click("Withdraw message")
-	if len(commands) != 0 {
-		t.Fatal("message was withdrawn without confirmation")
-	}
-	click("Confirm")
-	command(centerCommand{Op: "retract", Team: "team", Seq: 1})
+	present("Mark through #2 as read", false)
+	present("Withdraw message", false)
 
 	click("Message")
 	tt.Type("A second message")
