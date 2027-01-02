@@ -1544,19 +1544,22 @@ func TestCollabTaskProjectReads(t *testing.T) {
 	}
 
 	ref := ""
-	invoke := func(tool string, args map[string]any, want int) map[string]any {
-		t.Helper()
+	type result struct {
+		status int
+		out    any
+	}
+	start := func(tool string, args map[string]any) <-chan result {
 		raw, _ := json.Marshal(map[string]any{"action": "native", "thread": thread, "workspaceId": workspace, "model": model,
 			"tool": tool, "args": args, "ref": ref})
-		type result struct {
-			status int
-			out    any
-		}
 		done := make(chan result, 1)
 		go func() {
 			status, out := a.panelControlContext(ctx, raw)
 			done <- result{status, out}
 		}()
+		return done
+	}
+	finish := func(tool string, done <-chan result, want int) map[string]any {
+		t.Helper()
 		if !wait(func() bool { return len(done) != 0 }) {
 			t.Fatalf("%s did not finish", tool)
 		}
@@ -1566,6 +1569,10 @@ func TestCollabTaskProjectReads(t *testing.T) {
 		}
 		out, _ := got.out.(map[string]any)
 		return out
+	}
+	invoke := func(tool string, args map[string]any, want int) map[string]any {
+		t.Helper()
+		return finish(tool, start(tool, args), want)
 	}
 	catalog := invoke("catalog", nil, 200)
 	ref = catalog["ref"].(string)
@@ -1590,6 +1597,37 @@ func TestCollabTaskProjectReads(t *testing.T) {
 	detail := fmt.Sprint(invoke("CollabReadWorkspace", detailArgs, 200))
 	if !strings.Contains(detail, mine.Description) || strings.Contains(detail, "hidden-review") || strings.Contains(detail, "hidden-lead") {
 		t.Fatal("incorrect sibling disclosure", detail)
+	}
+	// Hold both refreshes at the scheduler boundary so they overlap even
+	// when the production scheduler serializes the actual HTTP requests.
+	for _, parallel := range []string{"0", "1"} {
+		t.Setenv("ALMA_COLLAB_PARALLEL", parallel)
+		t.Setenv("ALMA_COLLAB_REUSE", parallel)
+		g := a.panelGrantFor(thread)
+		release := panelJobs.acquire(ctx, &panelJob{grant: g, project: project, exclusive: true})
+		read := start("CollabReadWorkspace", map[string]any{"project": project, "task": sibling, "before": "0", "refresh": true})
+		find := start("CollabSearch", map[string]any{"project": project, "assignedToMe": true, "query": "Laya", "refresh": true})
+		queued := wait(func() bool {
+			panelJobs.mu.Lock()
+			defer panelJobs.mu.Unlock()
+			n := 0
+			for _, j := range panelJobs.queue {
+				if j.grant == g {
+					n++
+				}
+			}
+			return n == 2
+		})
+		release()
+		if !queued {
+			t.Fatal("search and detail did not overlap")
+		}
+		if got := fmt.Sprint(finish("CollabReadWorkspace", read, 200)); got != detail {
+			t.Fatal("refresh lost task detail", got)
+		}
+		if got := fmt.Sprint(finish("CollabSearch", find, 200)); got != index {
+			t.Fatal("refresh lost assigned tasks", got)
+		}
 	}
 	if got := fmt.Sprint(invoke("CollabRead", map[string]any{"field": "description"}, 200)); !strings.Contains(got, primary.Description) {
 		t.Fatal("linked task read was replaced", got)

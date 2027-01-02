@@ -829,3 +829,5 @@ go -C desktop-native test ./internal/app -run 'Test(Plp|ThreadProject|BdProject|
 2027-01-01 19:44 · PANEL-SCOPE · 已完成本地实现与重启。CollabPanel 37d1132acc 离线 ZIP 已验 17 层、10 文件和 Compose 合并；Docker 引擎超时，未实跑镜像，用户自行部署。未向真实模型或项目发请求。
 2027-01-02 10:15 · PANEL-CURSOR · 处理 CollabSearch 首页传入字符串 0 被误报 STALE_CONTEXT，保留翻页校验。
 2027-01-02 10:17 · PANEL-CURSOR · 已完成并重启开发版，未读取真实项目或调用模型。
+2027-01-02 10:22 · PANEL-REFRESH · 修复同项目搜索与详情刷新互相作废，保留项目变更与撤权拦截，重启开发版。
+2027-01-02 10:23 · PANEL-REFRESH · 修复和开发版重启完成；未调用真实模型或查询实际项目。

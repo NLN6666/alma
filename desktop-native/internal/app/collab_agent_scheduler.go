@@ -190,8 +190,10 @@ func (a *App) scheduledPanel(ctx context.Context, g *panelGrant, t *panelTurn, r
 		j.exclusive = true
 	}
 	refresh := string(r.Args["refresh"]) == "true"
+	// Refresh bypasses older reads and the turn summary. It is not a project
+	// change: sibling reads already in flight can still return their results.
 	if refresh {
-		panelJobs.invalidate(g.panel, j.project)
+		t.refreshEpoch.Add(1)
 	}
 	gen := panelJobs.version(g.panel, j.project)
 	load := func(c context.Context) (int, any) {
@@ -205,7 +207,7 @@ func (a *App) scheduledPanel(ctx context.Context, g *panelGrant, t *panelTurn, r
 			return 409, nil
 		}
 		description := r.Tool == "CollabRead" && r.fields("field", "refresh") && r.str("field") == "description" && t.summary["descriptionTruncated"] == false
-		if reuse && !refresh && (r.Tool == "CollabContext" && r.fields("refresh") || description) && t.summary != nil && t.generation == panelJobs.version(g.panel, j.project) {
+		if reuse && !refresh && t.refreshEpoch.Load() == 0 && (r.Tool == "CollabContext" && r.fields("refresh") || description) && t.summary != nil && t.generation == panelJobs.version(g.panel, j.project) {
 			id, _, err := g.resolveBinding(c, g.edge.Task)
 			if err != nil {
 				return 403, nil
@@ -235,7 +237,7 @@ func (a *App) scheduledPanel(ctx context.Context, g *panelGrant, t *panelTurn, r
 	var code int
 	var result any
 	if reuse && !refresh {
-		key, _ := json.Marshal([]any{gen, r.Tool, r.Args})
+		key, _ := json.Marshal([]any{gen, t.refreshEpoch.Load(), r.Tool, r.Args})
 		code, result = t.join(ctx, string(key), load)
 	} else {
 		code, result = load(ctx)

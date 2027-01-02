@@ -26,6 +26,7 @@ type panelTurn struct {
 	mu            sync.Mutex
 	flights       map[string]*panelFlight
 	generation    uint64
+	refreshEpoch  atomic.Uint64
 	completed     sync.Map
 	ref           string
 	expires       time.Time
@@ -268,7 +269,7 @@ func (a *App) nativePanel(ctx context.Context, g *panelGrant, raw []byte) (int, 
 			}
 			catalog["scope"] = "node"
 			initial := t.initial
-			if initial == "summary" && (t.summary == nil || t.summary["version"] != id.Version || t.generation != panelJobs.version(g.panel, g.binding.Project)) {
+			if initial == "summary" && (t.summary == nil || t.summary["version"] != id.Version || t.refreshEpoch.Load() != 0 || t.generation != panelJobs.version(g.panel, g.binding.Project)) {
 				initial = "CollabContext"
 			}
 			catalog["initial"] = initial
