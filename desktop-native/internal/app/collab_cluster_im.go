@@ -163,7 +163,7 @@ func (a *App) sharedRoomIM(c *ui.Context, p *theme.Palette, g *projectCluster, s
 				bubble, fg := botIMBubbleFrame(c, p, row)
 				bubble.Children(func() {
 					if e.reply != nil && botIMMarkdownRe.MatchString(e.text) {
-						a.roomMarkdown(c, p, e.text, true)
+						a.roomMarkdown(c, p, "im-md", e.text, 0, true)
 					} else {
 						a.botIMText(c, p, e.text, fg, row.s.self)
 					}

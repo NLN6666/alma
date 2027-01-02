@@ -141,11 +141,11 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 		// Inject dedicated control token ONLY for the bundled Go sidecar child.
 		// Never passed to Node alone or inherited from ambient env.
 		lCopy := *l
-		lCopy.Env = append(append([]string(nil), l.Env...), "ALMA_DELIVERY_CONTROL_TOKEN="+controlToken)
+		lCopy.Env = append(l.Env[:len(l.Env):len(l.Env)], deliveryControlEnvKey+"="+controlToken)
 		l = &lCopy
 	}
 	s := &Server{BaseURL: base, Port: port, Owned: true, DeliveryControlToken: controlToken}
-	exited, err := s.fa6Spawn(l, opts)
+	exited, err := s.bz1Spawn(ctx, l, opts) // bz1_busy.go
 	if err != nil {
 		return nil, err
 	}
@@ -173,12 +173,22 @@ func newDeliveryControlToken() string {
 	return hex.EncodeToString(b[:])
 }
 
+const deliveryControlEnvKey = "ALMA_DELIVERY_CONTROL_TOKEN"
+
+func isDeliveryControlEnv(kv string) bool {
+	key, _, _ := strings.Cut(kv, "=")
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(key, deliveryControlEnvKey)
+	}
+	return key == deliveryControlEnvKey
+}
+
 // sidecarEnv strips Alma's macOS LaunchServices bundle identifier and any ambient
 // ALMA_DELIVERY_CONTROL_TOKEN so unbundled helpers or Node-only runs never inherit it.
 func sidecarEnv(base []string) []string {
 	out := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, "__CFBundleIdentifier=") || strings.HasPrefix(kv, "ALMA_DELIVERY_CONTROL_TOKEN=") {
+		if strings.HasPrefix(kv, "__CFBundleIdentifier=") || isDeliveryControlEnv(kv) {
 			continue
 		}
 		out = append(out, kv)
@@ -190,24 +200,24 @@ func sidecarEnv(base []string) []string {
 func command(l *Launch, port int, opts Options) *exec.Cmd {
 	cmd := exec.Command(l.Name, l.Args...)
 	cmd.Dir = workDir()
-	launchEnv := l.Env
-	if !l.GoServer {
-		// Strictly strip ALMA_DELIVERY_CONTROL_TOKEN if launching Node directly.
-		filtered := make([]string, 0, len(l.Env))
-		for _, kv := range l.Env {
-			if !strings.HasPrefix(kv, "ALMA_DELIVERY_CONTROL_TOKEN=") {
-				filtered = append(filtered, kv)
-			}
+	cmd.Env = sidecarEnv(os.Environ())
+	for _, kv := range l.Env {
+		if l.GoServer || !isDeliveryControlEnv(kv) {
+			cmd.Env = append(cmd.Env, kv)
 		}
-		launchEnv = filtered
 	}
-	cmd.Env = append(append(sidecarEnv(os.Environ()), launchEnv...), "ALMA_PORT="+strconv.Itoa(port))
+	cmd.Env = append(cmd.Env, "ALMA_PORT="+strconv.Itoa(port))
 	if d := opts.DataDir; d != "" {
 		cmd.Env = append(cmd.Env, "ALMA_DATA_DIR="+d)
 	} else if d := DataDir(); d != "" {
 		cmd.Env = append(cmd.Env, "ALMA_DATA_DIR="+d)
 	}
-	cmd.Env = append(cmd.Env, opts.Env...)
+	// Caller-supplied options cannot override the owned token or add one to Node.
+	for _, kv := range opts.Env {
+		if !isDeliveryControlEnv(kv) {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
 	// The app answers tool approvals itself (security.autoApproveToolRequests
 	// decides), as Electron does; headless alone would approve everything.
 	if os.Getenv("ALMA_TOOL_APPROVAL") == "" {

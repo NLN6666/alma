@@ -35,6 +35,15 @@ export function getRunningCliDirectory(): string | null {
     const source = bundledSource && fs.existsSync(bundledSource) ? bundledSource : devSource;
     const useBun = source === bundledSource && fs.existsSync(bundledRuntime);
     if (!fs.existsSync(source)) return null;
+    // The Windows package's executable preserves multiline arguments that
+    // the batch wrapper truncates (GitHub: alma-releases#1171).
+    if (useBun && process.platform === 'win32') {
+        const directory = path.join(resources!, 'cli', 'bin');
+        if (fs.existsSync(path.join(directory, 'alma.exe'))) {
+            runningCliDirectory = directory;
+            return directory;
+        }
+    }
     try {
         const directory = path.join(almaScratchDir(), `cli-${process.pid}`);
         fs.mkdirSync(directory, { recursive: true });

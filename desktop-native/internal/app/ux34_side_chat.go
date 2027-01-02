@@ -830,11 +830,12 @@ func (a *App) ux34Added(sideID string) []api.Message {
 	if ux34Of(sideID) == nil || ts == nil || ts.data == nil {
 		return nil
 	}
-	skip := ux34SkipCount(ts, len(ts.data.Messages))
-	if skip >= len(ts.data.Messages) {
+	msgs := a.shownMsgs(ts)
+	skip := ux34SkipCount(ts, len(msgs))
+	if skip >= len(msgs) {
 		return nil
 	}
-	return ts.data.Messages[skip:]
+	return msgs[skip:]
 }
 
 // ux34BringBack puts the side chat into its main thread's composer as a
@@ -1090,22 +1091,26 @@ func (a *App) ux34CiteBar(c *ui.Context, p *theme.Palette, key string, rt *n3aRe
 
 	ui.Column(c.Key("ux34-cite-wrap")).FillWidth().Children(func() {
 		if expanded {
-			for i, ct := range cites {
-				idx, item := i, ct
-				rowKey := "ux34-cite-exp-" + strconv.Itoa(idx)
-				cardKey := "ux34-cite-card-" + strconv.Itoa(idx)
-				ui.Column(c.Key(rowKey)).FillWidth().Children(func() {
-					ctPendingBar(c, p, func() {
-						a.ctCard(c, p, ts, cardKey, item, p.Foreground)
-					}, func() {
-						a.n3aDropCite(key, idx)
-						if a.n3aS().pending[key] == nil && s.side.citeExpanded != nil {
-							delete(s.side.citeExpanded, key)
-						}
-						n3.focus[key] = true
+			ctPendingList(c, "ux34-cite-list", len(cites), func(added func(int, ui.Element)) { // ct_cite.go
+				for i, ct := range cites {
+					idx, item := i, ct
+					rowKey := "ux34-cite-exp-" + strconv.Itoa(idx)
+					cardKey := "ux34-cite-card-" + strconv.Itoa(idx)
+					row := ui.Column(c.Key(rowKey)).FillWidth().Shrink(0)
+					added(idx, row)
+					row.Children(func() {
+						ctPendingBar(c, p, func() {
+							a.ctCard(c, p, ts, cardKey, item, p.Foreground)
+						}, func() {
+							a.n3aDropCite(key, idx)
+							if a.n3aS().pending[key] == nil && s.side.citeExpanded != nil {
+								delete(s.side.citeExpanded, key)
+							}
+							n3.focus[key] = true
+						})
 					})
-				})
-			}
+				}
+			})
 		}
 
 		label := ux34SnippetLabel(len(cites))

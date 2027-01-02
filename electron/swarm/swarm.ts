@@ -108,7 +108,7 @@ export interface SwarmServiceOptions {
     onGraphSync?: (swarm: SwarmState, graph: SwarmGraphData) => void;
 }
 
-const AGENTS = ['claude', 'codex', 'pi', 'codebuddy'];
+const AGENTS = ['claude', 'codex', 'pi', 'codebuddy', 'dim'];
 const TICK_MS = 5_000;
 /** A stop held this long ends a turn: chats flip through states as they answer. */
 const SETTLE_MS = 4_000;

@@ -177,9 +177,9 @@ func (s *Server) acpRunningCLI() string {
 	return s.bashCliDir(paths.ResourcesPath, paths.Dirname, bashScratchDir(e, home))
 }
 
-// bashCliDir is getRunningCliDirectory(): a wrapper for the running app's
-// `alma` CLI in <scratch>/cli-<pid> (Go's pid: the wrapper is this
-// process's). "" when the CLI's source is missing or the write fails.
+// bashCliDir is getRunningCliDirectory(): the packaged Windows executable or
+// a wrapper for the running app's CLI in <scratch>/cli-<pid> (Go's pid).
+// "" when the CLI's source is missing or the write fails.
 func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 	devSource := filepath.Join(dirname, "..", "..", "bin", "alma")
 	if filepath.Base(dirname) == "bin" {
@@ -195,6 +195,14 @@ func (s *Server) bashCliDir(resources, dirname, scratch string) string {
 		source = bundledSource
 	}
 	useBun := source == bundledSource && fileExists(bundledRuntime)
+	// Windows' packaged executable preserves multiline arguments that the
+	// batch wrapper truncates (GitHub: alma-releases#1171).
+	if useBun && runtime.GOOS == "windows" {
+		bin := filepath.Join(resources, "cli", "bin")
+		if fileExists(filepath.Join(bin, "alma.exe")) {
+			return bin
+		}
+	}
 	if !useBun {
 		p, err := exec.LookPath(s.nodeBin)
 		if err != nil {

@@ -211,6 +211,9 @@ func (a *App) cvPage(c *ui.Context, p *theme.Palette) bool {
 	case strings.HasPrefix(a.cv.page, sharedRoomPrefix):
 		a.sharedRoomChat(c.Key(a.cv.page), p)
 		return true
+	case a.cvRoute() == ibxRoute: // the inbox (ibx_page.go)
+		a.ibxPage(c, p)
+		return true
 	case a.cvRoute() == bdRoute: // boards (bd_page.go), beside the herdr sidebar
 		a.bdPage(c, p)
 		return true

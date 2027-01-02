@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
+	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -61,7 +62,8 @@ func (a *App) chatOrBotIM(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.chat(c, p, ts)
 }
 
-// botDMFor is the bot whose DM thread this is, if any.
+// botDMFor is the bot this chat is with, if any: its main chat or one of its
+// topics (bots_topics.go).
 func (a *App) botDMFor(threadID string) *api.BotProfile {
 	if threadID == "" {
 		return nil
@@ -71,14 +73,14 @@ func (a *App) botDMFor(threadID string) *api.BotProfile {
 			return &a.bots.bots[i]
 		}
 	}
-	return nil
+	return a.botTopicFor(threadID)
 }
 
-// botTitled is the bot whose own 1:1 chat this thread is: its title is the
+// botTitled is the bot whose main 1:1 chat this thread is: its title is the
 // bot's face and name. The default bot's chat is Alma's own conversation,
-// which goes by hers.
+// which goes by hers, and a bot's topic goes by its own title.
 func (a *App) botTitled(threadID string) *api.BotProfile {
-	if b := a.botDMFor(threadID); b != nil && !b.IsDefault {
+	if b := a.botDMFor(threadID); b != nil && !b.IsDefault && botMainIs(b, threadID) {
 		return b
 	}
 	return nil
@@ -197,11 +199,17 @@ type botIMRow struct {
 // (recoveryInjected, whose "[System: The app was restarted…" did the same:
 // yetone, 12-22), a silent reply, a repeated one.
 func botIMVisible(m *api.Message) bool {
-	if m.Role() == "system" || msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") ||
-		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
+	if msgMachineRow(m) {
 		return false
 	}
 	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0
+}
+
+// msgMachineRow reports a row nobody is meant to read: the model's own
+// context, Alma's reminders to herself, a reply with nothing to say.
+func msgMachineRow(m *api.Message) bool {
+	return m.Role() == "system" || msgMetaBool(m, "isCompactionSummary") || msgMetaBool(m, "isCompactionIndicator") ||
+		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m)
 }
 
 // botIMWidgets returns the finished generative-UI widget parts carried by a
@@ -363,6 +371,7 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go
 	pane.Children(func() {
 		a.botIMList(c, p, ts, msgs)
+		a.botIMInterrupted(c, p, ts) // msg_interrupted.go
 		a.botIMApprovals(c, p, ts)
 		a.botIMBrowserGuide(c, p, ts, msgs)
 	})
@@ -412,7 +421,7 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 	a.botIMLoadEarlier(c, ts, msgs, ls)
 	ls.Key = func(i int) any {
 		if i >= 0 && i < len(rows) {
-			return rows[i].msg.ID
+			return ledger.SendKey(rows[i].msg)
 		}
 		return i
 	}
@@ -439,6 +448,7 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 		el, er = ccwExtra(w, a.ccwMaxW(), botIMPadX, botIMPadX)
 	}
 	list.FillWidth().Grow(1).Padding(9.75, botIMPadX+er, 13, botIMPadX+el)
+	list.FontSmoothing(false) // as the chat list's (mainpane.go)
 }
 
 // botIMPadX is the stream's side padding.
@@ -495,16 +505,20 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 	if !r.s.self {
 		widgets = botIMWidgets(r.msg)
 	}
-	a.botIMRowFrame(c, p, r, r.msg.ID, botIMBodyPct(r), herdrChats || len(widgets) > 0, botIMRowMenus{}, func(hovered bool) {
+	width := botIMBodyPct(r)
+	a.botIMRowFrame(c, p, r, ledger.SendKey(r.msg), width, herdrChats || len(widgets) > 0, botIMRowMenus{}, func(hovered bool) {
 		a.botIMActions(c, p, ts, r, hovered)
 	}, func() {
+		// Cards supply no margin of their own. A card-only row starts flush.
+		under := float32(0)
 		if botIMHasBubble(r.msg) {
 			a.botIMBubble(c, p, ts, r, avail)
+			under = chatBlock
 		}
 		if len(widgets) > 0 {
 			cardW := float32(600)
 			if avail > 0 {
-				w := avail * botIMBodyPct(r) / 100
+				w := avail * width / 100
 				if !r.dm {
 					w -= botIMAvatar + botIMAvatarGap
 				}
@@ -512,11 +526,12 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 					cardW = min(w, 680)
 				}
 			}
-			ui.Column(c.Key("im-widgets")).Width(cardW).MaxWidthPercent(100).Children(func() {
+			ui.Column(c.Key("im-widgets")).Width(cardW).MaxWidthPercent(100).Margin(under, 0, 0, 0).Gap(chatBlock).Children(func() {
 				for _, pt := range widgets {
 					a.bpGenUI(c, p, r.msg, pt)
 				}
 			})
+			under = chatBlock
 		}
 		// The herdr chats the reply handed work to or points at: their
 		// cards under its bubble, as Alma's chat list puts them under the
@@ -524,11 +539,11 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 		// print them, so without this the main conversation (Alma's DM)
 		// named a chat no one could open (yetone, 12-22: hc:t1fx).
 		if herdrChats {
-			ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
+			ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).Margin(under, 0, 0, 0).
 				Children(func() { a.n3aHerdrCards(c, p, r.msg) })
 		}
 		if !r.s.self {
-			a.d6RoutineChip(c, p, r.msg, r.live)
+			a.d6RoutineChip(c, p, r.msg, r.live, chatTight)
 		}
 		a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
 	})
@@ -627,7 +642,7 @@ func botIMBubbleFrame(c *ui.Context, p *theme.Palette, r *botIMRow) (ui.Element,
 			rad[3] = botIMTailR // bottom left, toward the avatar
 		}
 	}
-	bubble := ui.Column(c.Key("im-bubble")).Padding(8, 12).Gap(6).Radius(rad[0], rad[1], rad[2], rad[3]).
+	bubble := ui.Column(c.Key("im-bubble")).Padding(8, 12).Gap(chatBlock).Radius(rad[0], rad[1], rad[2], rad[3]).
 		Background(bg).Clip()
 	// The bubble hugs its own content. Stretched across the body column, a
 	// group's first bubble took the sender's name line's width, so "了" from
@@ -668,6 +683,7 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		if v, ok := r.msg.Voice(); ok {
 			ui.Row(c.Key("vc")).Children(func() { a.vcCapsule(c, p, r.msg, v, r.s.self) })
 		}
+		drawn := false // a part above, which a heading stands off from
 		renderWords := func(partIdx int, raw string) {
 			// A reply's "\n\n" at its end drew two blank lines at the
 			// bubble's foot.
@@ -683,9 +699,15 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 				switch {
 				case txt == "":
 				case !r.s.self && botIMMarkdownRe.MatchString(txt):
-					a.botIMMarkdownText(c, p, txt)
+					top := float32(0)
+					if drawn {
+						top = chatHeadPad(txt)
+					}
+					a.botIMMarkdownText(c, p, "im-md-"+strconv.Itoa(partIdx)+"-"+strconv.Itoa(j), txt, top)
+					drawn = true
 				default:
 					a.botIMText(c, p, txt, fg, r.s.self)
+					drawn = true
 				}
 			}
 		}
@@ -710,9 +732,11 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 					if !draw {
 						continue
 					}
+					drawn = true
 					a.msgImageFit(c, p, ts, u, name, imgMaxW, maxH, botIMImgR, false)
 					continue
 				}
+				drawn = true
 				a.botIMFile(c, p, pt, fg, r.s.self)
 			default:
 				if res := botIMCompletionText(pt); botIMShowsText(res) && !strings.Contains(seenText.String(), strings.TrimSpace(res)) {
@@ -794,12 +818,14 @@ type botIMMd struct {
 var botIMMds = map[*App]*botIMMd{}
 
 // botIMMarkdownText is a bot's Markdown text in its bubble: Alma's prose,
-// at the bubble's 14px and 1.5, tables scrolling inside the bubble.
-func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
-	a.roomMarkdown(c, p, text, false)
+// at the bubble's 14px and 1.5, tables scrolling inside the bubble. key is
+// its own within the bubble, as a reply can hold several texts; top is the
+// space it adds above itself.
+func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, key, text string, top float32) {
+	a.roomMarkdown(c, p, key, text, top, false)
 }
 
-func (a *App) roomMarkdown(c *ui.Context, p *theme.Palette, text string, shared bool) {
+func (a *App) roomMarkdown(c *ui.Context, p *theme.Palette, key, text string, top float32, shared bool) {
 	s := a.msgMarkdown(p)
 	m := botIMMds[a]
 	if m == nil {
@@ -812,15 +838,17 @@ func (a *App) roomMarkdown(c *ui.Context, p *theme.Palette, text string, shared 
 		msgCopyOptions(&m.o, &s.prose)
 		m.o.LinkIcon, m.o.LinkLabel, m.o.InlineEmoji = s.prose.LinkIcon, s.prose.LinkLabel, msgInlineEmoji
 		m.o.Reveal = nil // a bubble lands whole
+		m.o.OnLinkClick = a.almaLinkClick(s.prose.OnLinkClick)
 		th := *s.prose.Theme
-		k := th.FontSize / botIMTextSize
+		size := a.botIMSize()
+		k := th.FontSize / size
 		th.BlockSpacing *= k
 		th.ListPadding *= k
 		th.ListItemPadding *= k
 		th.NestedListIndent *= k
 		th.NestedListSpacing *= k
-		th.FontSize, th.LineHeight = botIMTextSize, botIMTextLH
-		th.Text = p.Foreground
+		th.FontSize, th.LineHeight = size, botIMTextLH
+		th.Text, th.Marker, th.QuoteText = p.Foreground, p.Foreground, p.Foreground
 		m.o.Theme = &th
 		// Cross-host text shares typography, not local image loaders, links,
 		// HTML overlays or interactive code blocks.
@@ -830,7 +858,7 @@ func (a *App) roomMarkdown(c *ui.Context, p *theme.Palette, text string, shared 
 	if shared {
 		opts = &m.shared
 	}
-	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Children(func() {
+	ui.Column(c.Key(key)).Margin(top, 0, 0, 0).MinWidth(0).Shrink(1).Children(func() {
 		markdown.View(c, strings.TrimSpace(text), opts)
 	})
 }
@@ -839,10 +867,10 @@ func (a *App) roomMarkdown(c *ui.Context, p *theme.Palette, text string, shared 
 func (a *App) botIMText(c *ui.Context, p *theme.Palette, text string, fg ui.Color, self bool) {
 	spans := botIMSpans(text, p, self)
 	if len(spans) == 1 && spans[0].Color == (ui.Color{}) {
-		ui.Text(c, text).FontSize(botIMTextSize).LineHeight(botIMTextLH).TextColor(fg).Wrap()
+		ui.Text(c, text).FontSize(a.botIMSize()).LineHeight(botIMTextLH).TextColor(fg).Wrap()
 		return
 	}
-	ui.RichText(c, spans...).FontSize(botIMTextSize).LineHeight(botIMTextLH).TextColor(fg).Wrap()
+	ui.RichText(c, spans...).FontSize(a.botIMSize()).LineHeight(botIMTextLH).TextColor(fg).Wrap()
 }
 
 // botIMSpans splits text on @mentions: each one takes the accent color, a

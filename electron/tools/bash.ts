@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
-import { clipOutputForModel } from './outputBudget';
+import { clipOutputForModel, keepFullOutput } from './outputBudget';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { bashCallEnv } from './bashCallEnv';
 import { mainCollabProof } from '../collab-thread';
@@ -476,17 +476,20 @@ export const bashTool = tagNativeTool(
                 const stdout = clipOutputForModel(result.stdout);
                 const stderr = clipOutputForModel(result.stderr);
 
-                return {
-                    stdout: stdout.text,
-                    stderr: stderr.text,
-                    stdoutComplete: stdout.elided === 0,
-                    stderrComplete: stderr.elided === 0,
-                    exitCode: result.exitCode,
-                    durationMs: result.durationMs,
-                    timedOut: result.timedOut,
-                    cwd,
-                    background: false,
-                };
+                return keepFullOutput(
+                    {
+                        stdout: stdout.text,
+                        stderr: stderr.text,
+                        stdoutComplete: stdout.elided === 0,
+                        stderrComplete: stderr.elided === 0,
+                        exitCode: result.exitCode,
+                        durationMs: result.durationMs,
+                        timedOut: result.timedOut,
+                        cwd,
+                        background: false as const,
+                    },
+                    result
+                );
             } finally {
                 // Ensure timeout is cleared on any exit path
                 if (throttleTimeout) {

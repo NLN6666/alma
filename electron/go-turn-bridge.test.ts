@@ -7,6 +7,7 @@ import { generationId } from './generation-registry';
 import { estimateTokensFromText } from './token-counter';
 import { bashCallEnv } from './tools/bashCallEnv';
 import { ALL_BUILT_IN_TOOL_KEYS } from './clientToolSelection';
+import { fullOutputOf } from './tools/outputBudget';
 import {
     GoTurnBridge,
     type GoRetryHost,
@@ -1340,6 +1341,7 @@ describe('GoTurnBridge B7 (direct MCP calls)', () => {
 
     it('tool-result cleans in the turn context, runs toModelOutput and visits the rearview first', async () => {
         const order: string[] = [];
+        const seen: unknown[] = [];
         let inContext = false;
         const h = makeHarness({
             tools: mcpTools(),
@@ -1360,6 +1362,7 @@ describe('GoTurnBridge B7 (direct MCP calls)', () => {
             cleanToolResult: (name, result, input) => {
                 expect(inContext).toBe(true);
                 order.push(`clean:${name}:${JSON.stringify(input)}`);
+                if (result && typeof result === 'object') seen.push({ result, full: fullOutputOf(result, 'stdout') });
                 return { cleaned: result };
             },
         });
@@ -1380,6 +1383,19 @@ describe('GoTurnBridge B7 (direct MCP calls)', () => {
             },
         });
         expect(order).toEqual(['visit:[{"tool":"srv__search","mark":"✓"}]', 'clean:srv__search:{"q":"x"}']);
+
+        // What Go clipped the streams from rides beside the result, not in it.
+        order.length = 0;
+        seen.length = 0;
+        await h.bridge.toolResult({
+            turnId,
+            toolCallId: 'c5',
+            toolName: 'srv__search',
+            input: {},
+            result: { stdout: 'a … z' },
+            full: { stdout: { text: 'a to z', elided: 2 } },
+        });
+        expect(seen).toEqual([{ result: { stdout: 'a … z' }, full: { shown: 'a … z', text: 'a to z', elided: 2 } }]);
 
         // A resource tool has no toModelOutput: the output alone.
         const read = await h.bridge.toolResult({ turnId, toolCallId: 'c2', toolName: 'mcp_read_resource', input: { uri: 'u' }, result: 'body' });

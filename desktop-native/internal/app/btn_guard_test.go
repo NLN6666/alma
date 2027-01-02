@@ -14,7 +14,7 @@ import (
 
 // btnGuardSkip are the files that draw on purpose in another style: the
 // retro window themes and the games, which bevel their own buttons.
-var btnGuardSkip = regexp.MustCompile(`(_test\.go$|^gwmine_|^lz_winxp|^wx_longhorn|^w3_retro|^sl_winscreen|^z6r)`)
+var btnGuardSkip = regexp.MustCompile(`(_test\.go$|^gwmine_|^lz_winxp|^wx_longhorn|^w3_retro|^sl_winscreen|^z6r|^qq2006_)`)
 
 // btnGuardFill is what a hand-rolled text button paints itself with.
 var btnGuardFill = regexp.MustCompile(`p\.(Primary|Destructive)(\.Alpha\(|\.Mix\(|\))|Background\(p\.Muted\.Alpha|Border\(1, p\.(Border|Input)\)|hoverFill\(p\)|p\.Input\.Alpha|outlineSurface\(|g3OutlineLook\(|agOutlineLook\(|qwPaOutline\(|gwlOutline\(`)
@@ -74,7 +74,6 @@ var btnGuardAllow = map[string]bool{
 	"chatview_team.go:cvTeamHitRow":               true,
 	"chatview_team.go:cvTeamInviteBlock":          true,
 	"chatview_title.go:cvMeta":                    true,
-	"chatview_updater.go:cvUpdateBadgeButton":     true,
 	"composer.go:cmpSubmitButton":                 true,
 	"composer_caps.go:cmpSkillRow":                true,
 	"composer_caps.go:cmpToolCell":                true,
@@ -94,7 +93,6 @@ var btnGuardAllow = map[string]bool{
 	"hds_folder_browse.go:hdsPathBar":             true,
 	"messages_row.go:msgCompaction":               true,
 	"messages_tool_text.go:msgArtifactIndicator":  true,
-	"n3a_herdrcards.go:n3aHerdrCard":              true,
 	"pj_crystal.go:pjCrystalDialog":               true,
 	"pj_crystal.go:pjDockRow":                     true,
 	"pj_listpicker.go:pjSelect":                   true,
@@ -106,6 +104,7 @@ var btnGuardAllow = map[string]bool{
 	"qw_pa_runner.go:uploader":                    true,
 	"qw_share.go:qwShareRow":                      true,
 	"recovery_chip.go:msgRecovery":                true,
+	"sb_foot_computer.go:hdsHostItem":             true, // a menu row
 	"settings_channels.go:chChannelCombo":         true,
 	"settings_channels.go:chModelPopover":         true,
 	"settings_general.go:appIconChoice":           true,
@@ -114,7 +113,6 @@ var btnGuardAllow = map[string]bool{
 	"settings_providers_widgets.go:provPickList":  true,
 	"settings_ui_font.go:uiSFontCombo":            true,
 	"sidebar.go:sbArmedDelete":                    true, // sized to a 28px row
-	"sidebar_gtd.go:sbGtdHeader":                  true,
 	"sidebar_gtd.go:sbGtdSelectHeader":            true,
 	"sidebar_project.go:sbPinnedRow":              true,
 	"sidebar_project.go:sbPluginBadge":            true,
@@ -127,7 +125,6 @@ var btnGuardAllow = map[string]bool{
 	"td_today.go:tdFileChip":                      true,
 	"tk_quote.go:tkQuoteCardOf":                   true,
 	"ux18_search.go:psList":                       true,
-	"w5_resources.go:w5CardShell":                 true,
 	"w6_tooloutput.go:w6Result":                   true,
 }
 
