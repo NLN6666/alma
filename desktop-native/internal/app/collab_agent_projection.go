@@ -97,7 +97,8 @@ func workspaceNodePage(raw json.RawMessage, project, cursor string, filter works
 		revision = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q %q %d %d", project, query, filter.assignee, graph.GraphRevision, graph.Seq)))
 	}
 	start := 0
-	if cursor != "" {
+	// Some tool callers supply "0" for page one. Only continuations carry a revision.
+	if cursor != "" && cursor != "0" {
 		scope, offset, ok := strings.Cut(cursor, ":")
 		n, err := strconv.Atoi(offset)
 		if !ok || err != nil || scope != revision || n <= 0 || n >= len(graph.Nodes) {

@@ -1418,9 +1418,9 @@ func TestCollabTaskProjectReads(t *testing.T) {
 	workspace := "workspace"
 	primary := collab.ProjectTaskView{ID: linked, Title: "T31 current", Description: "linked task instructions",
 		AssigneeIDs: []string{uid}, State: "InProgress", Version: 2}
-	mine := collab.ProjectTaskView{ID: sibling, Title: "T42 QA release", Description: "other task instructions",
+	mine := collab.ProjectTaskView{ID: sibling, Title: "T42 Laya QA release", Description: "other task instructions",
 		AssigneeIDs: []string{uid}, State: "Ready", Version: 1}
-	notMine := collab.ProjectTaskView{ID: other, Title: "T43 QA staging", AssigneeIDs: []string{colleague}, State: "Ready", Version: 1}
+	notMine := collab.ProjectTaskView{ID: other, Title: "T43 Laya QA staging", AssigneeIDs: []string{colleague}, State: "Ready", Version: 1}
 	graph := collab.ProjectSnapshot{ProjectProjection: collab.ProjectProjection{ProjectID: project, Name: "Course",
 		GraphRevision: 1, Seq: 1, Nodes: []collab.ProjectTaskView{primary, mine, notMine}}, BaselineProof: "hidden-baseline"}
 	var workspaceCalls atomic.Int32
@@ -1574,11 +1574,17 @@ func TestCollabTaskProjectReads(t *testing.T) {
 		strings.Contains(tools, "CollabUpload") || strings.Contains(tools, "CollabWorkspaceComment") {
 		t.Fatal("wrong task-turn tools", tools)
 	}
-	search := map[string]any{"query": " qA ", "assignedToMe": true}
+	search := map[string]any{"query": " lAyA ", "assignedToMe": true}
 	index := fmt.Sprint(invoke("CollabSearch", search, 200))
 	if !strings.Contains(index, mine.Title) || strings.Contains(index, notMine.Title) || strings.Contains(index, primary.Title) ||
 		strings.Contains(index, mine.Description) || strings.Contains(index, uid) || strings.Contains(index, "hidden-baseline") {
 		t.Fatal("search did not return only the signed-in user's matching visible nodes", index)
+	}
+	firstPage := invoke("CollabSearch", map[string]any{
+		"project": project, "query": "Laya", "assignedToMe": true, "refresh": true, "cursor": "0",
+	}, 200)
+	if got := fmt.Sprint(firstPage); got != index {
+		t.Fatalf("zero cursor changed the visible first page: %s", got)
 	}
 	detailArgs := map[string]any{"project": project, "task": sibling, "before": "0"}
 	detail := fmt.Sprint(invoke("CollabReadWorkspace", detailArgs, 200))

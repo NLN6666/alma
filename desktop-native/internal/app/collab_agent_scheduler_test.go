@@ -25,7 +25,7 @@ func TestPanelWorkspaceNodePages(t *testing.T) {
 	if code != 200 || !strings.Contains(string(body), "node-33") || strings.Contains(string(body), "node-32") || !strings.Contains(string(body), `"version":"9007199254740993"`) {
 		t.Fatal(code, string(body))
 	}
-	for _, bad := range []string{"41:32", "42:-1", "42:33"} {
+	for _, bad := range []string{"00", "1", "41:32", "42:0", "42:-1", "42:33"} {
 		if code, _ := workspaceNodePage(raw, "P", bad, workspaceNodeFilter{}); code != 409 {
 			t.Fatal("accepted stale or invalid cursor", bad)
 		}
