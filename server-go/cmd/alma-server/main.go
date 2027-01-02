@@ -368,16 +368,33 @@ func main() {
 	// child's env (Go's, G182, or Node's electron/headless/self-update.ts).
 	os.Unsetenv("ALMA_SERVER_VERSIONS")
 	os.Unsetenv("ALMA_SERVER_HOME")
+	// Dedicated native-control token for /api/delivery/*: captured in memory
+	// for Go only and stripped so Node, terminals, and CLIs never inherit it.
+	deliveryControlToken := strings.TrimSpace(os.Getenv("ALMA_DELIVERY_CONTROL_TOKEN"))
+	os.Unsetenv("ALMA_DELIVERY_CONTROL_TOKEN")
+	env = deleteEnv(env, "ALMA_DELIVERY_CONTROL_TOKEN")
+	// Strip BYOK summary secrets from the Node child env snapshot before
+	// server.New consumes them in Go memory and unsets the process env key.
+	filteredEnv := env[:0]
+	for _, kv := range env {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(k)), "ALMA_BYOK_") {
+			continue
+		}
+		filteredEnv = append(filteredEnv, kv)
+	}
+	env = filteredEnv
 	env, dataDir := prepareDaemonEnv(context.Background(), env, o)
 	fixed, _ := strconv.Atoi(os.Getenv("ALMA_NODE_PORT"))
 
 	srv := server.New(server.Config{
-		PublicPort:   port,
-		Routes:       os.Getenv("ALMA_GO_ROUTES"),
-		DataDir:      dataDir,
-		Daemon:       o.daemon,
-		ExecPath:     resolvedExecPath(),
-		BuildVersion: strings.TrimSpace(buildVersion),
+		PublicPort:           port,
+		Routes:               os.Getenv("ALMA_GO_ROUTES"),
+		DataDir:              dataDir,
+		Daemon:               o.daemon,
+		ExecPath:             resolvedExecPath(),
+		BuildVersion:         strings.TrimSpace(buildVersion),
+		DeliveryControlToken: deliveryControlToken,
 		Child: nodechild.Config{
 			Node:   nodeBin(),
 			Script: nodeScript(),

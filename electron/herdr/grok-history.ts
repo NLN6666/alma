@@ -46,11 +46,14 @@ export interface GrokLine {
 /** Grok Build's home: `$GROK_HOME`, else `~/.grok`. */
 export function grokHome(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
     const g = env.GROK_HOME?.trim();
-    return g && path.isAbsolute(g) ? g : path.join(home, '.grok');
+    if (g && (path.isAbsolute(g) || g.startsWith('/'))) return g;
+    const join = home.startsWith('/') && !home.startsWith('//') ? path.posix.join : path.join;
+    return join(home, '.grok');
 }
 
 export function grokSessionsDir(home = grokHome()): string {
-    return path.join(home, 'sessions');
+    const join = home.startsWith('/') && !home.startsWith('//') ? path.posix.join : path.join;
+    return join(home, 'sessions');
 }
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

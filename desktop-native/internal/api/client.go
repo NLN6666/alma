@@ -26,6 +26,13 @@ type Client struct {
 	// big reads are revalidated (revalidate.go).
 	Remote bool
 
+	// DeliveryControlToken & DeliveryControlBase carry the dedicated high-entropy
+	// per-launch token (X-Alma-Delivery-Token) strictly bound to the exact loopback
+	// Go sidecar base URL launched by MyGo. Never sent to redirects, non-loopback
+	// hosts, remote servers, Node, or browser/WASM origins.
+	DeliveryControlToken string
+	DeliveryControlBase  string
+
 	// repo is the repository inside a workspace its git calls are for
 	// (InRepo), "" for the workspace folder.
 	repo string

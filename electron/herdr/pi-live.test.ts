@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ipcPath } from './client';
 import {
     PI_LIVE_EXTENSION,
     PI_LIVE_EXTENSION_NAME,
@@ -70,7 +71,7 @@ describe('pi live extension', () => {
 
     it('labels omp terminals as omp:id:<id>, calls ensureOnDisk on turn start, handles session_switch, and leaves omp tool approvals alone', async () => {
         const h = home();
-        const sockPath = path.join(h, 'hc-omp.sock');
+        const sockPath = ipcPath(path.join(h, 'hc-omp.sock'));
         const rpcCalls: { method?: string; params?: Record<string, unknown> }[] = [];
         const srv = net.createServer(conn => {
             let buf = '';
@@ -87,11 +88,13 @@ describe('pi live extension', () => {
         await new Promise<void>(resolve => srv.listen(sockPath, resolve));
         const saved = {
             HOME: process.env.HOME,
+            USERPROFILE: process.env.USERPROFILE,
             HERDR_ENV: process.env.HERDR_ENV,
             HC_TERMINAL_ID: process.env.HC_TERMINAL_ID,
             HC_TERMINAL_SOCKET: process.env.HC_TERMINAL_SOCKET,
         };
         process.env.HOME = h;
+        process.env.USERPROFILE = h;
         delete process.env.HERDR_ENV;
         process.env.HC_TERMINAL_ID = 't19c';
         process.env.HC_TERMINAL_SOCKET = sockPath;
@@ -197,8 +200,9 @@ describe('pi live extension', () => {
         ['no herdr', {}, false],
     ] as const)('runs in a %s pane', async (_name, env, writes) => {
         const h = home();
-        const saved = { HOME: process.env.HOME, HERDR_ENV: process.env.HERDR_ENV, HC_TERMINAL_ID: process.env.HC_TERMINAL_ID };
+        const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, HERDR_ENV: process.env.HERDR_ENV, HC_TERMINAL_ID: process.env.HC_TERMINAL_ID };
         process.env.HOME = h;
+        process.env.USERPROFILE = h;
         delete process.env.HERDR_ENV;
         delete process.env.HC_TERMINAL_ID;
         Object.assign(process.env, env);
@@ -232,7 +236,7 @@ describe('pi live extension', () => {
 
     it('writes pi-sessions/<pid>.json, labels herdr-core over HC_TERMINAL_SOCKET, and cleans up on shutdown', async () => {
         const h = home();
-        const sockPath = path.join(h, 'hc.sock');
+        const sockPath = ipcPath(path.join(h, 'hc.sock'));
         const rpcCalls: unknown[] = [];
         const srv = net.createServer(conn => {
             let buf = '';
@@ -248,11 +252,13 @@ describe('pi live extension', () => {
         await new Promise<void>(resolve => srv.listen(sockPath, resolve));
         const saved = {
             HOME: process.env.HOME,
+            USERPROFILE: process.env.USERPROFILE,
             HERDR_ENV: process.env.HERDR_ENV,
             HC_TERMINAL_ID: process.env.HC_TERMINAL_ID,
             HC_TERMINAL_SOCKET: process.env.HC_TERMINAL_SOCKET,
         };
         process.env.HOME = h;
+        process.env.USERPROFILE = h;
         delete process.env.HERDR_ENV;
         process.env.HC_TERMINAL_ID = 't8y';
         process.env.HC_TERMINAL_SOCKET = sockPath;
@@ -360,7 +366,7 @@ describe('pi live extension', () => {
 
     it('gates mutating tool_call events when pane permission mode is ask and honors Allow / Deny / Allow all', async () => {
         const h = home();
-        const sockPath = path.join(h, 'hc-perm.sock');
+        const sockPath = ipcPath(path.join(h, 'hc-perm.sock'));
         const rpcCalls: { method?: string; params?: Record<string, unknown> }[] = [];
         let remoteLabel: string | undefined = 'ask';
         const srv = net.createServer(conn => {
@@ -388,11 +394,13 @@ describe('pi live extension', () => {
         await new Promise<void>(resolve => srv.listen(sockPath, resolve));
         const saved = {
             HOME: process.env.HOME,
+            USERPROFILE: process.env.USERPROFILE,
             HERDR_ENV: process.env.HERDR_ENV,
             HC_TERMINAL_ID: process.env.HC_TERMINAL_ID,
             HC_TERMINAL_SOCKET: process.env.HC_TERMINAL_SOCKET,
         };
         process.env.HOME = h;
+        process.env.USERPROFILE = h;
         delete process.env.HERDR_ENV;
         process.env.HC_TERMINAL_ID = 'tperm1';
         process.env.HC_TERMINAL_SOCKET = sockPath;

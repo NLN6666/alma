@@ -150,7 +150,7 @@ describe('legion core', () => {
     });
 
     it('the bundled skill is the managed one', () => {
-        const bundled = fs.readFileSync(path.join(__dirname, '../skills/bundled/legion/SKILL.md'), 'utf8');
+        const bundled = fs.readFileSync(path.join(__dirname, '../skills/bundled/legion/SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
         expect(bundled.slice(bundled.indexOf('# Legion'))).toBe(LEGION_SKILL_BODY);
     });
 });
@@ -338,7 +338,12 @@ describe('LegionService', () => {
 
     it('deploys into a new commander chat and debriefs to a win with promotions', async () => {
         const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
-        svc.updateSquad({ squad: s.id, objectives: ['true', { cmd: 'test -f go.mod', dir: 'server' }] });
+        svc.updateSquad({
+            squad: s.id,
+            objectives: process.platform === 'win32'
+                ? ['ver >nul', { cmd: 'if exist go.mod (exit /b 0) else (exit /b 1)', dir: 'server' }]
+                : ['true', { cmd: 'test -f go.mod', dir: 'server' }],
+        });
         const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
         expect(d.lead).toBe('alma:T1');
         expect(leads).toEqual([{ ref: 'alma:T1', goal: 'Ship it' }]);
@@ -356,7 +361,7 @@ describe('LegionService', () => {
 
     it('a failing objective keeps the operation going; --end --lost loses it, --end alone stops it', async () => {
         const s = await svc.scaffold({ projectId: 'p1', template: 'light' });
-        svc.updateSquad({ squad: s.id, objectives: ['echo boom; exit 3'] });
+        svc.updateSquad({ squad: s.id, objectives: [process.platform === 'win32' ? 'echo boom & exit 3' : 'echo boom; exit 3'] });
         const d = await svc.deploy({ squad: s.id, task: 'Fix it', lead: 'herdr:hc:t1', self: true });
         expect(sent).toHaveLength(0);
         expect(d.brief).toContain('Task: Fix it');
@@ -474,7 +479,7 @@ describe('LegionService: the battle', () => {
 
     it('scout, plan, the user’s go, rounds, members watched, a won debrief with history and perks', async () => {
         const s = await svc.scaffold({ projectId: 'p1' });
-        svc.updateSquad({ squad: s.id, objectives: ['true'] });
+        svc.updateSquad({ squad: s.id, objectives: [process.platform === 'win32' ? 'ver >nul' : 'true'] });
         const d = await svc.deploy({ squad: s.id, task: 'Ship it' });
         expect(d.op.phase).toBe('briefing');
         expect(d.op.members!.map(m => m.callsign)).toEqual(['bravo', 'charlie', 'delta', 'echo']);

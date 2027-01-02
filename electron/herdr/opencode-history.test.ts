@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OpencodeTabStarts, isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionFor, opencodeSessionIn, opencodeSessionsIn, opencodeTitleMatches, opencodeTool, opencodeWinDir } from './opencode-history';
+import { OpencodeTabStarts, closeOpencodeWatchers, isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionFor, opencodeSessionIn, opencodeSessionsIn, opencodeTitleMatches, opencodeTool, opencodeWinDir } from './opencode-history';
 import { HerdrTranscript } from './transcript';
 
 const dirs: string[] = [];
@@ -15,7 +15,10 @@ function tmp(): string {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs.splice(0)) {
+        closeOpencodeWatchers(dir);
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
 });
 
 const SES = 'ses_dbe1eb235ffe8NEJIRA9CSzKKy';
@@ -319,7 +322,7 @@ describe('opencode history', () => {
         const realProj = path.join(dir, 'real-proj');
         const linkProj = path.join(dir, 'link-proj');
         fs.mkdirSync(realProj);
-        fs.symlinkSync(realProj, linkProj);
+        fs.symlinkSync(realProj, linkProj, process.platform === 'win32' ? 'junction' : undefined);
         const w = new Database(db);
         w.prepare('INSERT INTO session_v2 VALUES (?, NULL, ?, ?, 200, NULL)').run('ses_sym', fs.realpathSync(realProj), 'Symlink session');
         w.close();

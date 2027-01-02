@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -26,15 +26,22 @@ describe('senderTagName', () => {
 
 describe('isMemoryGuest', () => {
     const home = process.env.HOME;
+    const userProfile = process.env.USERPROFILE;
+    let dir = '';
     beforeEach(() => {
-        const dir = mkdtempSync(join(tmpdir(), 'alma-owner-'));
+        dir = mkdtempSync(join(tmpdir(), 'alma-owner-'));
         process.env.HOME = dir;
+        process.env.USERPROFILE = dir;
         mkdirSync(join(dir, '.config/alma/people'), { recursive: true });
         writeFileSync(join(dir, '.config/alma/USER.md'), '---\ntelegram_id: 1\n---\n');
         writeFileSync(join(dir, '.config/alma/people/ann.md'), '---\ntelegram_id: 1\ndiscord_id: "2"\n---\n');
     });
     afterEach(() => {
-        process.env.HOME = home;
+        if (home === undefined) delete process.env.HOME;
+        else process.env.HOME = home;
+        if (userProfile === undefined) delete process.env.USERPROFILE;
+        else process.env.USERPROFILE = userProfile;
+        if (dir) rmSync(dir, { recursive: true, force: true });
     });
     it('knows the owner by any of their accounts', () => {
         const owners = ownerUserIds('5');

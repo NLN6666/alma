@@ -111,7 +111,7 @@ func Silence(place string) (restore func()) {
 // place is the guarded folder real is in, "" when in none.
 func (g *guard) place(real string) string {
 	for _, p := range g.places() {
-		if len(real) >= len(p) && strings.EqualFold(real[:len(p)], p) && (len(real) == len(p) || real[len(p)] == '/') {
+		if len(real) >= len(p) && strings.EqualFold(real[:len(p)], p) && (len(real) == len(p) || real[len(p)] == '/' || real[len(p)] == os.PathSeparator) {
 			return p
 		}
 	}

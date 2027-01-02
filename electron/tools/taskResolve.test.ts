@@ -128,9 +128,11 @@ describe('resolveTaskInputs', () => {
 
         const home = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-taskresolve-home-'));
         const prevHome = process.env.HOME;
+        const prevUserProfile = process.env.USERPROFILE;
         const prevCfg = process.env.CLAUDE_CONFIG_DIR;
         try {
             process.env.HOME = home;
+            process.env.USERPROFILE = home;
             process.env.CLAUDE_CONFIG_DIR = '';
             const agentsDir = path.join(home, '.claude', 'agents');
             fs.mkdirSync(agentsDir, { recursive: true });
@@ -144,6 +146,8 @@ describe('resolveTaskInputs', () => {
         } finally {
             if (prevHome === undefined) delete process.env.HOME;
             else process.env.HOME = prevHome;
+            if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+            else process.env.USERPROFILE = prevUserProfile;
             if (prevCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
             else process.env.CLAUDE_CONFIG_DIR = prevCfg;
             fs.rmSync(home, { recursive: true, force: true });

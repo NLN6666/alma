@@ -168,13 +168,15 @@ describe('pi-live golden', () => {
             fs.mkdirSync(dir);
             const out = run(fill(c, dir), dir);
             const esc = (s: string) => JSON.stringify(s).slice(1, -1);
-            lines[i] = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            let line = JSON.stringify({ name: c.name, out }).split(esc(dir)).join('@DIR@');
+            if (process.platform === 'win32') line = line.replace(/@DIR@(?:\\\\[^"\s]+)+/g, m => m.replace(/\\\\/g, '/'));
+            lines[i] = line;
         });
     });
     afterAll(() => {
         fs.rmSync(root, { recursive: true, force: true });
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

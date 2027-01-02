@@ -307,20 +307,22 @@ function extractWriteTargets(command: string): string[] {
  * Check if a path is within the workspace
  */
 function isPathInWorkspace(targetPath: string, workspaceRoot: string): boolean {
-    // Skip paths with variables or special chars that we can't resolve
-    if (targetPath.includes('$') || targetPath.includes('~')) {
+    // Skip paths with variables or tilde expansion that we can't resolve (not Windows 8.3 short names like RUNNER~1)
+    if (targetPath.includes('$') || targetPath.startsWith('~')) {
         return false;
     }
 
-    // Resolve relative paths against workspace root
-    const absolutePath = path.isAbsolute(targetPath) ? targetPath : path.resolve(workspaceRoot, targetPath);
+    // Use POSIX semantics when analyzing against a POSIX workspace root (e.g. /work/proj),
+    // so shell-escaped leading backslashes like `\/etc/x` are not misread as Windows drive-rooted paths.
+    const pathApi = workspaceRoot.startsWith('/') && !workspaceRoot.startsWith('//') ? path.posix : path;
+    const absolutePath = pathApi.isAbsolute(targetPath) ? pathApi.resolve(targetPath) : pathApi.resolve(workspaceRoot, targetPath);
 
     // Normalize paths for comparison
-    const normalizedTarget = path.normalize(absolutePath);
-    const normalizedWorkspace = path.normalize(workspaceRoot);
+    const normalizedTarget = pathApi.normalize(absolutePath);
+    const normalizedWorkspace = pathApi.normalize(workspaceRoot);
 
     // Check if target is within workspace
-    return normalizedTarget.startsWith(normalizedWorkspace + path.sep) || normalizedTarget === normalizedWorkspace;
+    return normalizedTarget.startsWith(normalizedWorkspace + pathApi.sep) || normalizedTarget === normalizedWorkspace;
 }
 
 /**

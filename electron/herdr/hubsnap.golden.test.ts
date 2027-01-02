@@ -98,6 +98,6 @@ describe('hub snapshot golden', () => {
         vi.useRealTimers();
         const text = lines.join('\n') + '\n';
         if (process.env.HERDR_GOLDEN_UPDATE === '1') fs.writeFileSync(GOLDEN, text);
-        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        else expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8').replace(/\r\n/g, '\n'));
     });
 });

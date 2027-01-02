@@ -230,7 +230,7 @@ describe('HerdrHub', () => {
         await vi.advanceTimersByTimeAsync(0);
         const { initial } = hub.join(() => {});
         hub.stop();
-        expect(initial[0]).toEqual({ type: 'herdr', online: false, reason: 'No herdr socket at ~/.config/herdr-missing/herdr.sock' });
+        expect(initial[0]).toEqual({ type: 'herdr', online: false, reason: `No herdr socket at ${path.join('~', '.config', 'herdr-missing', 'herdr.sock')}` });
         expect(client.snapshot).not.toHaveBeenCalled();
     });
 
@@ -311,7 +311,7 @@ describe('HerdrHub', () => {
         hub.start();
         await vi.advanceTimersByTimeAsync(0);
         hub.stop();
-        expect(hub.whyOffline()).toBe('No herdr socket at ~/.config/herdr-missing/herdr.sock');
+        expect(hub.whyOffline()).toBe(`No herdr socket at ${path.join('~', '.config', 'herdr-missing', 'herdr.sock')}`);
         expect(core.snapshot).not.toHaveBeenCalled();
     });
 });

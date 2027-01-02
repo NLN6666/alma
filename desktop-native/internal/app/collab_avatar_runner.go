@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 )
 
 // avatarPendingOp is durably persisted BEFORE any external Panel, Git push, or PR write.
@@ -392,6 +393,10 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		save("WaitingAuthorization", "task_locked", "task_locked")
 		return avatarRunSummary{State: rec.LocalState, Blocked: "task_locked", Run: rec}, nil
 	}
+	// P0-1: Three-tier trial mode guard — Observe mode NEVER claims, calls models, runs commands, or writes business state.
+	if delivery.NormalizePilotMode(g.PilotMode) == delivery.PilotObserve {
+		return avatarRunSummary{State: "ObservePreview", Action: "observe_preview", Blocked: "pilot_mode_observe", Stopped: true, Run: rec}, nil
+	}
 	if execDetail.TaskState == "Done" {
 		if g.Executor != nil && g.Executor.Room != "" {
 			if err := r.projectCompletion(ctx, g, i, policy, execDetail, rec.ExecutionCycle); err != nil {
@@ -587,8 +592,14 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 	}
 
 	modelCalls := 0
+	pilotMode := delivery.NormalizePilotMode(g.PilotMode)
 	// Advance deterministic state machine.
 	if isValidNonCodeDeliverable(policy.Deliverable) {
+		// Round-2 #1: Assisted mode NEVER performs unconfirmed outbound file upload or review submission in legacy runner.
+		if pilotMode == delivery.PilotAssisted {
+			save("WaitingOutboundApproval", "awaiting_outbound_confirmation", "assisted_outbound_confirmation_required")
+			return avatarRunSummary{State: "WaitingOutboundApproval", Action: "awaiting_outbound_confirmation", Blocked: "assisted_outbound_confirmation_required", Stopped: true, Run: rec}, nil
+		}
 		submitted, err := r.stepNonCodeDeliverable(ctx, call, i, g, &policy, &execDetail, &rec, runPath, trusted)
 		if err != nil {
 			if rec.PendingOp != nil {
@@ -644,6 +655,11 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		save("Publishing", "tests_passed", "")
 		_ = r.reportProgress(ctx, call, i, &rec, "Publishing", "tests_passed", nil, 0, 0, 0)
 	case "Publishing":
+		// Round-2 #1: Assisted mode NEVER pushes, creates PR, or binds PR without bound human confirmation!
+		if pilotMode == delivery.PilotAssisted {
+			save("WaitingOutboundApproval", "awaiting_outbound_confirmation", "assisted_outbound_confirmation_required")
+			return avatarRunSummary{State: "WaitingOutboundApproval", Action: "awaiting_outbound_confirmation", Blocked: "assisted_outbound_confirmation_required", Stopped: true, Run: rec}, nil
+		}
 		if err := r.stepPublish(ctx, call, i, g, &policy, &execDetail, &rec, runPath, trusted); err != nil {
 			if rec.PendingOp != nil {
 				save("Publishing", "publish_pending_reconcile", err.Error())
@@ -654,6 +670,11 @@ func (r *avatarRunner) ReconcileAndStep(ctx context.Context, panel string, i lin
 		}
 		save("WaitingCI", "pull_bound", "")
 	case "WaitingCI", "WaitingMerge", "WaitingDeployment", "Submitting":
+		// Round-2 #1: Assisted mode NEVER submits for review without bound human confirmation!
+		if pilotMode == delivery.PilotAssisted {
+			save("WaitingOutboundApproval", "awaiting_outbound_confirmation", "assisted_outbound_confirmation_required")
+			return avatarRunSummary{State: "WaitingOutboundApproval", Action: "awaiting_outbound_confirmation", Blocked: "assisted_outbound_confirmation_required", Stopped: true, Run: rec}, nil
+		}
 		submitted, err := r.stepWaitCIAndSubmit(ctx, call, i, g, &policy, &execDetail, &rec, runPath, trusted)
 		if err != nil {
 			return avatarRunSummary{State: rec.LocalState, Blocked: rec.BlockedReason, Run: rec}, err

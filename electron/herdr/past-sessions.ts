@@ -251,7 +251,7 @@ export function codexPastSessions(homes: string[], folders: string[], now = Date
 }
 
 /** The first of a conversation's workspace URIs that is one of these folders (null when none is). */
-function agyFolderOf(uris: string, folders: Set<string>): string | null {
+function agyFolderOf(uris: string, folders: Map<string, string>): string | null {
     let list: unknown;
     try {
         list = JSON.parse(uris);
@@ -266,7 +266,8 @@ function agyFolderOf(uris: string, folders: Set<string>): string | null {
             if (url.protocol !== 'file:') continue;
             // file:///C:/x is C:\x on Windows.
             const f = path.resolve(decodeURIComponent(url.pathname).replace(/^\/([A-Za-z]:)/, '$1'));
-            if (folders.has(f)) return f;
+            const orig = folders.get(f);
+            if (orig !== undefined) return orig;
         } catch {
             /* not a URL */
         }
@@ -283,7 +284,7 @@ function agyFolderOf(uris: string, folders: Set<string>): string | null {
 export function agyPastSessions(dirs: string[], folders: string[], now = Date.now(), limit = PAST_PER_FOLDER): Map<string, PastSession[]> {
     const out = new Map<string, PastSession[]>();
     if (!folders.length) return out;
-    const want = new Set(folders.map(f => path.resolve(f)));
+    const want = new Map(folders.map(f => [path.resolve(f), f]));
     const seen = new Set<string>();
     const updated = 'CAST((julianday(last_modified_time) - 2440587.5) * 86400000 AS INTEGER)';
     for (const dir of dirs) {

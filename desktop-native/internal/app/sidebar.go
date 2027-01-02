@@ -77,6 +77,7 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
 	a.linkReturn(c, p)
+	a.sidebarDeliveryStatus(c, p)
 	if runtime.GOOS == "windows" {
 		a.collabSidebar(c, p)
 	}

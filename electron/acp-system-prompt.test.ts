@@ -10,7 +10,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     ACP_BACKGROUND_NOTICE_PREFIX,
     agentTakesSystemPromptAppend,
@@ -102,18 +102,40 @@ let dir: string;
 let logPath: string;
 let agentPath: string;
 const models: Array<{ forceCleanup?: () => void }> = [];
+const dirsToClean = new Set<string>();
 
 beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'alma-agy-sysprompt-'));
+    dirsToClean.add(dir);
     logPath = join(dir, 'sent.log');
     agentPath = join(dir, 'agent.cjs');
     writeFileSync(agentPath, FAKE_AGENT);
     writeFileSync(logPath, '');
 });
 
-afterEach(() => {
+afterEach(async () => {
     for (const m of models.splice(0)) m.forceCleanup?.();
-    rmSync(dir, { recursive: true, force: true });
+    if (process.platform === 'win32') await new Promise(r => setTimeout(r, 80));
+    for (const d of [...dirsToClean]) {
+        try {
+            rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 30 });
+            dirsToClean.delete(d);
+        } catch {
+            /* Windows may hold the child's cwd briefly; retried in afterAll */
+        }
+    }
+});
+
+afterAll(async () => {
+    if (dirsToClean.size > 0 && process.platform === 'win32') await new Promise(r => setTimeout(r, 250));
+    for (const d of [...dirsToClean]) {
+        try {
+            rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+            dirsToClean.delete(d);
+        } catch {
+            /* best effort */
+        }
+    }
 });
 
 function sent(method?: string): Sent[] {

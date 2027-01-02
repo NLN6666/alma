@@ -10,6 +10,8 @@ package sidecar
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net/http"
@@ -33,6 +35,10 @@ type Server struct {
 	Owned bool
 	// Daemon is true when attached to a managed background daemon (ALMA_DAEMON=1).
 	Daemon bool
+	// DeliveryControlToken is the high-entropy per-launch token passed ONLY to
+	// a bundled Go sidecar (server-go) via ALMA_DELIVERY_CONTROL_TOKEN.
+	// Empty when attached to an external server or running Node alone.
+	DeliveryControlToken string
 
 	// Problem is what an update left undone (sidecar_version.go), set by the
 	// time StartWith returns.
@@ -129,7 +135,16 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 		opts.Env = append(opts.Env[:len(opts.Env):len(opts.Env)], opts.EnvLater()...)
 		opts.EnvLater = nil
 	}
-	s := &Server{BaseURL: base, Port: port, Owned: true}
+	controlToken := ""
+	if l.GoServer {
+		controlToken = newDeliveryControlToken()
+		// Inject dedicated control token ONLY for the bundled Go sidecar child.
+		// Never passed to Node alone or inherited from ambient env.
+		lCopy := *l
+		lCopy.Env = append(append([]string(nil), l.Env...), "ALMA_DELIVERY_CONTROL_TOKEN="+controlToken)
+		l = &lCopy
+	}
+	s := &Server{BaseURL: base, Port: port, Owned: true, DeliveryControlToken: controlToken}
 	exited, err := s.fa6Spawn(l, opts)
 	if err != nil {
 		return nil, err
@@ -150,15 +165,23 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	return s, nil
 }
 
-// sidecarEnv strips Alma's macOS LaunchServices bundle identifier from the
-// sidecar's environment so unbundled helpers, shells, and scripts spawned by
-// the server never check in as extra Alma Dock icons on macOS 27+.
+func newDeliveryControlToken() string {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// sidecarEnv strips Alma's macOS LaunchServices bundle identifier and any ambient
+// ALMA_DELIVERY_CONTROL_TOKEN so unbundled helpers or Node-only runs never inherit it.
 func sidecarEnv(base []string) []string {
 	out := make([]string, 0, len(base))
 	for _, kv := range base {
-		if !strings.HasPrefix(kv, "__CFBundleIdentifier=") {
-			out = append(out, kv)
+		if strings.HasPrefix(kv, "__CFBundleIdentifier=") || strings.HasPrefix(kv, "ALMA_DELIVERY_CONTROL_TOKEN=") {
+			continue
 		}
+		out = append(out, kv)
 	}
 	return out
 }
@@ -167,7 +190,18 @@ func sidecarEnv(base []string) []string {
 func command(l *Launch, port int, opts Options) *exec.Cmd {
 	cmd := exec.Command(l.Name, l.Args...)
 	cmd.Dir = workDir()
-	cmd.Env = append(append(sidecarEnv(os.Environ()), l.Env...), "ALMA_PORT="+strconv.Itoa(port))
+	launchEnv := l.Env
+	if !l.GoServer {
+		// Strictly strip ALMA_DELIVERY_CONTROL_TOKEN if launching Node directly.
+		filtered := make([]string, 0, len(l.Env))
+		for _, kv := range l.Env {
+			if !strings.HasPrefix(kv, "ALMA_DELIVERY_CONTROL_TOKEN=") {
+				filtered = append(filtered, kv)
+			}
+		}
+		launchEnv = filtered
+	}
+	cmd.Env = append(append(sidecarEnv(os.Environ()), launchEnv...), "ALMA_PORT="+strconv.Itoa(port))
 	if d := opts.DataDir; d != "" {
 		cmd.Env = append(cmd.Env, "ALMA_DATA_DIR="+d)
 	} else if d := DataDir(); d != "" {

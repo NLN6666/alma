@@ -41,8 +41,8 @@ describe('herdr-core sockets', () => {
             herdrCoreSocketCandidates([{ HC_SOCKET: '/s.sock' }, { XDG_STATE_HOME: '/st', HC_SESSION: 'work' }] as unknown as NodeJS.ProcessEnv[], 'linux', pipes, none)
         ).toEqual([
             '/s.sock',
-            path.join('/st', 'herdr-core', 'work', 'work.sock'),
-            path.join('/st', 'herdr-core', 'work.sock'),
+            '/st/herdr-core/work/work.sock',
+            '/st/herdr-core/work.sock',
             path.join(home, '.local', 'state', 'herdr-core', 'default', 'default.sock'),
         ]);
     });

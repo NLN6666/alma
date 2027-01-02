@@ -4999,6 +4999,7 @@ export class HerdrService {
  * temporary folders. `p` is already resolved, so a link can't lead out.
  */
 export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir(), extraAllowed: string[] = []): boolean {
+    const pathApi = p.startsWith('/') && !p.startsWith('//') ? path.posix : path;
     const real = (dir: string) => {
         try {
             return fs.realpathSync(dir);
@@ -5006,10 +5007,10 @@ export function imagePathAllowed(p: string, home = os.homedir(), tmp = os.tmpdir
             return dir;
         }
     };
-    const inside = (dir: string) => p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+    const inside = (dir: string) => p.startsWith(dir.endsWith(pathApi.sep) ? dir : dir + pathApi.sep);
     if (extraAllowed.some(dir => dir && inside(real(dir)))) return true;
     const h = real(home);
-    if (inside(h)) return !inside(path.join(h, 'Library'));
+    if (inside(h)) return !inside(pathApi.join(h, 'Library'));
     return [tmp, '/tmp', '/private/tmp', '/private/var/folders'].map(real).some(inside);
 }
 

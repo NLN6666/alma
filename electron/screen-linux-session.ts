@@ -104,7 +104,7 @@ function waylandSocket(runtime: string | null, probe: SessionProbe): string | nu
         .readdir(runtime)
         .filter(n => /^wayland-\d+$/.test(n))
         .sort((a, b) => Number(a.slice(8)) - Number(b.slice(8)));
-    return names.find(n => probe.exists(path.join(runtime, n))) ?? null;
+    return names.find(n => probe.exists(path.posix.join(runtime, n))) ?? null;
 }
 
 /** X displays whose socket this user owns (an X server started as them: GDM's rootless Xorg, xrdp, VNC, startx). */
@@ -140,17 +140,17 @@ function complete(
     }
     if (runtime && !out.XDG_RUNTIME_DIR) out.XDG_RUNTIME_DIR = runtime;
     if (kind === 'x11' && !out.XAUTHORITY) {
-        const gdm = runtime ? [path.join(runtime, 'gdm', 'Xauthority')] : [];
-        const home = [path.join(probe.home, '.Xauthority')];
+        const gdm = runtime ? [path.posix.join(runtime, 'gdm', 'Xauthority')] : [];
+        const home = [path.posix.join(probe.home, '.Xauthority')];
         // SDDM's and mutter's cookies have random names in the runtime dir.
-        const named = runtime ? probe.readdir(runtime).filter(n => /^(xauth_|\.mutter-Xwaylandauth\.)/.test(n)).map(n => path.join(runtime, n)) : [];
+        const named = runtime ? probe.readdir(runtime).filter(n => /^(xauth_|\.mutter-Xwaylandauth\.)/.test(n)).map(n => path.posix.join(runtime, n)) : [];
         // xrdp and VNC write ~/.Xauthority; a local GDM session has its own.
         const order = opts.remote ? [...home, ...gdm, ...named] : [...gdm, ...named, ...home];
         const found = order.find(p => probe.exists(p));
         if (found) out.XAUTHORITY = found;
     }
-    if (!out.DBUS_SESSION_BUS_ADDRESS && runtime && probe.exists(path.join(runtime, 'bus'))) {
-        out.DBUS_SESSION_BUS_ADDRESS = `unix:path=${path.join(runtime, 'bus')}`;
+    if (!out.DBUS_SESSION_BUS_ADDRESS && runtime && probe.exists(path.posix.join(runtime, 'bus'))) {
+        out.DBUS_SESSION_BUS_ADDRESS = `unix:path=${path.posix.join(runtime, 'bus')}`;
     }
     if (!out.XDG_SESSION_TYPE) out.XDG_SESSION_TYPE = kind;
     const add: Record<string, string> = {};

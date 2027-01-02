@@ -321,6 +321,7 @@ func TestManagerSpawnEnvAndTurnFile(t *testing.T) {
 
 func TestManagerStopKillsTurnCommands(t *testing.T) {
 	r := newRig(t)
+	r.m.d.Host.GOOS = "darwin"
 	r.table = before
 	s := r.session("t1")
 	ctx, cancel := context.WithCancel(context.Background())

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -355,6 +356,7 @@ func (a *App) collabSidebar(c *ui.Context, p *theme.Palette) {
 	ui.Row(c.Key("collab-entry")).FillWidth().AlignItems(ui.Center).Children(func() {
 		if sButton(c.Key("collab"), p, btnGhost, "项目协作", false).Clicked() {
 			a.collab.shown = true
+			a.deliveryNoteForeground(true, delivery.LeaveReasonNone)
 		}
 		if !a.collab.hasActiveSession() || !ws.notifLoaded {
 			return

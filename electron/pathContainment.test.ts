@@ -93,7 +93,7 @@ describe('symlink-aware containment', () => {
     let outside: string;
 
     beforeAll(() => {
-        tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-contain-')));
+        tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-contain-')));
         root = path.join(tmp, 'repo');
         outside = path.join(tmp, 'outside');
         fs.mkdirSync(path.join(root, 'src'), { recursive: true });

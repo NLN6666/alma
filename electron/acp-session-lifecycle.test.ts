@@ -523,25 +523,31 @@ describe('stop kills the command the agent is running', () => {
     const before = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'npm exec codex-acp'), row(201, 200, 'sh'), row(202, 201, 'codex-acp'), row(203, 202, 'codex', 203)];
 
     it('Stop kills the shells the agent started this turn, with their group, and nothing older', async () => {
-        procs.listProcessesDetailed.mockResolvedValueOnce(before);
-        const provider = await acpSessionManager.getOrCreateSession('stop-cmd', 'codex', config());
-        const ac = new AbortController();
-        await (provider.languageModel() as unknown as Streamable).doStream({ abortSignal: ac.signal });
-        await flush();
-        procs.listProcessesDetailed.mockResolvedValueOnce([
-            ...before,
-            row(300, 203, '/usr/bin/sandbox-exec', 300),
-            row(301, 300, '/bin/zsh', 300),
-            row(302, 301, 'sleep', 300),
-        ]);
-        ac.abort();
-        expect(cancels).toEqual([{ sessionId: 'sess-1' }]);
-        await flush();
-        await flush();
-        expect(procs.killTurnCommands).toHaveBeenCalledOnce();
-        const plan = procs.killTurnCommands.mock.calls[0][0] as unknown as { pids: number[]; groups: number[] };
-        expect(plan.pids.sort()).toEqual([300, 301, 302]);
-        expect(plan.groups).toEqual([300]);
+        const realPlatform = process.platform;
+        Object.defineProperty(process, 'platform', { value: 'linux' });
+        try {
+            procs.listProcessesDetailed.mockResolvedValueOnce(before);
+            const provider = await acpSessionManager.getOrCreateSession('stop-cmd', 'codex', config());
+            const ac = new AbortController();
+            await (provider.languageModel() as unknown as Streamable).doStream({ abortSignal: ac.signal });
+            await flush();
+            procs.listProcessesDetailed.mockResolvedValueOnce([
+                ...before,
+                row(300, 203, '/usr/bin/sandbox-exec', 300),
+                row(301, 300, '/bin/zsh', 300),
+                row(302, 301, 'sleep', 300),
+            ]);
+            ac.abort();
+            expect(cancels).toEqual([{ sessionId: 'sess-1' }]);
+            await flush();
+            await flush();
+            expect(procs.killTurnCommands).toHaveBeenCalledOnce();
+            const plan = procs.killTurnCommands.mock.calls[0][0] as unknown as { pids: number[]; groups: number[] };
+            expect(plan.pids.sort()).toEqual([300, 301, 302]);
+            expect(plan.groups).toEqual([300]);
+        } finally {
+            Object.defineProperty(process, 'platform', { value: realPlatform });
+        }
     });
 
     it('with no baseline (ps unavailable) nothing is killed', async () => {

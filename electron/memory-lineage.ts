@@ -150,7 +150,7 @@ export function addLineageEdge(sqlite: Database.Database, input: AddLineageEdgeI
         }
         return edge;
     });
-    return tx();
+    return tx.immediate();
 }
 
 /**
@@ -230,7 +230,7 @@ export function propagateSourceInvalidation(
         return updated;
     });
 
-    return { invalidatedMemoryIds: tx() };
+    return { invalidatedMemoryIds: tx.immediate() };
 }
 
 export function verifyMemoryLineage(sqlite: Database.Database, memoryId: string, verifiedBy: string, note?: string): boolean {

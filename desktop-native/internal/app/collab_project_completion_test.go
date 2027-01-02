@@ -90,6 +90,7 @@ func TestCollabProjectApprovalProjection(t *testing.T) {
 	g := defaultAvatarGrant(p.Panel, i, "device")
 	g.Executor = &executor
 	g.Status = "Active"
+	g.PilotMode = "Autonomous"
 	g.Task = i.Task
 	if err := saveAvatarGrant(grantPath, g); err != nil {
 		t.Fatal(err)

@@ -119,11 +119,14 @@ async function runGitWithAllowedExitCodes(cwd: string, args: string[], allowedEx
             timeoutHandle = setTimeout(() => {
                 // A process that git's hook left behind can hold these open, and
                 // 'close' waits for them. If git itself has ended, it comes now
-                // with git's own exit code.
+                // with git's own exit code. Otherwise kill the tree before
+                // closing pipes so taskkill sees git and its children intact.
+                if (gitProcess.exitCode === null) {
+                    killGit(gitProcess);
+                }
                 gitProcess.stdout.destroy();
                 gitProcess.stderr.destroy();
                 if (gitProcess.exitCode !== null) return;
-                killGit(gitProcess);
                 reject(new Error(`Git command timed out after ${timeoutMs}ms: git ${args.join(' ')}`));
             }, timeoutMs);
         }

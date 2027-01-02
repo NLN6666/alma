@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 )
 
 // The authenticated project session owns polling, not the settings drawer.
@@ -46,6 +47,12 @@ func (a *App) avatarSessionPath() string {
 
 func (a *App) wakeAvatar() {
 	s := &a.collab
+	// Single-writer guard: once our launched Go sidecar owns delivery, the legacy
+	// foreground timer NEVER runs—even across transient HTTP disconnects.
+	if a.deliveryManagedBySidecar() {
+		s.stopAvatar()
+		return
+	}
 	path := a.avatarSessionPath()
 	if job := s.delivery; job != nil && job.path == path && job.cancel != nil {
 		return
@@ -76,6 +83,12 @@ func (a *App) scheduleAvatar(job *avatarSchedule, delay time.Duration) {
 			}
 			g, ok, err := loadAvatarGrant(job.path)
 			if err != nil || !ok || g.Panel != s.panel || g.User != s.activeUserID() || g.Project != s.native.ws.syncProjID || (!g.Automatic && g.PendingSyncOp != "revoke") || (g.Status != "Active" && g.PendingSyncOp != "revoke") {
+				s.stopAvatar()
+				return
+			}
+			// Round-2 #1: Legacy foreground auto-scheduler MUST NEVER drive Assisted mode
+			// (Assisted outbound actions require dedicated human approval via sole worker).
+			if g.PendingSyncOp != "revoke" && delivery.NormalizePilotMode(g.PilotMode) == delivery.PilotAssisted {
 				s.stopAvatar()
 				return
 			}
@@ -170,6 +183,10 @@ func (r *avatarRunner) pollAvatar(ctx context.Context, path string, g avatarGran
 	}
 	if !g.Automatic || g.Status != "Active" || g.PendingSyncOp != "" || !avatarExecutionAllowed() {
 		return avatarRunSummary{Stopped: true}, errAvatarAuth
+	}
+	// Round-2 #1: Legacy auto-poll NEVER advances Assisted mode past human approval boundary.
+	if delivery.NormalizePilotMode(g.PilotMode) == delivery.PilotAssisted {
+		return avatarRunSummary{State: "WaitingOutboundApproval", Blocked: "assisted_requires_background_worker_approval", Stopped: true}, nil
 	}
 	if i.Task != "" {
 		return r.ReconcileAndStep(ctx, g.Panel, i, path)

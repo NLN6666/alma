@@ -349,7 +349,14 @@ func TestTreeCacheDropsOldTrees(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tc := &treeCache{slowThreshold: time.Nanosecond, slowFreshTTL: 60 * time.Millisecond}
+	tc := &treeCache{
+		slowThreshold: time.Nanosecond,
+		slowFreshTTL:  60 * time.Millisecond,
+		readDir: func(p string) ([]os.DirEntry, error) {
+			time.Sleep(20 * time.Millisecond) // cross Windows coarse timer tick
+			return os.ReadDir(p)
+		},
+	}
 	held := func() int {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()

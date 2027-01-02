@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/collab"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
 )
 
 type collabRouteKind int
@@ -353,6 +354,7 @@ func (a *App) collabNavStartSession() {
 	a.collabLoadSiteAnnouncements()
 	a.collabLoadNotifications(1)
 	a.collabLoadWorkspacePage("tasks", 1)
+	a.deliveryRefresh(true)
 }
 
 func (a *App) collabNavStopSession() {
@@ -504,7 +506,11 @@ func (a *App) collabReconcileProjectSync(projectID string) {
 	n := &a.collab.native
 	ws := &n.ws
 	if n.session == nil || projectID == "" {
+		prevProj := ws.syncProjID
 		a.collab.stopAvatar()
+		if prevProj != "" {
+			a.deliveryNoteForegroundForProject(prevProj, false, delivery.LeaveReasonSwitchProject)
+		}
 		if ws.projectSync != nil {
 			ps := ws.projectSync
 			ws.projectSync = nil
@@ -519,6 +525,10 @@ func (a *App) collabReconcileProjectSync(projectID string) {
 	if ws.projectSync != nil && ws.syncProjID == projectID {
 		return
 	}
+	prevProj := ws.syncProjID
+	if prevProj != "" && prevProj != projectID {
+		a.deliveryNoteForegroundForProject(prevProj, false, delivery.LeaveReasonSwitchProject)
+	}
 	if ws.projectSync != nil {
 		old := ws.projectSync
 		ws.projectSync = nil
@@ -527,9 +537,13 @@ func (a *App) collabReconcileProjectSync(projectID string) {
 	ws.clearProjectCaches()
 	a.collab.stopAvatar()
 	ws.syncProjID = projectID
+	a.deliveryNoteForegroundForProject(projectID, true, delivery.LeaveReasonNone)
 	ws.syncState = collab.ProjectSyncState{Phase: collab.SyncLoading}
 	gen := n.gen
 	client := n.session.Client
+	if client == nil {
+		return
+	}
 	var ps *collab.ProjectSync
 	ps = collab.NewProjectSync(client, projectID, collab.ProjectSyncOptions{
 		OnChange: func(state collab.ProjectSyncState) {
@@ -541,6 +555,20 @@ func (a *App) collabReconcileProjectSync(projectID string) {
 				n.ws.syncState = state
 				if previous != state.Phase {
 					a.wakeAvatar()
+				}
+				switch state.Phase {
+				case collab.SyncLive:
+					if previous != collab.SyncLive {
+						a.deliveryIngestProjectEvent(projectID, "sync.ready", "", "project_sync_live")
+					} else {
+						a.deliveryIngestProjectEvent(projectID, "sync.batch", "", "project_sync_batch")
+					}
+				case collab.SyncReconnecting:
+					a.deliveryIngestProjectEvent(projectID, "sse_disconnected", "", "project_sse_reconnecting")
+				case collab.SyncSessionExpired:
+					a.deliveryIngestProjectEvent(projectID, "session.expired", "", "project_session_expired")
+				case collab.SyncRevoked:
+					a.deliveryIngestProjectEvent(projectID, "view.revoked", "", "project_view_revoked")
 				}
 				if state.Phase == collab.SyncSessionExpired {
 					n.ws.cancelActiveDownloads()
@@ -607,6 +635,7 @@ func (a *App) collabReconcileProjectSync(projectID string) {
 				if n.gen != gen || n.ws.projectSync != ps {
 					return
 				}
+				a.deliveryIngestProjectEvent(projectID, "gitea.changed", "", "gitea_changed")
 				if cur := n.ws.current(); cur != nil && cur.Kind == routeProject && cur.ProjectID == projectID {
 					a.collabLoadProjectTabData(projectID, cur.Tab)
 				}

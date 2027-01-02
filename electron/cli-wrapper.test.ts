@@ -9,8 +9,13 @@ function runWrapper(content: string, args: string[] = []): { code: number; stdou
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-cli-wrapper-'));
     const file = path.join(dir, 'alma');
     fs.writeFileSync(file, content, { mode: 0o755 });
+    const gitBash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+    const isWin = process.platform === 'win32';
+    const cmd = isWin && fs.existsSync(gitBash) ? gitBash : isWin ? 'bash' : file;
+    const cmdArgs = isWin ? [file, ...args] : args;
+    const env = isWin ? { ...process.env, MSYS_NO_PATHCONV: '1' } : process.env;
     try {
-        const stdout = execFileSync(file, args, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+        const stdout = execFileSync(cmd, cmdArgs, { encoding: 'utf-8', env, stdio: ['ignore', 'pipe', 'pipe'] });
         return { code: 0, stdout, stderr: '' };
     } catch (err) {
         const e = err as { status: number; stdout: string; stderr: string };

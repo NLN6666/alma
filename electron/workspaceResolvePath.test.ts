@@ -14,12 +14,18 @@ import {
     type ResolvePathRow,
 } from './workspaceResolvePath';
 
-function deps(rows: ResolvePathRow[], cdup: Record<string, string | null>, dirs: string[]) {
+function deps(rows: ResolvePathRow[], cdup: Record<string, string | null>, dirs: string[], platform: NodeJS.Platform = 'linux') {
     const made: ResolvePathRow[] = [];
+    const checked: string[] = [];
     return {
         made,
+        checked,
         d: {
-            isDirectory: (p: string) => dirs.includes(p),
+            platform,
+            isDirectory: (p: string) => {
+                checked.push(p);
+                return dirs.includes(p);
+            },
             gitCdup: async (p: string) => (p in cdup ? cdup[p] : null),
             byPath: (p: string) => [...rows, ...made].find(r => r.path === p),
             create: (data: { path: string; name: string; isTemporary: boolean; showInList: boolean }) => {
@@ -137,5 +143,60 @@ describe('a folder that is not on this computer', () => {
         expect(isWslUnc('\\\\server\\share')).toBe(false);
         expect(wslGitEnv('C:\\x', { A: '1' })).toEqual({ A: '1' });
         expect(wslGitEnv(unc, { GIT_CONFIG_COUNT: '2' })).toMatchObject({ GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: 'safe.directory', GIT_CONFIG_VALUE_2: '*' });
+    });
+
+    it('never probes single-slash POSIX paths as local directories on Windows, while keeping local drive and UNC paths', async () => {
+        // Even if fs.statSync("/Windows") would hit C:\Windows on Windows,
+        // single-slash POSIX paths must skip local probing and resolve only via
+        // remote SSH rows or WSL UNC folders.
+        const { d, made, checked } = deps([], {}, ['/Windows', '\\\\wsl.localhost\\Ubuntu\\Windows'], 'win32');
+        await expect(resolveWorkspaceForPath('/Windows', d)).rejects.toMatchObject({ status: 404 });
+        expect(checked).toEqual([]);
+        expect(made).toEqual([]);
+
+        const remoteRow = { id: 'ssh-win', path: '/Windows', remoteHostId: 'h-ssh' };
+        await expect(resolveWorkspaceForPath('/Windows', { ...d, remoteRows: () => [remoteRow] })).resolves.toBe(remoteRow);
+        expect(checked).toEqual([]);
+        expect(made).toEqual([]);
+
+        const wslWs = await resolveWorkspaceForPath('/Windows', { ...d, wslDirs: p => wslUncDirs(p, ['Ubuntu']) });
+        expect(wslWs.path).toBe('\\\\wsl.localhost\\Ubuntu\\Windows');
+        expect(checked).toEqual(['\\\\wsl.localhost\\Ubuntu\\Windows']);
+        expect(made).toHaveLength(1);
+
+        if (process.platform === 'win32') {
+            const winChecked: string[] = [];
+            const winDirs = ['C:\\Windows', '\\\\server\\share\\repo', '\\\\wsl.localhost\\Ubuntu\\home\\u'];
+            const winDeps = {
+                platform: 'win32' as const,
+                isDirectory: (p: string) => {
+                    winChecked.push(p);
+                    return winDirs.includes(p);
+                },
+                gitCdup: async () => null,
+                byPath: () => undefined,
+                create: (data: { path: string; name: string; isTemporary: boolean; showInList: boolean }) => ({ id: data.path, ...data }),
+            };
+            expect((await resolveWorkspaceForPath('C:\\Windows', winDeps)).path).toBe('C:\\Windows');
+            expect((await resolveWorkspaceForPath('\\\\?\\C:\\Windows', winDeps)).path).toBe('C:\\Windows');
+            expect((await resolveWorkspaceForPath('\\\\server\\share\\repo', winDeps)).path).toBe('\\\\server\\share\\repo');
+            expect((await resolveWorkspaceForPath('//server/share/repo', winDeps)).path).toBe('\\\\server\\share\\repo');
+            expect((await resolveWorkspaceForPath('\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\u', winDeps)).path).toBe('\\\\wsl.localhost\\Ubuntu\\home\\u');
+            expect(winChecked).not.toContain('/Windows');
+
+            let cwdProbed = false;
+            expect(
+                terminalCwdWithin(
+                    'C:\\',
+                    '/Windows',
+                    () => {
+                        cwdProbed = true;
+                        return true;
+                    },
+                    'win32',
+                ),
+            ).toBe('C:\\');
+            expect(cwdProbed).toBe(false);
+        }
     });
 });

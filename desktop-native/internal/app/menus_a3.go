@@ -5,6 +5,8 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/delivery"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // gwmCloseWindow is the in-app ×'s window-close. The main window goes the
@@ -22,9 +24,27 @@ func gwmCloseWindow(w *mygo.Window) {
 	}
 	if s := &a.menus.sys; !menusCloseHides(runtime.GOOS, s.quitting, s.tray != nil,
 		truthy(a.settingAt("general.closeToTray")), gwmHideWindowControls()) {
+		// BG01: if closing the window will terminate active background delivery, explain impact first.
+		if !s.quitting && a.deliveryHasActiveBackground() {
+			btn, _ := mygo.Dialog.Message(mygo.MessageOptions{
+				Type:    mygo.MessageWarning,
+				Title:   i18n.T("delivery.closeWarn.title", "Active background delivery"),
+				Message: i18n.T("delivery.closeWarn.message", "Closing this window will stop background delivery."),
+				Detail:  i18n.T("delivery.closeWarn.detail", "Enable Close to tray to keep authorized project avatars running while the window is closed."),
+				Buttons: []string{
+					i18n.T("delivery.closeWarn.cancel", "Keep open"),
+					i18n.T("delivery.closeWarn.confirm", "Close and stop background"),
+				},
+			})
+			if btn.Button != 1 {
+				return
+			}
+			a.deliveryExplicitStopAll()
+		}
 		w.Close()
 		return
 	}
+	a.deliveryNoteForeground(false, delivery.LeaveReasonMinimizeToTray)
 	if w.IsFullScreen() {
 		done := false
 		w.OnLeaveFullScreen(func() {
@@ -53,6 +73,7 @@ func (a *App) menusA3CloseHook() {
 		if menusCloseHides(runtime.GOOS, s.quitting, s.tray != nil,
 			truthy(a.settingAt("general.closeToTray")), gwmHideWindowControls()) {
 			e.PreventDefault()
+			a.deliveryNoteForeground(false, delivery.LeaveReasonMinimizeToTray)
 			w.Hide()
 		}
 	})
@@ -61,6 +82,7 @@ func (a *App) menusA3CloseHook() {
 	w.OnMinimize(func() {
 		s := &a.menus.sys
 		if menusMinimizeHides(runtime.GOOS, s.tray != nil, a.minimizeToTray()) {
+			a.deliveryNoteForeground(false, delivery.LeaveReasonMinimizeToTray)
 			go mygo.RunOnMain(func() {
 				if !w.IsDestroyed() && w.IsMinimized() {
 					w.Hide()

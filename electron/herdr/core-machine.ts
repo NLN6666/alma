@@ -412,7 +412,8 @@ export async function syncCopy(exec: MachineExec, machine: string, remote: strin
 export function mirrorPath(dir: string, machine: string, remote: string): string {
     const hash = crypto.createHash('sha1').update(remote).digest('hex').slice(0, 12);
     const safe = machine.replace(/[^\w.-]/g, '_');
-    return path.join(dir, safe, `${hash}-${path.posix.basename(remote)}`);
+    const join = dir.startsWith('/') && !dir.startsWith('//') ? path.posix.join : path.join;
+    return join(dir, safe, `${hash}-${path.posix.basename(remote)}`);
 }
 
 /** One machine hc is connected to. */

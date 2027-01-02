@@ -113,6 +113,8 @@ describe('HerdrClient through the Go relay', () => {
         });
 
     it('hands the request line to Go and reads the answer it got back', async () => {
+        const realPlatform = process.platform;
+        Object.defineProperty(process, 'platform', { value: 'linux' });
         const seen: Array<{ secret: unknown; body: Record<string, unknown> }> = [];
         const relay = await relayAt(async (req, res) => {
             const b = await body(req);
@@ -130,12 +132,15 @@ describe('HerdrClient through the Go relay', () => {
             expect(seen[0].body.timeoutMs).toBe(1_000);
             expect(JSON.parse(String(seen[0].body.line))).toMatchObject({ method: 'ping', params: {} });
         } finally {
+            Object.defineProperty(process, 'platform', { value: realPlatform });
             setHerdrCallRelay(null);
             await relay.close();
         }
     });
 
     it("keeps herdr's errors and Go's failures as HerdrRpcErrors", async () => {
+        const realPlatform = process.platform;
+        Object.defineProperty(process, 'platform', { value: 'linux' });
         let answer: [number, string] = [200, JSON.stringify({ id: 'x', error: { code: 'pane_not_found', message: 'no pane' } })];
         const relay = await relayAt((_req, res) => {
             res.statusCode = answer[0];
@@ -150,6 +155,7 @@ describe('HerdrClient through the Go relay', () => {
             expect(err).toBeInstanceOf(HerdrRpcError);
             expect(err.code).toBe('herdr_unavailable');
         } finally {
+            Object.defineProperty(process, 'platform', { value: realPlatform });
             setHerdrCallRelay(null);
             await relay.close();
         }
@@ -161,7 +167,8 @@ describe('HerdrClient through the Go relay', () => {
         const server = net.createServer(conn =>
             conn.on('data', d => conn.write(JSON.stringify({ id: JSON.parse(String(d)).id, result: { direct: true } }) + '\n'))
         );
-        await new Promise<void>(resolve => server.listen(sock, resolve));
+        await new Promise<void>(resolve => server.listen(ipcPath(sock), resolve));
+        if (process.platform === 'win32') fs.writeFileSync(sock, '1:1');
         const relay = await relayAt(() => {});
         await relay.close();
         setHerdrCallRelay({ url: relay.url, secret: 's' });

@@ -1060,18 +1060,20 @@ describe('parseCodexCommand', () => {
 
 describe('a Codex whose home is not ~/.codex (Discord: leslie_luo)', () => {
     it('looks for its threads under CODEX_HOME and the homes pane Codexes use', () => {
-        expect(codexHomes(os.homedir(), { CODEX_HOME: '/srv/ch' })).toEqual(expect.arrayContaining(['/srv/ch', path.join(os.homedir(), '.codex')]));
-        expect(codexHomes(os.homedir(), { CODEX_HOME: '/srv/ch' })[0]).toBe('/srv/ch');
+        expect(codexHomes(os.homedir(), { CODEX_HOME: '/srv/ch' })).toEqual(
+            expect.arrayContaining([path.resolve('/srv/ch'), path.join(os.homedir(), '.codex')])
+        );
+        expect(codexHomes(os.homedir(), { CODEX_HOME: '/srv/ch' })[0]).toBe(path.resolve('/srv/ch'));
         noteCodexHomes([
             { paneId: 'a', started: NOW, home: '/srv/pane-home' },
             { paneId: 'b', started: NOW, rollout: '/srv/daemon-home/sessions/2026/10/30/rollout-x.jsonl' },
             { paneId: 'c', started: NOW, home: 'relative' },
         ]);
         const all = codexHomes(os.homedir(), {});
-        expect(all).toEqual(expect.arrayContaining(['/srv/pane-home', '/srv/daemon-home']));
+        expect(all).toEqual(expect.arrayContaining([path.resolve('/srv/pane-home'), path.resolve('/srv/daemon-home')]));
         expect(all).not.toContain(path.resolve('relative'));
         // Another home (a remote's, a test's) is only its own.
-        expect(codexHomes('/elsewhere', { CODEX_HOME: '/srv/ch' })).toEqual(['/elsewhere/.codex']);
+        expect(codexHomes('/elsewhere', { CODEX_HOME: '/srv/ch' })).toEqual([path.join('/elsewhere', '.codex')]);
     });
 
     it('names the pane’s thread from a rollout in another Codex home', () => {

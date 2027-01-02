@@ -377,7 +377,7 @@ export function upsertTaskNode(
         return { node, rev };
     });
 
-    const { node, rev } = tx();
+    const { node, rev } = tx.immediate();
 
     if (node.status === 'rejected' || node.status === 'invalidated') {
         const reason = node.actual || node.summary || `Node ${node.id} ${node.status}`;
@@ -423,7 +423,7 @@ export function upsertTaskEdge(
         }
         return bumpGraphRevision(sqlite, graphId, 'project', null, null, now);
     });
-    return { revision: tx() };
+    return { revision: tx.immediate() };
 }
 
 export function getTaskGraph(
@@ -580,7 +580,7 @@ export function syncSwarmGraphToSqlite(
             insEdge.run(swarmId, e.fromNodeId, e.toNodeId, e.relation, e.note ?? null, e.createdAt || now);
         }
     });
-    tx();
+    tx.immediate();
 
     for (const n of graph.nodes) {
         if (n.status === 'rejected' || n.status === 'invalidated') {

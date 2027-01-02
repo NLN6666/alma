@@ -148,6 +148,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 		})
 		a.a1HomeSuggestions(c, p) // a1_main.go
 		a.cvNoModelCTA(c, p)      // chatview_home.go: no usable model guidance
+		a.homeAwayRecap(c, p)     // collab_delivery_view.go: P12-11a away recap (silent when unchanged)
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)

@@ -41,11 +41,14 @@ interface Row {
 /** OpenCode's data folder: `$XDG_DATA_HOME/opencode`, else `~/.local/share/opencode` (on every system). */
 export function opencodeDataDir(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
     const xdg = env.XDG_DATA_HOME?.trim();
-    return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home, '.local', 'share'), 'opencode');
+    const base = xdg && (path.isAbsolute(xdg) || xdg.startsWith('/')) ? xdg : null;
+    const api = (base ?? home).startsWith('/') && !(base ?? home).startsWith('//') ? path.posix : path;
+    return api.join(base ?? api.join(home, '.local', 'share'), 'opencode');
 }
 
 export function opencodeDb(dir = opencodeDataDir()): string {
-    return path.join(dir, 'opencode.db');
+    const api = dir.startsWith('/') && !dir.startsWith('//') ? path.posix : path;
+    return api.join(dir, 'opencode.db');
 }
 
 const SESSION_ID = /^ses_[A-Za-z0-9]+$/;
@@ -427,9 +430,20 @@ function opencodeTitle(paneTitle: string | null | undefined): { title: string; c
 }
 
 function resolvePosixDirs(cwd: string): string[] {
-    const dir = path.resolve(cwd);
+    const dir = path.posix.resolve(cwd);
     try {
         const real = fs.realpathSync(dir);
+        if (real && real !== dir) return [dir, real];
+    } catch {
+        /* directory may not exist (e.g. unit tests) */
+    }
+    return [dir];
+}
+
+function resolveWinDirs(cwd: string): string[] {
+    const dir = opencodeWinDir(cwd);
+    try {
+        const real = opencodeWinDir(fs.realpathSync(cwd));
         if (real && real !== dir) return [dir, real];
     } catch {
         /* directory may not exist (e.g. unit tests) */
@@ -441,9 +455,11 @@ function resolvePosixDirs(cwd: string): string[] {
 export function opencodeSessionsIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform, since = 0): OpencodeSessionCandidate[] {
     if (!cwd) return [];
     const win = platform === 'win32';
-    const dirs = win ? [opencodeWinDir(cwd)] : resolvePosixDirs(cwd);
+    const dirs = win ? resolveWinDirs(cwd) : resolvePosixDirs(cwd);
     const where = win
-        ? "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?"
+        ? dirs.length > 1
+            ? "rtrim(lower(replace(directory, '/', '\\')), '\\') IN (?, ?)"
+            : "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?"
         : dirs.length > 1
           ? 'directory IN (?, ?)'
           : 'directory = ?';
@@ -519,6 +535,23 @@ const stamps = new Map<string, string>();
 
 /** A connection held open on each database, asked only whether another has written to it since. */
 const watchers = new Map<string, Database.Database>();
+
+/** Release held read-only database watcher connections (optionally scoped to a path prefix). */
+export function closeOpencodeWatchers(targetPath?: string): void {
+    const norm = targetPath ? path.resolve(targetPath) : null;
+    for (const [key, conn] of [...watchers.entries()]) {
+        if (norm) {
+            const resolved = path.resolve(key);
+            if (resolved !== norm && !resolved.startsWith(norm + path.sep)) continue;
+        }
+        watchers.delete(key);
+        try {
+            conn.close();
+        } catch {
+            /* already closed */
+        }
+    }
+}
 
 /**
  * SQLite's own count of the writes other connections made, as one held

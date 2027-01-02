@@ -167,10 +167,11 @@ export function agyHistoryStep(index: number, type: number, payload: Buffer): Ag
 
 /** The conversation database next to an agy transcript (`<root>/brain/<id>/.system_generated/logs/transcript.jsonl`). */
 export function agyDbOf(transcript: string): string {
-    const logs = path.dirname(transcript);
-    const id = path.basename(path.dirname(path.dirname(logs)));
-    const root = path.dirname(path.dirname(path.dirname(path.dirname(logs))));
-    return path.join(root, 'conversations', `${id}.db`);
+    const api = !transcript.includes('\\') && !/^[A-Za-z]:/.test(transcript) ? path.posix : path;
+    const logs = api.dirname(transcript);
+    const id = api.basename(api.dirname(api.dirname(logs)));
+    const root = api.dirname(api.dirname(api.dirname(api.dirname(logs))));
+    return api.join(root, 'conversations', `${id}.db`);
 }
 
 const cache = new Map<string, { key: string; lines: Buffer }>();
