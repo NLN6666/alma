@@ -83,3 +83,4 @@
 2027-01-01 19:44 · PANEL-SCOPE · 任务对话支持 CollabSearch 查询与 assignedToMe 筛选、CollabReadWorkspace 同项目详情；本机设置按账号、面板与任务对话保存，换绑失效。桌面 18 项、i18n、Node 29 项、Go 生产策略及四项跨进程回环通过。开发版已重启，Codex 缓存正常。
 2027-01-02 10:17 · PANEL-CURSOR · 修复项目任务搜索零游标，合成账号回放 Laya + assignedToMe + refresh、正常分页与失效游标等 5 项通过；桌面和 Web 构建、开发版重启与登录缓存核验通过。
 2027-01-02 10:23 · PANEL-REFRESH · 串行和并发下的搜索与任务详情刷新、分页、变更与撤权等 7 项测试通过，桌面及 Web 构建成功，开发版已重启。
+2027-01-02 10:24 · PANEL-REFRESH · 补齐 Node 原生工具刷新隔离，Promise.all 同时搜索和读取详情通过，Node 定向测试 29/29；重建并切换 server.mjs，开发版健康检查通过。

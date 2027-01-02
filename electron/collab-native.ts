@@ -186,7 +186,8 @@ export async function discoverPanel(
         }
     }
     // The map belongs to one desktop reference in one turn. Do not retain
-    // a settled response or reuse an approval. A refresh also fences older reads.
+    // a settled response or reuse an approval. Refresh prevents joining older
+    // reads; only writes invalidate results already in flight.
     type Flight = { request: ReturnType<Host['request']>; controller: AbortController; waiters: number };
     const pending = new Map<string, Flight>();
     let generation = 0;
@@ -271,10 +272,8 @@ export async function discoverPanel(
                     uncertain.set(intent, guard);
                 }
                 const refresh = (args as { refresh?: unknown } | null)?.refresh === true;
-                if (!read || refresh) {
-                    generation++;
-                    pending.clear();
-                }
+                if (!read) generation++;
+                if (!read || refresh) pending.clear();
                 const at = generation;
                 const key =
                     read && !refresh && process.env.ALMA_COLLAB_REUSE === '1' && args && typeof args === 'object' && !Array.isArray(args)

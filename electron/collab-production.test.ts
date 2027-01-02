@@ -381,8 +381,8 @@ describe('production native parent toolbox', () => {
         const project = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
         const elsewhere = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
         const signal = new AbortController().signal;
-        const search = { query: 'QA', assignedToMe: true };
-        const detail = { project, task: 'sibling' };
+        const search = { query: 'QA', assignedToMe: true, refresh: true };
+        const detail = { project, task: 'sibling', before: '0', refresh: true };
         const request = vi.fn(async (_op: string, raw: unknown) => {
             const { tool, args } = raw as { tool: string; args: unknown };
             if (tool === 'catalog') return { status: 200, body: {
@@ -399,8 +399,12 @@ describe('production native parent toolbox', () => {
         expect(nativePanelInstructions(tools)).toContain('assignedToMe');
         const parent = mainScope(tools, 'thread', 'workspace', [], [], () => true, async () => false);
         const { catalog } = bindCatalog(tools, parent, new Set(active));
-        expect(await catalog.CollabSearch.execute(search)).toEqual({ untrusted_data: { title: 'QA sibling' } });
-        expect(await catalog.CollabReadWorkspace.execute(detail)).toEqual({ untrusted_data: { title: 'QA sibling' } });
+        const [index, task] = await Promise.all([
+            catalog.CollabSearch.execute(search),
+            catalog.CollabReadWorkspace.execute(detail),
+        ]);
+        expect(index).toEqual({ untrusted_data: { title: 'QA sibling' } });
+        expect(task).toEqual({ untrusted_data: { title: 'QA sibling' } });
         expect(await catalog.CollabSearch.execute({ ...search, project: elsewhere })).toBe('SCOPE_DENIED');
         expect(await catalog.CollabReadWorkspace.execute({ ...detail, project: elsewhere })).toBe('SCOPE_DENIED');
         expect(request).toHaveBeenCalledTimes(3);
